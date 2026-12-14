@@ -1,0 +1,17 @@
+[package]
+name = "typetrainer"
+version = "0.1.0"
+edition = "2024"
+description = "TUI typing-practice trainer"
+repository = "https://github.com/jiric/typetrainer"
+
+[dependencies]
+crossterm = "0.29.0"
+ratatui = "0.30.2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
