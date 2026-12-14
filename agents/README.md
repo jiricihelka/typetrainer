@@ -1,18 +1,36 @@
-# agents/ — working docs index
+# agents/ — persistent state index
 
-Everything an agent should know that is *not* code. Keep files about one
-screen long; start a new file instead of growing one, and index it here.
+Machine-friendly scratch space for notes, plans and todos. **Read this file
+first**, then open only the entries you need. Keep every file here small
+(~50 lines); split by topic instead of growing one file. (This index lives
+as `README.md` per the repo owner's preference; it plays the role of mtw's
+`agents/INDEX.md`.)
 
-- [`design.md`](design.md) — product goals, architecture, key map, roadmap,
-  open questions. Read before implementing any feature.
-- [`nix.md`](nix.md) — flake outputs, toolchain, the dependency/hash workflow,
-  input updates. Read before touching `flake.nix` or Rust dependencies.
-- [`notes-nixfmt.md`](notes-nixfmt.md) — bare `nix fmt` is broken on this
-  toolchain; pass explicit file paths.
+## Rules
 
-Conventions:
+- New file → add a one-line entry here (starts at 0 uses).
+- Prefer creating a new dated/topic file over appending to old ones.
+- **Grouping:** when a topic grows to ~4+ related notes, move them into
+  `notes/<topic>/` with its own index (same small-files + usefulness table
+  rules); this top-level index keeps a single pointer entry, so it stays
+  shallow regardless of note count. Sub-indexes are read only when the
+  topic is relevant.
+- Mark todo items `[x]` when done; move finished plans to `notes/` as a log.
+- Nothing here is load-bearing for the build — it is agent working memory.
+- **Usefulness tracking (table below):** increment `Uses` only when the
+  note actually taught you something relevant in the moment it was
+  consulted — a real finding, not merely being opened; also set `Last
+  useful`. Stale notes (0 uses after a long time, or superseded) are
+  candidates for deletion or merge.
+- If AGENTS.md and a file here disagree, the file wins — fix AGENTS.md.
 
-- After a non-obvious fix, write a short note here (`notes-<topic>.md`) and
-  index it above — the next session must not rediscover it.
-- AGENTS.md is the charter; if it and a doc here disagree, the doc wins — fix
-  AGENTS.md.
+## Index
+
+| Path | What it is | Uses | Last useful |
+| --- | --- | --- | --- |
+| `notes/decisions.md` | Log of project decisions (why things are the way they are) | 0 | — |
+| `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 1 | 2026-12-15 |
+| `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes | 1 | 2026-12-15 |
+| `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
+| `todos/backlog.md` | Open tasks for the project | 0 | — |
+| `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

@@ -1,0 +1,38 @@
+# Nix workflow notes (typetrainer)
+
+## Outputs
+
+- `packages.<system>.typetrainer` (= `.default`) — `buildRustPackage`;
+  version read from root `Cargo.toml` `[workspace.package]`; toolchain from
+  `rust-toolchain.toml` via `fromRustupToolchainFile`, placed first on PATH
+  so it wins over rustPlatform's stable. Tests run in-build (`doCheck`).
+- `checks.<system>` = `{ typetrainer, clippy, fmt }` — `nix flake check` is
+  the CI: package build + tests, workspace clippy `-D warnings`
+  (overrideAttrs swapping `buildPhase`), nightly `cargo fmt --check`
+  (`stdenvNoCC` derivation; needs `rustfmt.toml` in `src`).
+- `devShells.default` — pinned nightly + rust-analyzer/rust-src extensions,
+  `pkg-config`, `git`, `nixfmt`.
+- Systems: x86_64/aarch64 linux + darwin; only x86_64-linux is exercised
+  locally; `nix flake check` skips foreign systems without `--all-systems`.
+
+## cargoHash refresh (the two-line version)
+
+`cargoHash = "bogus";` then
+`nix build 2>&1 | grep -o 'sha256-[A-Za-z0-9+/=]*' | tail -1` → paste the
+wanted hash → build once more. (Full procedure: AGENTS.md §Cargo.lock.)
+`cargoHash` follows only `Cargo.lock` changes — a nixpkgs/rust-overlay bump
+needs just `nix flake check`, not a hash refresh.
+
+## src whitelist
+
+`lib.sourceByRegex` over the flake's *git-tracked* tree: `Cargo.toml`,
+`Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `crates/`. New
+top-level dirs or build-relevant root files must be added there. Files must
+be at least intent-to-add'ed (`git add -N`) before nix can see them.
+
+## Env quirks
+
+- cache.nixos.org occasionally times out on narinfo lookups right after
+  network hiccups; fixed-output fetch derivations (nightly tarballs) return
+  plain 404 narinfo — that is "build from source", not an outage. Retry.
+- See `nixfmt.md` for the formatter quirk.
