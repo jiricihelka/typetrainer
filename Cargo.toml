@@ -1,17 +1,24 @@
-[package]
-name = "typetrainer"
+[workspace]
+resolver = "3"
+members = ["crates/typetrainer-core", "crates/typetrainer-tui"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "TUI typing-practice trainer"
+rust-version = "1.88"
 repository = "https://github.com/jiric/typetrainer"
 
-[dependencies]
-crossterm = "0.29.0"
-ratatui = "0.30.2"
+[workspace.dependencies]
+ratatui = "0.30"
 
-[lints.rust]
+typetrainer-core = { path = "crates/typetrainer-core" }
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
 unwrap_used = "warn"

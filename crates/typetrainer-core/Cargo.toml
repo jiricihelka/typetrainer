@@ -1,0 +1,12 @@
+[package]
+name = "typetrainer-core"
+description = "typetrainer domain logic: practice sessions and scoring (pure)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

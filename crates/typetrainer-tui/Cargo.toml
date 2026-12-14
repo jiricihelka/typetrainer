@@ -1,0 +1,18 @@
+[package]
+name = "typetrainer-tui"
+description = "typetrainer TUI: event loop, app state and rendering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "typetrainer"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = { workspace = true }
+typetrainer-core = { workspace = true }
+
+[lints]
+workspace = true

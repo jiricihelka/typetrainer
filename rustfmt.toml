@@ -1,0 +1,5 @@
+# Nightly-only options are fine here: the project pins the nightly toolchain
+# in rust-toolchain.toml.
+edition = "2024"
+group_imports = "StdExternalCrate"
+imports_granularity = "Module"
