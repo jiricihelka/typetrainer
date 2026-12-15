@@ -15,11 +15,11 @@ engine can run.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Corpus format: metadata schema, loader, validation (core) | planned |
-| 2 | Trial model: whole-text / time-trial, paragraph windowing (core) | planned |
-| 3 | Selection: set filter + probabilistic slider weights + sampling (core) | planned |
-| 4 | Bundled corpus (`resources/texts/`), English-first | planned |
-| 5 | TUI: mode/text switching, trial end conditions, caps-lock hint | planned |
+| 1 | Corpus format: metadata schema, loader, validation (core) | done |
+| 2 | Trial model: whole-text / time-trial, paragraph windowing (core) | done |
+| 3 | Selection: set filter + probabilistic slider weights + sampling (core) | done |
+| 4 | Bundled corpus (`resources/texts/`), English-first | done |
+| 5 | TUI: mode/text switching, trial end conditions, caps-lock hint | done |
 
 ## Corpus format
 
@@ -82,7 +82,7 @@ paragraph until it reaches the target word count, so no trial ends mid-
 sentence. `TrialMode::Whole` runs the whole text regardless of length —
 intended for the short entries; long texts default to a windowed run.
 
-Window targets: **slider-configurable** (in-app `f` panel + `--window-words`),
+Window targets: **slider-configurable** (in-app `F5` panel + `--window-words`),
 default 60. Long prose (a whole novel) therefore yields many short trials
 instead of one impossible session. Both trial kinds start the clock on the
 **first keystroke** (owner decision 2026-12-15); a time trial with no input
@@ -135,15 +135,20 @@ entry to prove the code path. Licensing decides what is allowed — see
 
 ## TUI
 
-Keymap extends the existing one, keeping `Esc`/`Ctrl-C` quit:
+Keymap extends the existing one, keeping `Esc`/`Ctrl-C` quit. **Revision
+during implementation:** plain-letter commands (`n`/`b`/`t`/`r`/`f`/`?`)
+conflict with typing — those characters must reach the session — so every
+command is a function key or `Tab`:
 
-- `n` next text (re-runs selection), `b` previous text
-- `t` toggles trial mode (whole → time 30s → 60s → 120s)
-- `r` restarts the current trial, `?` in-app help overlay (policy: user help
-  lives in-app, not in markdown)
-- `f` filter panel overlay: sliders for window words, word count and avg word
-  length (off-able probabilistic ranges); arrows adjust, `Esc` closes+applies
-- caps-lock hint in the footer when repeated Shifted letters hit an all-lower
+- `F2` next text (re-runs selection, remembers this one), `F3` previous
+  text from the history stack
+- `F4` cycles trial mode (whole → time 30s → 60s → 120s → whole)
+- `Tab` restarts the current trial, `F1` in-app help overlay (policy: user
+  help lives in-app, not in markdown)
+- `F5` filter panel overlay: sliders for window words, word count and avg
+  word length (off-able probabilistic ranges); up/down rows, left/right
+  adjust, enter toggles, `Esc` closes+applies
+- caps-lock hint in the footer when repeated shifted letters hit an all-lower
   expectation (raw-mode terminals expose no real caps-lock state — heuristic)
 
 Time-trial ends on the clock; whole-text ends on the last character. Both show
@@ -155,44 +160,55 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
 
 - `serde` + `serde_json` — metadata sidecar parsing. Hand-rolling a JSON
   parser is not a fair trade; these are already transitive deps of the tree.
-- `rand` — `SeedableRng` + `TryWeightedIndex` for reproducible weighted
-  selection; the standard choice, maintained, small when features are
-  trimmed to `std` + `small_rng` + `thread_rng`.
-- `clap` (derive) — `--texts`, `--id`, `--words`, `--avg-word-len`, `--mode`,
-  `--seconds`. Needed for this feature's filters; mtw uses the same.
+- `rand` — `SeedableRng` (`SmallRng`) for reproducible weighted selection;
+  the standard choice, maintained, small when features are trimmed to
+  `std` + `small_rng` + `os_rng`.
+- `clap` (derive) — `--texts`, `--id`, `--mode`, `--seconds`,
+  `--window-words`, `--category`, `--language`, `--exclude`. Needed for
+  this feature's filters; mtw uses the same. (Word-count/avg-length stay
+  in-app sliders, not CLI flags.)
 - `include_dir` — embeds `resources/texts/` into the binary for the built-in
   corpus, which keeps `nix run .#typetrainer` working with no data files on
   disk. Alternative (build.rs + generated Rust) is more code for no gain.
 
 ## Steps
 
-- [ ] 1.1 `metadata.rs` + `corpus.rs` in `typetrainer-core`: types, sidecar
-      parse, root merge, per-entry validation. Verify: unit tests for a good
-      entry, a bad-json entry, a missing-text entry, an override.
-- [ ] 1.2 `trial.rs`: paragraph windowing + `TrialMode`. Verify: tests for
-      short text (no cut), long text (cuts only on blank lines), exact
-      word-count target, code text with no blank lines.
-- [ ] 1.3 `select.rs`: absolute filters, slider weights, weighted sample.
-      Verify: seeded-RNG determinism test, all-zero-weights fallback test.
-- [ ] 1.4 `cargo test --workspace`, `cargo clippy -D warnings` green.
-- [ ] 2.1 `resources/texts/` seed entries + metadata, embedded via
-      `include_dir!`. Verify: `cargo run` starts with a real text selected;
-      a startup validator test asserts every bundled entry parses.
-- [ ] 2.2 Add `resources(/.*)?` to the flake `src` regex (AGENTS.md rule).
-      Verify: `nix build .#typetrainer` succeeds and the binary finds the
-      corpus.
-- [ ] 3.1 CLI wiring in `typetrainer-tui`. Verify: `--id` picks the named
-      text; `--texts` dir overrides a bundled id (test fixture dir).
-- [ ] 3.2 Keymap + footer + caps-lock handling. Verify: `TestBackend` render
-      test on the footer and the help overlay; manual run by the user.
-- [ ] 4.1 `doc/architecture.md` and `doc/README.md` updated for the corpus
-      model. Verify: `nix flake check` (fmt + clippy + build).
+- [x] 1.1 `corpus.rs` in `typetrainer-core`: types, sidecar parse, root
+      merge, per-entry validation. Verified: 8 unit tests (good entry, bad
+      json, mismatches grouped, empty/source rules, slug rules, override,
+      skip-bad, find).
+- [x] 1.2 `trial.rs`: paragraph windowing + `TrialMode`. Verified: 6 unit
+      tests (no cut, blank-line cuts, no-paragraph text, whole/time build,
+      mode cycle + labels).
+- [x] 1.3 `select.rs`: absolute filters, slider weights, weighted sample.
+      Verified: 7 unit tests (decay, hard cuts, sliders never exclude,
+      uniform fallback, weight dominance, seed determinism, empty set).
+- [x] 1.4 `cargo test --workspace`, `cargo clippy -D warnings` green.
+- [x] 2.1 `resources/texts/` seed entries + metadata (7 texts, 5
+      categories), embedded via `include_dir!`. Verified:
+      `loader::tests::embedded_corpus_validates_completely` rejects any
+      invalid bundled entry.
+- [x] 2.2 `resources(/.*)?` added to the flake `src` regex. Verified:
+      `nix build .#typetrainer` succeeds with the corpus embedded.
+- [x] 3.1 CLI wiring in `typetrainer-tui`. Verified: `App::new` honours
+      `--id` (unit test); `loader::tests::later_root_overrides_same_id`
+      covers the fixture-dir override.
+- [x] 3.2 Keymap + footer + caps-lock handling (F-keys — see TUI revision).
+      Verified: 6 `TestBackend` render tests (text, footer, done banner,
+      caps hint, help, filter panel). **Manual run: still owed by the user.**
+- [x] 4.1 `doc/architecture.md` and README updated for the corpus model.
+      Verified: `nix flake check` (fmt + clippy + build incl. tests).
 
 ## Notes / open questions
 
 - **Resolved 2026-12-15 (owner):** clock starts on first keystroke for all
   modes; sampling with replacement first (no-repeat bag deferred); window
-  length is a configurable slider (`f` panel + `--window-words`).
+  length is a configurable slider (`F5` panel + `--window-words`).
+- **Implementation deltas** vs the sketch above: `Trial` also carries
+  `text_id` + `title`; `Slider` has an `enabled` flag (off = weight 1.0);
+  `Filter::categories` is `Vec<String>` (open category list — no enum);
+  `Vec<Category>` would freeze the list. Warnings from loading print to
+  stderr before the TUI starts (not a startup screen).
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

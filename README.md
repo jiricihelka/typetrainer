@@ -25,7 +25,9 @@ pinned.
 ## Keys
 
 Type to practice · `Backspace` retries the previous char · `Tab` restarts ·
-`Esc` / `Ctrl-C` quits.
+`F2` next text · `F3` previous · `F4` mode (whole / time 30-60-120s) ·
+`F5` filter sliders · `F1` help · `Esc` / `Ctrl-C` quits. (Commands avoid
+plain letters — those belong to typing.)
 
 ## Layout
 

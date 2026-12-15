@@ -1,40 +1,73 @@
 # Architecture
 
-Status: v0.1.0 scaffold — decisions below are provisional; the working set
-lives in `agents/notes/decisions.md`.
+Status: `feat/text-corpus` — corpus, trial modes, selection and picker UI
+implemented (plan: `../agents/plans/text-corpus.md`). Working-set decisions
+live in `agents/notes/decisions.md`.
 
 ## Product
 
-Typing practice in the terminal: show a text, the user types it, live
-wpm/accuracy/time readouts update while typing; finishing shows the final
-score. Data is embedded sample text for now.
+Typing practice on **real, pre-made texts** from a structured corpus. A
+trial shows a text; live wpm / raw / accuracy / clock update while typing;
+the results banner shows the score. Texts are picked by filters (absolute
+set filters + probabilistic sliders) — see `text-corpus`.
 
 ## Crates
 
-- `crates/typetrainer-core` (lib) — `engine::Session` (keystroke ledger,
-  cursor, rates) + `wpm_at` math + `data::sample_texts`. **Pure**: no
-  terminal I/O; the clock is read only at event boundaries and every rate
-  is a function of `elapsed_secs`, so all math is unit-testable.
-- `crates/typetrainer-tui` (bin `typetrainer`) — `main.rs`: `ratatui::run`
-  (raw mode, alt screen, restoring panic hook) + 250 ms-poll event loop;
-  `app.rs`: `App { session, should_quit }` maps keys to engine calls;
-  `ui.rs`: stateless `draw(frame, &app)` — stats bar, practice area with
-  per-char coloring (green = typed, reversed = cursor), viewport scrolling
-  when text outgrows the width, centered done-banner.
+- `crates/typetrainer-core` (lib) — pure domain logic:
+  - `corpus` — metadata sidecar types, validation (`build_entry`),
+    `Corpus` merge-by-id, computed `word_count`/`avg_word_len`.
+  - `trial` — `TrialMode` (`Whole` / `TimeTrial { secs }`),
+    `paragraph_window` (cuts only on blank lines), `build`.
+  - `select` — `Filter` (absolute categories/languages/include/exclude)
+    + `Slider` (probabilistic linear decay), weighted sampling with
+    all-zero uniform fallback.
+  - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
+    `raw_wpm` every keystroke; clock starts on first keystroke;
+    `finish_now`/`is_early_finish` drive time trials.
+  **Pure**: no terminal I/O, no wall-clock reads inside the math.
+- `crates/typetrainer-tui` (bin `typetrainer`) —
+  - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
+    `--window-words`, `--category`, `--language`, `--exclude`.
+  - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
+    (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
+    per id); broken entries warn, never fail.
+  - `app` — `App` state machine: overlays (`Help`/`Filter`), history
+    stack, mode cycling, filter drafts, caps-lock heuristic, clock expiry
+    in `on_tick`.
+  - `ui` — stateless draw: stats bar, line-scrolled practice area,
+    banners, overlays (tested via `TestBackend`).
 
-Key map: printable chars type · `Backspace` retries (keystroke totals are
-*not* rewound — accuracy counts every key hit) · `Tab` restarts ·
-`Esc`/`Ctrl-C` quits.
+## Corpus format
+
+```
+resources/texts/<category>/<language>/<name>.json   metadata sidecar
+resources/texts/<category>/<language>/<name>.<ext>  the text itself
+```
+
+Categories: `books`, `songs`, `recipes`, `algorithms` (language dir =
+programming language), `encyclopedic-entries`; the list is open — a new
+category is a new dir. Required metadata: `id` (= location), `title`,
+`language`, `category`; `source` required unless `license` is `cc0-1.0`.
+Seed corpus is English public-domain prose + CC0 originals.
+
+## Keys
+
+Plain letters belong to **typing**, so every command is a function key or
+`Tab`: `type` practice · `bksp` retry · `Tab` restart · `F2` next text ·
+`F3` back through history · `F4` cycle mode (whole/30/60/120s) · `F5`
+filter sliders (esc applies) · `F1` help · `Esc`/`Ctrl-C` quit. The
+caps-lock warning is a heuristic (≥3 shifted-letter misses) — raw-mode
+terminals expose no real caps state.
 
 ## Build
 
 Nix flake (toolchain pinned via `rust-toolchain.toml`, vendor hash via
-`Cargo.lock`) — details in `agents/notes/nix-workflow.md`. Plain cargo
-(also via the dev shell) is the day-to-day path; `nix flake check` is CI.
+`Cargo.lock`) — details in `agents/notes/nix-workflow.md`. `resources/` is
+embedded via `include_dir` and whitelisted in the flake `src` regex.
 
 ## Open design questions
 
-- CLI parsing (`clap`?) and config file format for the selection/settings
-  features (see `agents/todos/backlog.md`).
-- Timed mode vs text-complete mode (or both?).
-- Persistence format and location.
+- No-repeat sampling (Typre-style bag) if repetition annoys.
+- Persisted settings (TOML) and the XDG stats store — next features.
+- Whether `avg_word_len` means anything for code entries (users can
+  filter by category meanwhile).

@@ -64,3 +64,16 @@ non-original entries (validator-enforced). English content first; the format
 stays multilingual so other languages are content-only additions. Feature
 order from the scope conversation: `text-corpus` → `run-stats` (stats +
 record/learn switches + store) → `recommender` (weakness-driven selection).
+
+## 2026-12-15 — Command keys are function keys, not letters
+
+The planned letter keymap (`n`/`b`/`t`/`r`/`f`/`?`) collides with typing —
+those chars must reach the session. Commands moved to `F1` help, `F2` next,
+`F3` back, `F4` mode, `F5` filters, `Tab` restart; `Esc`/`Ctrl-C` quit.
+Typing trainers have no spare printable keys; this is permanent.
+
+## 2026-12-15 — text-corpus implemented on feat/text-corpus
+
+Milestones 1-5 done, all gates green incl. `nix flake check`; branch left
+for owner review/merge (never merged by agents). Manual TUI run still owed
+by the user — headless verification only here (AGENTS.md gotcha).

@@ -6,7 +6,8 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 - [ ] `feat/text-corpus` — corpus format + loader, trials (whole/time,
   paragraph windows), set + probabilistic slider filters, bundled English
-  corpus — planned in `plans/text-corpus.md`
+  corpus — implemented on the branch (all milestones), awaiting owner
+  review + manual TUI run; plan: `plans/text-corpus.md`
 - [ ] `feat/run-stats` — per-word / leading-3 / trailing-1 / per-key
   mistakes+speed stats, record & learn switches, JSON store under XDG
 - [ ] `feat/recommender` — next-text scoring from the stats axes above,
