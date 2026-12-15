@@ -35,7 +35,7 @@ beyond a small CC0 code set; no other human languages.
 | 6.1 | Seed-corpus lint test (embedded corpus gate: size, charset, metadata) | done (gate 17 → 30 at final QA) |
 | 6.2 | books: +10 public-domain prose excerpts | done |
 | 6.3 | speeches + letters (PD) | done |
-| 6.4 | poetry + songs (PD/traditional) | pending |
+| 6.4 | poetry + songs (PD/traditional) | done (+2 song drops after QA) |
 | 6.5 | encyclopedic-entries + recipes (CC0 originals) | done |
 | 6.6 | tech-docs + code entries (CC0 originals) | done |
 | 6.7 | Docs (architecture corpus section) + final QA | done |
@@ -82,6 +82,10 @@ beyond a small CC0 code set; no other human languages.
   kenmures-on-and-awa, my-hearts-in-the-highlands, green-grow-the-rashes,
   john-barleycorn) + Bates ballads (sir-patrick-spens, gay-goss-hawk,
   young-redin, the-gardener, lamkin).
+  Modern-lyrics batch +4: start-none + big-plans (Kellee Maize, CC BY —
+  Aligned Archetype album page carries the BY license tag),
+  sharing-is-caring (Dan Bull, CC0 dedication), i-was-raised-to-love-my-
+  neighbor (Marian Call, 2026 self-release into the public domain).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.

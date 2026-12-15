@@ -12,8 +12,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   mistakes+speed stats, record & learn switches, JSON store under XDG
 - [ ] `feat/recommender` — next-text scoring from the stats axes above,
   blended with filter probabilities
-- [ ] Corpus growth: English pass done — 61 texts across 9 categories with
-  a lint gate (milestone 6 + song drops, 2026-12-15); remaining: more
+- [ ] Corpus growth: English pass done — 65 texts across 9 categories with
+  a lint gate (milestone 6 + song drops incl. modern CC lyrics,
+  2026-12-15); remaining: more
   languages (format is ready; content-only work), more code languages under
   `algorithms/`, continued growth for the recommender pool
 

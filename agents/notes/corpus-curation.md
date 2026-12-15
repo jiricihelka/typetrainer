@@ -39,3 +39,26 @@ enforces the result; this note is about producing clean files cheaply.
   be the only size assertion.
 - The lint gate counts code files by whitespace tokens: a code entry needs
   ~60 real tokens, so no one-liner stubs.
+
+## Modern lyrics (2026-12-15 batch)
+
+- License truth lives on the artist's own pages, album by album — verify
+  each, never trust "artist uses CC" blurbs: on bandcamp the `### license`
+  section of the ALBUM page is authoritative (Kellee Maize's Aligned
+  Archetype tags CC BY 4.0; Age of Feminine is CC **BY-SA** — SA is not in
+  the policy set, so that album is out despite the CC case study saying
+  "all of her music").
+- Marian Call dedicates songs one by one ("released directly into the
+  public domain") — her site's `public domain` tag page lists them; song
+  lyrics may only exist in an image's alt text (neighbor).
+- Dan Bull CC0'd only the Sharing is Caring single (documented on
+  creativecommons.org); no lyrics text on his site, Genius is the sole
+  full transcription — for a CC0 work the dedication is what matters,
+  reformat the text yourself instead of copying the site's markup.
+- Content screen before lint: several Maize tracks carry profanity
+  (City of Champions, Mothership, Third Eye) — dropped; "taking the piss"
+  and mild innuendo were judged acceptable register for a typing corpus.
+- Curated set: start-none, big-plans (Maize CC BY), sharing-is-caring
+  (Bull CC0), i-was-raised-to-love-my-neighbor (Call PD). Marian Call's
+  "The Boulder" CC0 dedication is real but ~44 words — under the lint
+  floor, so not usable.

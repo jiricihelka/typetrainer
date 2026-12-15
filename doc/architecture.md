@@ -68,11 +68,12 @@ Categories: `books`, `speeches`, `letters`, `poetry`, `songs`, `recipes`,
 `encyclopedic-entries`, `tech-docs`, `algorithms` (language dir =
 programming language); the list is open — a new category is a new dir.
 Required metadata: `id` (= location), `title`, `language`, `category`;
-`source` required unless `license` is `cc0-1.0`. The seed corpus (61
-English texts: public-domain from Project Gutenberg, CC0 originals, and
-artist-published CC BY) is guarded by a lint unit test — charset whitelist,
-60–900 words, layout and metadata discipline — so new entries cannot ship
-sloppily. Entry text is trimmed of leading/trailing whitespace at load.
+`source` required unless `license` is `cc0-1.0`. The seed corpus (65
+English texts: public-domain and CC BY/CC0, including modern lyrics from
+artists who explicitly dedicated or CC-licensed them) is guarded by a
+lint unit test — charset whitelist, 60–900 words, layout and metadata
+discipline — so new entries cannot ship sloppily. Entry text is trimmed
+of leading/trailing whitespace at load.
 
 ## Keys
 
