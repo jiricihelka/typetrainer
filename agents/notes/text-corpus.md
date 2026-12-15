@@ -1,6 +1,6 @@
-# Plan: text-corpus
+# Plan/log: text-corpus
 
-Status: active
+Status: merged into main 2026-12-16 (feat branch, fast-forward to aee74bc)
 Created: 2026-12-15
 
 ## Goal
