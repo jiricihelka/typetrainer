@@ -73,8 +73,10 @@ screen** is minimal — type, `bksp` (undo current word), `Esc` → config. The
 **config screen** carries the letter hotkeys (`n`/`p`/`m`/`r`/`f`,
 `enter`/`esc` back, `q` quit) where printable keys are free, folds in the
 old help overlay, and pauses the session clock (`Session::pause`/`resume`).
-`Ctrl-C` is the only always-on quit. Printables never double as commands
-while typing.
+The pause is released by the **first keystroke** after returning (like the
+fresh-run start), not by leaving config — the footer shows `paused · type
+resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
+double as commands while typing.
 
 ## 2026-12-15 — text-corpus implemented on feat/text-corpus
 

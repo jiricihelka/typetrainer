@@ -157,9 +157,10 @@ impl App {
         self.screen = Screen::Config;
     }
 
-    /// Return to typing, resuming the session clock.
+    /// Return to typing. The clock stays paused until the **first
+    /// keystroke** (`Session::on_char` unpauses), mirroring how a fresh
+    /// run only starts its clock on first type.
     fn goto_practice(&mut self) {
-        self.session.resume();
         self.screen = Screen::Practice;
     }
 

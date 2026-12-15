@@ -201,6 +201,24 @@ fn caps_lock_hint_appears_in_footer() {
 }
 
 #[test]
+fn paused_clock_is_hinted_until_the_first_keystroke() {
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Char('h').into());
+    app.on_key(KeyCode::Esc.into()); // to config — clock pauses
+    app.on_key(KeyCode::Enter.into()); // back to typing — still paused
+    let screen = render(&app);
+    assert!(
+        screen.contains("paused"),
+        "footer cues the frozen clock:\n{screen}"
+    );
+    app.on_key(KeyCode::Char('e').into());
+    assert!(
+        !render(&app).contains("paused"),
+        "the first keystroke resumes and clears the cue"
+    );
+}
+
+#[test]
 fn config_screen_lists_keys_and_legend() {
     // Help is folded into the config screen: hotkeys + colour legend.
     let mut app = app_fixture();

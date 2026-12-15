@@ -148,8 +148,8 @@ the former help overlay:
 - `r` restarts the current run, `f` filter panel overlay (sliders for
   window words, word count and avg word length; up/down rows, left/right
   adjust, enter toggles, `Esc` closes+applies back to config)
-- `enter`/`Esc` return to typing (resuming the clock), `q` quits; `Ctrl-C`
-  always quits
+- `enter`/`Esc` return to typing (the clock stays frozen until the first
+  keystroke), `q` quits; `Ctrl-C` always quits
 - caps-lock hint in the footer when repeated shifted letters hit an all-lower
   expectation (raw-mode terminals expose no real caps-lock state — heuristic)
 
@@ -244,11 +244,13 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   typing): two-screen model — Practice (typing, backspace, `Esc` only)
   and Config (`n`/`p`/`m`/`r`/`f`/`enter`/`q`), help folded into Config.
   `Session` gained `pause`/`resume`/`is_paused` (elapsed excludes paused
-  time; paused sessions reject keys; a paused time trial cannot expire);
-  entering Config pauses, returning resumes. `Ctrl-C` is now the only
-  instant quit. Fixed en passant: the done banner used `\n` inside Spans,
-  which `Paragraph` renders as invisible chars (single squeezed row) —
-  banners must use separate `Line`s.
+  time; a paused time trial cannot expire); entering Config pauses, and
+  the **first keystroke back in practice** unpauses and counts (mirrors
+  the first-keystroke start; footer shows `paused · type resumes` until
+  then). `Ctrl-C` is now the only instant quit. Fixed en passant: the
+  done banner used `\n` inside Spans, which `Paragraph` renders as
+  invisible chars (single squeezed row) — banners must use separate
+  `Line`s.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

@@ -138,7 +138,8 @@ impl Session {
         }
     }
 
-    /// Resume a paused clock. A no-op when not paused.
+    /// Resume a paused clock. A no-op when not paused. The practice view
+    /// triggers this implicitly on the first keystroke (`on_char`).
     pub fn resume(&mut self) {
         if let Some(at) = self.paused_at.take() {
             self.paused += at.elapsed();
@@ -162,11 +163,14 @@ impl Session {
 
     /// Register a printed-character keystroke at the cursor: count it as
     /// correct or incorrect, advance the cursor, and finish at the end.
-    /// Keys after the end of the text are ignored.
+    /// The first keystroke also unpauses the clock (the delayed resume
+    /// after a visit to the config screen). Keys after the text end are
+    /// ignored.
     pub fn on_char(&mut self, c: char) {
-        if self.is_finished() || self.is_paused() || self.pos >= self.chars.len() {
+        if self.is_finished() || self.pos >= self.chars.len() {
             return;
         }
+        self.resume();
         self.started_at.get_or_insert_with(Instant::now);
         let outcome = if c == self.chars[self.pos] {
             self.correct_keys += 1;

@@ -130,10 +130,10 @@ fn pause_freezes_the_elapsed_clock() {
         (during - before).abs() < 0.005,
         "clock frozen while paused: {before} -> {during}"
     );
+    // The first keystroke unpauses *and* counts.
     s.on_char('b');
-    assert_eq!(s.pos(), 1, "paused sessions reject keys");
-    s.resume();
-    assert!(!s.is_paused());
+    assert!(!s.is_paused(), "the first keystroke unpauses");
+    assert_eq!(s.pos(), 2, "the resumed keystroke still counts");
     std::thread::sleep(std::time::Duration::from_millis(30));
     let after = s.elapsed_secs();
     assert!(

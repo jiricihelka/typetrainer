@@ -110,10 +110,18 @@ fn config_pauses_the_session_clock() {
     assert!(!app.session.is_paused());
     press(&mut app, KeyCode::Esc);
     assert!(app.session.is_paused(), "config freezes the clock");
-    press(&mut app, KeyCode::Char('x'));
-    assert_eq!(app.session.pos(), 1, "paused session ignores stray keys");
     press(&mut app, KeyCode::Enter);
-    assert!(!app.session.is_paused(), "typing resumes the clock");
+    assert_eq!(app.screen, Screen::Practice);
+    assert!(
+        app.session.is_paused(),
+        "returning keeps the clock frozen until first type"
+    );
+    press(&mut app, KeyCode::Char('e'));
+    assert!(
+        !app.session.is_paused(),
+        "first keystroke resumes the clock"
+    );
+    assert_eq!(app.session.pos(), 2, "and the keystroke counts");
 }
 
 #[test]

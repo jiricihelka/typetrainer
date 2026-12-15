@@ -36,7 +36,7 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `app` — `App` state machine: two screens (`Practice`/`Config`) plus a
     `Filter` overlay, history stack, mode cycling, filter drafts, caps-lock
     heuristic, clock expiry in `on_tick`. Entering config pauses the session
-    clock; returning resumes it.
+    clock; it stays frozen until the first keystroke back in practice.
   - `ui` — stateless draw: rounded panels with a stats row (dim labels,
     bold values) and a `Gauge` progress bar; the practice area word-wraps
     the text with green (correct) / red (wrong, showing the expected char)

@@ -375,6 +375,12 @@ fn practice_footer(app: &App) -> Paragraph<'static> {
         " esc config · bksp undo word ",
         Style::default().fg(Color::DarkGray),
     )];
+    if app.session.is_paused() {
+        spans.push(Span::styled(
+            " paused · type resumes ",
+            Style::default().fg(Color::Yellow),
+        ));
+    }
     if app.caps_hint {
         spans.push(Span::styled(
             "CAPS LOCK?",
