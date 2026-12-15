@@ -59,7 +59,8 @@ beyond a small CC0 code set; no other human languages.
   boilerplate stripped, archaic glyphs normalised (long-s, ligatures).
   Charset whitelist (lint-enforced): printable ASCII plus `’ “ ” – — … é`.
 - **Metadata:** author/year/source/license always set; `tags` carry the
-  style facets a future recommender wants (era, genre, tone).
+  style facets a future recommender wants (era, genre, tone) plus content
+  flags — entries with profanity carry `explicit` for user filtering.
 - **Size budget:** embedded corpus < 200 KB total (excerpts, not books).
 
 ### Inventory (new; existing 7 kept)
@@ -84,10 +85,12 @@ beyond a small CC0 code set; no other human languages.
   kenmures-on-and-awa, my-hearts-in-the-highlands, green-grow-the-rashes,
   john-barleycorn) + Bates ballads (sir-patrick-spens, gay-goss-hawk,
   young-redin, the-gardener, lamkin).
-  Modern-lyrics batch +4: start-none + big-plans (Kellee Maize, CC BY —
-  Aligned Archetype album page carries the BY license tag),
-  sharing-is-caring (Dan Bull, CC0 dedication), i-was-raised-to-love-my-
-  neighbor (Marian Call, 2026 self-release into the public domain).
+  Modern-lyrics batch +7: start-none + big-plans (Kellee Maize, CC BY —
+  Aligned Archetype album page carries the BY license tag) + third-eye,
+  city-of-champions, mothership (same album; profanity tagged
+  `explicit`), sharing-is-caring (Dan Bull, CC0, `explicit`),
+  i-was-raised-to-love-my-neighbor (Marian Call, 2026 self-release into
+  the public domain).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.

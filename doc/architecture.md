@@ -72,8 +72,9 @@ Required metadata: `id` (= location), `title`, `language`, `category`;
 English texts: public-domain and CC BY/CC0, including modern lyrics from
 artists who explicitly dedicated or CC-licensed them) is guarded by a
 lint unit test — charset whitelist, 20–900 words, layout and metadata
-discipline — so new entries cannot ship sloppily. Entry text is trimmed
-of leading/trailing whitespace at load.
+discipline — so new entries cannot ship sloppily. Entries containing
+profanity carry the `explicit` tag so users can filter them out. Entry
+text is trimmed of leading/trailing whitespace at load.
 
 ## Keys
 

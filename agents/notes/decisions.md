@@ -78,6 +78,13 @@ fresh-run start), not by leaving config — the footer shows `paused · type
 resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
 double as commands while typing.
 
+## 2026-12-15 — Profanity allowed in corpus, flagged via `explicit` tag
+
+Owner decision after the modern-lyrics batch: profanity is no exclusion
+criterion; texts containing it must carry the sidecar tag `explicit` so
+the (future) picker/filter UI can hide them. Applied retroactively —
+scan corpus with a word-boundary regex when adding entries.
+
 ## 2026-12-15 — Seed-corpus license set widened to PD + CC0 + CC BY
 
 Owner decision while sourcing modern-lyric songs: modern lyrics are

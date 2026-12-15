@@ -55,9 +55,10 @@ enforces the result; this note is about producing clean files cheaply.
   creativecommons.org); no lyrics text on his site, Genius is the sole
   full transcription — for a CC0 work the dedication is what matters,
   reformat the text yourself instead of copying the site's markup.
-- Content screen before lint: several Maize tracks carry profanity
-  (City of Champions, Mothership, Third Eye) — dropped; "taking the piss"
-  and mild innuendo were judged acceptable register for a typing corpus.
+- Content policy (2026-12-15, owner decision): profanity is fine, but any
+  entry containing it carries the tag `explicit` so users can filter on
+  it — (re)admitted: City of Champions, Mothership, Third Eye; tagged
+  after install: sharing-is-caring.
 - Curated set: start-none, big-plans (Maize CC BY), sharing-is-caring
   (Bull CC0), i-was-raised-to-love-my-neighbor (Call PD). Marian Call's
   "The Boulder" joined once the lint word floor dropped 60 → 20 (~52
