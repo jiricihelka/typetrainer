@@ -123,7 +123,31 @@ fn long_word_breaks_mid_word_instead_of_panicking() {
     let buf = buffer(&app, 40, 12);
     let rows = lines(&buf);
     let xs = rows.iter().filter(|l| l.contains('x')).count();
-    assert!(xs >= 5, "long word must wrap: {rows:?}");
+    assert!(
+        xs >= 2,
+        "long word must wrap across rows, not clip: {rows:?}"
+    );
+}
+
+#[test]
+fn word_bar_echoes_the_actual_keystrokes() {
+    // The bottom bar shows what was typed, not the target: a wrong 'z'
+    // shows up (red) while the target 'i' at that spot stays in the text.
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hz");
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let y = u16::try_from(
+        rows.iter()
+            .position(|l| l.contains("hz"))
+            .expect("word bar should echo the typed text 'hz'"),
+    )
+    .expect("row index fits u16");
+    assert_eq!(buf[(1, y)].symbol(), "h");
+    assert_eq!(buf[(2, y)].symbol(), "z", "the wrong keystroke is echoed");
+    assert_eq!(buf[(2, y)].style().fg, Some(Color::Red));
+    let all = rows.join("\n");
+    assert!(all.contains("typed"), "bar has a title:\n{all}");
 }
 
 #[test]
@@ -166,6 +190,10 @@ fn help_overlay_lists_the_keys() {
     assert!(screen.contains("toggle this help"));
     assert!(screen.contains("f4"));
     assert!(screen.contains("block = cursor"), "help explains colors");
+    assert!(
+        screen.contains("keys you actually hit"),
+        "help explains the word bar"
+    );
 }
 
 #[test]

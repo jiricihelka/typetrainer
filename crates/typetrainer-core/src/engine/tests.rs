@@ -117,6 +117,19 @@ fn per_char_correctness_tracks_input() {
 }
 
 #[test]
+fn typed_text_records_the_actual_keystrokes() {
+    let mut s = Session::new("abc");
+    assert_eq!(s.typed_text(), "");
+    s.on_char('a');
+    s.on_char('x'); // wrong, but still recorded as typed
+    assert_eq!(s.typed_text(), "ax");
+    s.on_backspace();
+    assert_eq!(s.typed_text(), "a", "backspace pops the typed char");
+    s.on_char('b');
+    assert_eq!(s.typed_text(), "ab");
+}
+
+#[test]
 fn progress_is_the_cursor_share_of_the_text() {
     let mut s = Session::new("abcd");
     assert_eq!(s.progress(), 0.0);

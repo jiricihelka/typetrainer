@@ -39,7 +39,9 @@ set filters + probabilistic sliders) — see `text-corpus`.
     bold values) and a `Gauge` progress bar; the practice area word-wraps
     the text with green (correct) / red (wrong, showing the expected char)
     per-character colour and a bold reversed cursor block on the first
-    untyped character; banners and overlays (tested via `TestBackend`).
+    untyped character; a bottom word bar echoes the actual keystrokes
+    (red from the first divergence); banners and overlays (tested via
+    `TestBackend`).
 
 ## Corpus format
 

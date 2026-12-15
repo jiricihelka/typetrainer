@@ -21,6 +21,9 @@ pub struct Session {
     /// Per-position outcome of the most recent keystroke there (`None` =
     /// not typed yet; backspace clears the entry for the retry).
     typed: Vec<Option<Typed>>,
+    /// Exactly what the user hit, in order (backspace pops it; the retry
+    /// re-appends). Position `i` belongs to text char `i`.
+    input: String,
     /// Index of the next expected character; also the cursor position.
     pos: usize,
     correct_keys: usize,
@@ -38,6 +41,7 @@ impl Session {
         let typed = vec![None; chars.len()];
         Self {
             typed,
+            input: String::new(),
             chars,
             text,
             pos: 0,
@@ -132,6 +136,7 @@ impl Session {
             Typed::Wrong
         };
         self.typed[self.pos] = Some(outcome);
+        self.input.push(c);
         self.pos += 1;
         if self.pos == self.chars.len() {
             self.finished_at = Some(Instant::now());
@@ -149,6 +154,14 @@ impl Session {
         if let Some(slot) = self.typed.get_mut(self.pos) {
             *slot = None;
         }
+        self.input.pop();
+    }
+
+    /// Exactly what the user hit so far, in order: position `i` is the
+    /// keystroke for text char `i` (backspace pops it, the retry re-appends).
+    #[must_use]
+    pub fn typed_text(&self) -> &str {
+        &self.input
     }
 
     /// Seconds between the first keystroke and now (or finish). Zero before

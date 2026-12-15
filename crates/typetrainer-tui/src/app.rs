@@ -175,9 +175,11 @@ impl App {
         self.session.on_char(c);
     }
 
-    /// Restart the current run from the first character.
+    /// Rebuild the session from the current trial text (also used when the
+    /// trial itself is swapped — `Session::restart` would keep the *old*
+    /// trial's text, silently breaking text switching).
     fn restart_trial(&mut self) {
-        self.session.restart();
+        self.session = Session::new(self.trial.text.clone());
         self.caps_hint = false;
         self.caps_streak = 0;
     }

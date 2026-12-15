@@ -44,8 +44,8 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
 
-        // 250 ms poll keeps the elapsed/time-left readouts live while idle.
-        if event::poll(Duration::from_millis(250))?
+        // 100 ms poll keeps the elapsed/time-left readouts ticking smoothly.
+        if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
         {
             if key.kind != KeyEventKind::Press {

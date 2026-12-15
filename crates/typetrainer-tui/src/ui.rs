@@ -23,6 +23,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             Constraint::Length(3),
             Constraint::Length(1),
             Constraint::Min(5),
+            Constraint::Length(3),
             Constraint::Length(1),
         ])
         .split(frame.area());
@@ -34,13 +35,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
         frame.render_widget(Clear, chunks[2]);
         frame.render_widget(done_banner(app), centered_rect(62, 5, chunks[2]));
     }
-    frame.render_widget(footer(app), chunks[3]);
+    frame.render_widget(typed_bar(app, chunks[3]), chunks[3]);
+    frame.render_widget(footer(app), chunks[4]);
 
     match app.overlay {
         Overlay::None => {}
         Overlay::Help => {
             frame.render_widget(Clear, frame.area());
-            frame.render_widget(help_panel(app), centered_rect(64, 15, frame.area()));
+            frame.render_widget(help_panel(app), centered_rect(64, 16, frame.area()));
         }
         Overlay::Filter => {
             frame.render_widget(Clear, frame.area());
@@ -238,6 +240,10 @@ fn help_panel(app: &App) -> Paragraph<'static> {
             "  green = correct · red = wrong · block = cursor",
             dim,
         )),
+        Line::from(Span::styled(
+            "  bottom bar = the keys you actually hit",
+            dim,
+        )),
     ];
     if !app.corpus.is_empty() {
         lines.push(Line::from(Span::styled(
@@ -287,6 +293,50 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
     )
 }
 
+/// The word bar: a bottom strip echoing exactly what the user has typed
+/// so far (their keystrokes, not the target text). Keystrokes that matched
+/// the target stay default-colored; from the first divergence onward they
+/// turn red. Long input scrolls so the newest keystrokes stay visible.
+fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
+    let typed: Vec<char> = app.session.typed_text().chars().collect();
+    let target: Vec<char> = app.session.text().chars().collect();
+    let first_wrong = typed
+        .iter()
+        .enumerate()
+        .find(|(i, c)| target.get(*i) != Some(c))
+        .map(|(i, _)| i);
+
+    let width = usize::from(area.width).saturating_sub(2).max(1);
+    let offset = typed.len().saturating_sub(width);
+
+    // Group into runs of one color: default (matched) then red (wrong).
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut cur_wrong: Option<bool> = None;
+    for (j, c) in typed.iter().enumerate().skip(offset) {
+        let wrong = first_wrong.is_some_and(|k| j >= k);
+        let glyph = if *c == '\n' { '↵' } else { *c };
+        if cur_wrong == Some(wrong)
+            && let Some(last) = spans.last_mut()
+        {
+            last.content.to_mut().push(glyph);
+            continue;
+        }
+        let style = if wrong {
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        spans.push(Span::styled(glyph.to_string(), style));
+        cur_wrong = Some(wrong);
+    }
+    Paragraph::new(Line::from(spans)).block(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(" typed "),
+    )
+}
+
+/// Footer: one line of dim key hints, plus the caps-lock warning when set.
 fn footer(app: &App) -> Paragraph<'static> {
     let mut spans = vec![Span::styled(
         " tab restart · f2 next · f3 back · f4 mode · f5 filters · f1 help · esc quit ",

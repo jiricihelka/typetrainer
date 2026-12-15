@@ -109,6 +109,23 @@ fn next_and_prev_walk_through_history() {
 }
 
 #[test]
+fn switching_texts_reseats_the_session() {
+    // Regression: F2/F4 updated `trial` but `restart_trial` reset the
+    // session to its *own* old text, so the practice screen never changed.
+    let mut app = app();
+    type_str(&mut app, "hel");
+    app.filter.include = vec!["books/en/two".to_owned()];
+    press(&mut app, KeyCode::F(2));
+    assert_eq!(
+        app.session.text(),
+        "aa bb\n\ncc dd",
+        "session follows trial"
+    );
+    assert_eq!(app.session.pos(), 0);
+    assert_eq!(app.session.typed_text(), "", "the new run starts clean");
+}
+
+#[test]
 fn mode_cycle_rewindows_the_same_text() {
     let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
     let mut app = App::with_rng(

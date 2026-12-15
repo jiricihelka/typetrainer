@@ -224,6 +224,14 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   the cursor as a bold reversed block on the first untyped char, and uses
   rounded panels + a `Gauge` + a one-line dim footer (opencode-ish).
   New render tests assert cell styles and wrap/scroll behaviour.
+- **Polish pass 2 2026-12-15** (user feedback): event poll 250→100 ms so
+  clocks tick smoothly; **fix — text switching did nothing**: `restart_trial`
+  called `Session::restart()`, which re-seats the session on its *own*
+  text, so swapping `trial` (F2/F3/F4/F5) never changed the screen — it
+  now builds a fresh `Session` from `trial.text` (regression test
+  `switching_texts_reseats_the_session`); `Session` records the actual
+  keystrokes (`typed_text`, backspace pops) and a bottom **word bar**
+  echoes them, red from the first divergence.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then
