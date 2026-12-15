@@ -78,6 +78,14 @@ fresh-run start), not by leaving config — the footer shows `paused · type
 resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
 double as commands while typing.
 
+## 2026-12-15 — Agent working constraints (user directive)
+
+Never spawn subagents — the user requires exactly one LLM job running at a
+time (cost control). All delegation-like work happens inline in the main
+session. Also: always pass explicit timeouts to shell commands (AGENTS
+gotcha; the portable shell scanner additionally rejects heredocs — create
+files with the write tool instead).
+
 ## 2026-12-15 — Words seal only when perfect; one space writes the gap
 
 `on_char` at a whitespace expectation accepts **only** whitespace keys,

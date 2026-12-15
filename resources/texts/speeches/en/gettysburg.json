@@ -1,0 +1,11 @@
+{
+  "id": "speeches/en/gettysburg",
+  "title": "Gettysburg Address",
+  "author": "Abraham Lincoln",
+  "year": 1863,
+  "source": "https://www.gutenberg.org/ebooks/4",
+  "license": "public-domain",
+  "language": "en",
+  "category": "speeches",
+  "tags": ["speech", "civil war", "oratory"]
+}

@@ -32,9 +32,9 @@ beyond a small CC0 code set; no other human languages.
 
 | # | Sub-milestone | Status |
 | --- | --- | --- |
-| 6.1 | Seed-corpus lint test (embedded corpus gate: size, charset, metadata) | pending |
-| 6.2 | books: +10 public-domain prose excerpts | pending |
-| 6.3 | speeches + letters (PD) | pending |
+| 6.1 | Seed-corpus lint test (embedded corpus gate: size, charset, metadata) | done (gate 17 → 30 at final QA) |
+| 6.2 | books: +10 public-domain prose excerpts | done |
+| 6.3 | speeches + letters (PD) | done |
 | 6.4 | poetry + songs (PD/traditional) | pending |
 | 6.5 | encyclopedic-entries + recipes (CC0 originals) | pending |
 | 6.6 | tech-docs + code entries (CC0 originals) | pending |
@@ -61,13 +61,19 @@ beyond a small CC0 code set; no other human languages.
 - `books/en` +10: moby-dick, huckleberry-finn, time-machine, dorian-gray,
   frankenstein, war-of-the-worlds, jekyll-and-hyde, scarlet-letter,
   dracula, emma — openings/excerpts from Gutenberg.
-- `speeches/en` +5: henry-liberty (1775), douglass-freemen (1852),
-  anthony-suffrage (1873), lincoln-second-inaugural (1865), gettysburg.
-- `letters/en` +4: adams-abigail-1776, lincoln-bixby, dickinson-letters
-  (selection), keats-high-named (1818).
-- `poetry/en` +6: raven, tiger, ozymandias, if, road-not-taken,
-  invite-to-love.
-- `songs/en` +2: barbara-allen, early-morn (traditional PD).
+- `speeches/en` +4 (delivered): gettysburg (1863), henry-liberty (1775,
+  closing excerpt), lincoln-second-inaugural (1865), douglass-john-brown
+  (1881, excerpt) — the planned douglass-freemen and anthony-suffrage have
+  no usable plain-text Gutenberg edition.
+- `letters/en` +4 (delivered): adams-1776 ("Remember the Ladies", excerpt),
+  lincoln-bixby (1864), austen-1813 (on Pride and Prejudice, excerpt),
+  chesterfield-style (on style, excerpt) — replaces dickinson/keats, not
+  available as plain text.
+- `poetry/en` +6 (delivered): raven (excerpt, first 10 stanzas), tyger,
+  ozymandias, if, road-not-taken, in-flanders-fields (replaces
+  invite-to-love, no verified PD source found).
+- `songs/en` +2 (delivered): auld-lang-syne (Burns), barbara-allan
+  (traditional, from the Bates Ballad Book) — replaces early-morn.
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.
@@ -78,10 +84,12 @@ beyond a small CC0 code set; no other human languages.
 
 ### Test strategy
 
-`crates/typetrainer-tui/tests/seed_corpus.rs`: load the *embedded* corpus
-through the real loader; assert zero load errors, `entries().len() >= 30`,
-every text passes the charset whitelist + length bounds, and metadata
-discipline (license in the allowed set, non-empty title). This gate keeps
+`crates/typetrainer-tui/src/loader/tests.rs::seed_corpus_passes_the_lint_gate`
+(bin-only crate, so the gate is a unit test, not `tests/`): load the
+*embedded* corpus through the real loader; assert zero load errors,
+`entries().len() >= MIN_TEXTS` (raised to 30 at final QA), every text
+passes the charset whitelist + 60–900 word bounds, and metadata discipline
+(license in the allowed set, PD carries source+author). This gate keeps
 future corpus drops honest without re-reviewing each file.
 
 ## Corpus format
