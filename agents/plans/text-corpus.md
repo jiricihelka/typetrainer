@@ -209,6 +209,12 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   `Filter::categories` is `Vec<String>` (open category list — no enum);
   `Vec<Category>` would freeze the list. Warnings from loading print to
   stderr before the TUI starts (not a startup screen).
+- **Manual-run fix 2026-12-15:** practice view panicked on every
+  multi-paragraph text — non-cursor rows fed a `usize::MAX/2` sentinel
+  into the slice range. Horizontal scroll is now computed only on the
+  cursor row, clamped to the line. Regression tests: multi-paragraph,
+  blank-line cursor, deep cursor in a long line, finished multi-line run
+  (the lesson for fixtures is recorded in AGENTS.md "Testing").
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

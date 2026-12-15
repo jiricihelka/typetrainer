@@ -89,3 +89,58 @@ fn filter_overlay_shows_the_draft_rows() {
     assert!(screen.contains("window size: 60 words"));
     assert!(screen.contains("[off] word count low"));
 }
+
+/// Fixture builder over one arbitrary text (scrolling regressions).
+fn app_on(text: &str) -> App {
+    let corpus = corpus_with(&[("t", text)]);
+    App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture")
+}
+
+fn type_all(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+}
+
+#[test]
+fn multi_paragraph_text_renders_all_paragraphs() {
+    // Regression: non-cursor rows once fed a usize::MAX/2 sentinel into the
+    // slice range and panicked the whole TUI on any text with blank lines.
+    let app = app_on("aa bb\n\ncc dd\n\nee ff");
+    let screen = render(&app);
+    assert!(screen.contains("aa bb"), "{screen}");
+    assert!(screen.contains("cc dd"), "{screen}");
+    assert!(screen.contains("ee ff"), "{screen}");
+}
+
+#[test]
+fn cursor_on_a_blank_line_renders() {
+    let mut app = app_on("ab\n\n\ncd");
+    type_all(&mut app, "ab\n");
+    let screen = render(&app);
+    assert!(screen.contains("cd"), "{screen}");
+}
+
+#[test]
+fn deep_cursor_in_a_long_line_scrolls_without_panicking() {
+    let long = "x ".repeat(200);
+    let mut app = app_on(&long);
+    type_all(&mut app, &long[..300]);
+    let screen = render(&app);
+    assert!(screen.contains('x'), "{screen}");
+}
+
+#[test]
+fn finished_multi_line_run_shows_the_banner() {
+    let mut app = app_on("aa bb\n\ncc dd");
+    type_all(&mut app, "aa bb\n\ncc dd");
+    assert!(render(&app).contains("done"));
+}

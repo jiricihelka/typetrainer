@@ -95,6 +95,10 @@ won't build.
   integration tests go in the crate's `tests/` dir.
 - UI tests use `ratatui::backend::TestBackend` — render into a fixed-size
   buffer, assert on cell symbols.
+- Render fixtures must include multi-paragraph (blank-line) and otherwise
+  scrolled content — single-line fixtures hid a range-arithmetic panic
+  that crashed the whole TUI on every real text (text-corpus manual run,
+  2026-12-15).
 
 ## Development workflow
 

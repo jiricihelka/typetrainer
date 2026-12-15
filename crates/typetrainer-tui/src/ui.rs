@@ -97,12 +97,16 @@ fn practice_block(app: &App, area: Rect) -> Paragraph<'static> {
         let end = line_starts
             .get(li + 1)
             .map_or(chars.len(), |&next| next - 1);
-        let cursor_col = if li == cursor_line {
+        let line_len = end - start;
+        // Only the cursor row scrolls horizontally, and never past its own
+        // end — other rows always start at column 0.
+        let col_start = if li == cursor_line {
             pos.saturating_sub(start)
+                .min(line_len)
+                .saturating_sub(inner_w.saturating_sub(2))
         } else {
-            usize::MAX / 2
+            0
         };
-        let col_start = cursor_col.saturating_sub(inner_w.saturating_sub(2));
         let from = start + col_start;
         let to = end.min(from + inner_w);
         let mut spans = Vec::new();
