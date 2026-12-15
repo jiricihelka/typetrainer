@@ -1,0 +1,11 @@
+{
+  "id": "songs/en/scots-wha-hae",
+  "title": "Scots Wha Hae",
+  "author": "Robert Burns",
+  "year": 1793,
+  "source": "https://www.gutenberg.org/ebooks/1279",
+  "license": "public-domain",
+  "language": "en",
+  "category": "songs",
+  "tags": ["song", "scots", "patriotic"]
+}

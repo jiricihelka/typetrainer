@@ -1,0 +1,11 @@
+{
+  "id": "songs/en/a-red-red-rose",
+  "title": "A Red, Red Rose",
+  "author": "Robert Burns",
+  "year": 1794,
+  "source": "https://www.gutenberg.org/ebooks/1279",
+  "license": "public-domain",
+  "language": "en",
+  "category": "songs",
+  "tags": ["song", "scots", "love"]
+}

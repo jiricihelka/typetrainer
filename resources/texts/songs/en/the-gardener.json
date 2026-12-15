@@ -1,0 +1,10 @@
+{
+  "id": "songs/en/the-gardener",
+  "title": "The Gardener",
+  "author": "Traditional",
+  "source": "https://www.gutenberg.org/ebooks/7935",
+  "license": "public-domain",
+  "language": "en",
+  "category": "songs",
+  "tags": ["ballad", "courtship", "scottish"]
+}
