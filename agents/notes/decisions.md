@@ -78,6 +78,16 @@ fresh-run start), not by leaving config — the footer shows `paused · type
 resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
 double as commands while typing.
 
+## 2026-12-15 — Seed-corpus license set widened to PD + CC0 + CC BY
+
+Owner decision while sourcing modern-lyric songs: modern lyrics are
+publisher-controlled and aggressively enforced, so content must be
+artist-dedicated — public domain / CC0 dedications (Marian Call "For the
+Public", Dan Bull "Sharing is Caring") or CC BY 4.0 (Kellee Maize). BY-NC
+was rejected (encumbers a commercial future); ND/SA are moot for verbatim
+reproduction. Attribution for CC BY lives in the sidecar author + source
+URL, already surfaced by the results-screen provenance line.
+
 ## 2026-12-15 — Agent working constraints (user directive)
 
 Never spawn subagents — the user requires exactly one LLM job running at a

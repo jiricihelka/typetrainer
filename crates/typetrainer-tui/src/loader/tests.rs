@@ -110,14 +110,18 @@ fn seed_corpus_passes_the_lint_gate() {
         assert!(!entry.meta.title.trim().is_empty(), "{id}: empty title");
         let license = entry.meta.license.as_deref();
         assert!(
-            matches!(license, Some("public-domain" | "cc0-1.0")),
+            matches!(license, Some("public-domain" | "cc0-1.0" | "cc-by-4.0")),
             "{id}: license {license:?} not in the seed policy set"
         );
-        if license == Some("public-domain") {
-            assert!(entry.meta.source.is_some(), "{id}: PD entry lacks a source");
+        if license != Some("cc0-1.0") {
+            // CC BY carries an attribution duty: author + source always present.
+            assert!(
+                entry.meta.source.is_some(),
+                "{id}: {license:?} entry lacks a source"
+            );
             assert!(
                 entry.meta.author.is_some(),
-                "{id}: PD entry lacks an author"
+                "{id}: {license:?} entry lacks an author"
             );
         }
     }

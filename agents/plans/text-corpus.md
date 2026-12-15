@@ -42,10 +42,14 @@ beyond a small CC0 code set; no other human languages.
 
 ### Content policy
 
-- **Licenses: `public-domain` or `cc0-1.0` only.** "Freely available" is
-  honoured strictly: PD prose fetched from Project Gutenberg with the
-  ebook URL in `source` (corpus rule: `source` required unless cc0);
-  anything we author is written as CC0. No site-scraped modern text.
+- **Licenses: `public-domain`, `cc0-1.0` or `cc-by-4.0` only** (set
+  widened 2026-12-15 for modern lyrics; BY-NC rejected — encumbers a
+  possible commercial future; ND/SA moot for verbatim text). PD prose is
+  fetched from Project Gutenberg with the ebook URL in `source`; CC BY
+  text is taken only from an artist-published page stating the BY license
+  (the `source` URL serves as the attribution, shown in the TUI
+  provenance line); anything we author is written as CC0. No site-scraped
+  modern text, no modern lyrics without an explicit dedication.
 - **Length:** prose/docs 150–600 words (whole-text ≈ 1–3 min at
   50–80 wpm); poems/songs/short speeches may go down to ~60. Excerpts
   cut at paragraph boundaries, title marked "(excerpt)" or "(opening)".
@@ -74,6 +78,10 @@ beyond a small CC0 code set; no other human languages.
   invite-to-love, no verified PD source found).
 - `songs/en` +2 (delivered): auld-lang-syne (Burns), barbara-allan
   (traditional, from the Bates Ballad Book) — replaces early-morn.
+  Second drop +12: Burns (a-red-red-rose, ae-fond-kiss, scots-wha-hae,
+  kenmures-on-and-awa, my-hearts-in-the-highlands, green-grow-the-rashes,
+  john-barleycorn) + Bates ballads (sir-patrick-spens, gay-goss-hawk,
+  young-redin, the-gardener, lamkin).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.
