@@ -220,7 +220,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     };
     let mut lines = vec![
         key("type", "practice the text"),
-        key("bksp", "retry the previous character"),
+        key("bksp", "undo within the current word"),
         key("tab", "restart this run"),
         key("f2", "next text (remember this one)"),
         key("f3", "previous text from history"),
@@ -241,7 +241,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
             dim,
         )),
         Line::from(Span::styled(
-            "  bottom bar = the keys you actually hit",
+            "  bar = the word you type now · sealed words are final",
             dim,
         )),
     ];
@@ -293,32 +293,37 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
     )
 }
 
-/// The word bar: a bottom strip echoing exactly what the user has typed
-/// so far (their keystrokes, not the target text). Keystrokes that matched
-/// the target stay default-colored; from the first divergence onward they
-/// turn red. Long input scrolls so the newest keystrokes stay visible.
+/// The word bar: a bottom strip echoing only the word the user is typing
+/// right now — the run of keystrokes after the last space/newline (their
+/// actual keys, not the target). Matched characters stay default-colored;
+/// from the first divergence onward they turn red. Because a word can be
+/// retried only until it is sealed by a space, this is also the region the
+/// user can still undo within.
 fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
     let typed: Vec<char> = app.session.typed_text().chars().collect();
     let target: Vec<char> = app.session.text().chars().collect();
-    let first_wrong = typed
+    // The current word starts just after the last whitespace typed.
+    let start = typed
         .iter()
-        .enumerate()
-        .find(|(i, c)| target.get(*i) != Some(c))
-        .map(|(i, _)| i);
+        .rposition(|c| c.is_whitespace())
+        .map_or(0, |i| i + 1);
+    // First keystroke that missed its target char, measured from `start`.
+    let first_wrong = (start..typed.len())
+        .find(|&i| target.get(i) != typed.get(i))
+        .map(|i| i - start);
 
     let width = usize::from(area.width).saturating_sub(2).max(1);
-    let offset = typed.len().saturating_sub(width);
+    let word = &typed[start..];
+    let shown_from = word.len().saturating_sub(width);
 
-    // Group into runs of one color: default (matched) then red (wrong).
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut cur_wrong: Option<bool> = None;
-    for (j, c) in typed.iter().enumerate().skip(offset) {
+    for (j, c) in word.iter().enumerate().skip(shown_from) {
         let wrong = first_wrong.is_some_and(|k| j >= k);
-        let glyph = if *c == '\n' { '↵' } else { *c };
         if cur_wrong == Some(wrong)
             && let Some(last) = spans.last_mut()
         {
-            last.content.to_mut().push(glyph);
+            last.content.to_mut().push(*c);
             continue;
         }
         let style = if wrong {
@@ -326,7 +331,7 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
         } else {
             Style::default()
         };
-        spans.push(Span::styled(glyph.to_string(), style));
+        spans.push(Span::styled(c.to_string(), style));
         cur_wrong = Some(wrong);
     }
     Paragraph::new(Line::from(spans)).block(

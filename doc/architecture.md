@@ -24,7 +24,8 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
     `raw_wpm` every keystroke; clock starts on first keystroke;
     `finish_now`/`is_early_finish` drive time trials; per-position
-    `typed_at` (green/red) and `progress` (bar) back the practice view.
+    `typed_at` (green/red), `typed_text` (word bar) and `progress` (bar)
+    back the practice view; backspace undoes only within the current word.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
 - `crates/typetrainer-tui` (bin `typetrainer`) —
   - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
@@ -39,9 +40,9 @@ set filters + probabilistic sliders) — see `text-corpus`.
     bold values) and a `Gauge` progress bar; the practice area word-wraps
     the text with green (correct) / red (wrong, showing the expected char)
     per-character colour and a bold reversed cursor block on the first
-    untyped character; a bottom word bar echoes the actual keystrokes
-    (red from the first divergence); banners and overlays (tested via
-    `TestBackend`).
+    untyped character; a bottom word bar echoes the current word being
+    typed (red from the first divergence; sealed words are final); banners
+    and overlays (tested via `TestBackend`).
 
 ## Corpus format
 

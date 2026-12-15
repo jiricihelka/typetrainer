@@ -232,6 +232,12 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   `switching_texts_reseats_the_session`); `Session` records the actual
   keystrokes (`typed_text`, backspace pops) and a bottom **word bar**
   echoes them, red from the first divergence.
+- **Polish pass 3 2026-12-15** (user feedback): the word bar shows only the
+  **current word** (keystrokes after the last space/newline), and
+  `on_backspace` now stops at the start of that word — a word sealed by a
+  space is final and can no longer be erased (the bar is exactly the
+  undo-able region). Engine test
+  `backspace_stops_at_the_start_of_the_current_word`.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

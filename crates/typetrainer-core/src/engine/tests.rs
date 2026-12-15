@@ -117,6 +117,22 @@ fn per_char_correctness_tracks_input() {
 }
 
 #[test]
+fn backspace_stops_at_the_start_of_the_current_word() {
+    let mut s = Session::new("hi there");
+    s.on_char('h');
+    s.on_char('i');
+    s.on_char(' ');
+    s.on_char('t');
+    s.on_backspace();
+    assert_eq!(s.pos(), 3, "the unfinished word can be retried");
+    s.on_backspace();
+    assert_eq!(s.pos(), 3, "the space sealing 'hi' locks the previous word");
+    s.on_char('t');
+    s.on_char('w');
+    assert_eq!(s.typed_text(), "hi tw", "and typing continues fresh");
+}
+
+#[test]
 fn typed_text_records_the_actual_keystrokes() {
     let mut s = Session::new("abc");
     assert_eq!(s.typed_text(), "");

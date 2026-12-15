@@ -145,12 +145,17 @@ impl Session {
 
     /// Move the cursor back for a retry. Keystroke totals are *not* rewound:
     /// the next attempt is counted again, so accuracy reflects all keys hit.
-    /// The retried position's per-char marker clears until it is typed again.
+    /// The retried position's per-char marker clears until it is typed
+    /// again. Undo stops at the start of the **current word**: a completed
+    /// word (the space or newline that sealed it) can no longer be erased.
     pub fn on_backspace(&mut self) {
-        if self.is_finished() {
+        if self.is_finished() || self.pos == 0 {
             return;
         }
-        self.pos = self.pos.saturating_sub(1);
+        if self.chars[self.pos - 1].is_whitespace() {
+            return;
+        }
+        self.pos -= 1;
         if let Some(slot) = self.typed.get_mut(self.pos) {
             *slot = None;
         }

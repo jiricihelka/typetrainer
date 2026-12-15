@@ -130,24 +130,41 @@ fn long_word_breaks_mid_word_instead_of_panicking() {
 }
 
 #[test]
-fn word_bar_echoes_the_actual_keystrokes() {
-    // The bottom bar shows what was typed, not the target: a wrong 'z'
-    // shows up (red) while the target 'i' at that spot stays in the text.
+fn word_bar_shows_only_the_current_word() {
+    // Typing across a space must leave the sealed word out of the bar:
+    // "hi the" into "hi there" echoes "the", the word being typed now.
     let mut app = app_on("hi there");
-    type_all(&mut app, "hz");
+    type_all(&mut app, "hi the");
     let buf = buffer(&app, 100, 20);
     let rows = lines(&buf);
-    let y = u16::try_from(
-        rows.iter()
-            .position(|l| l.contains("hz"))
-            .expect("word bar should echo the typed text 'hz'"),
-    )
-    .expect("row index fits u16");
-    assert_eq!(buf[(1, y)].symbol(), "h");
-    assert_eq!(buf[(2, y)].symbol(), "z", "the wrong keystroke is echoed");
-    assert_eq!(buf[(2, y)].style().fg, Some(Color::Red));
-    let all = rows.join("\n");
-    assert!(all.contains("typed"), "bar has a title:\n{all}");
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    let content = rows[title + 1].replace(['│', '╭', '╮', '╰', '╯'], "");
+    assert_eq!(
+        content.trim(),
+        "the",
+        "bar holds only the current word:\n{rows:?}"
+    );
+}
+
+#[test]
+fn word_bar_marks_the_wrong_keystroke_red() {
+    // 'x' misses the target 'e': from there on the current word is red.
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hi thx");
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    let y = u16::try_from(title + 1).expect("bar row fits u16");
+    let x = (0..buf.area().width)
+        .find(|&x| buf[(x, y)].symbol() == "x")
+        .expect("typed 'x' is echoed");
+    assert_eq!(buf[(x, y)].style().fg, Some(Color::Red));
 }
 
 #[test]
@@ -191,7 +208,7 @@ fn help_overlay_lists_the_keys() {
     assert!(screen.contains("f4"));
     assert!(screen.contains("block = cursor"), "help explains colors");
     assert!(
-        screen.contains("keys you actually hit"),
+        screen.contains("sealed words are final"),
         "help explains the word bar"
     );
 }
