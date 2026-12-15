@@ -270,6 +270,32 @@ fn end_screen_lists_misspelled_words_and_avg_line() {
     );
     assert!(screen.contains("speed"), "{screen}");
     assert!(screen.contains("avg"), "average line legend:\n{screen}");
+    assert!(
+        screen.contains("books/en/t · cc0-1.0"),
+        "provenance line (id · license):\n{screen}"
+    );
+    assert!(
+        screen.contains('⠶'),
+        "avg line is one row of cell-centred glyphs:\n{screen}"
+    );
+}
+
+#[test]
+fn miss_panel_expands_to_show_every_misspelled_word() {
+    let words: Vec<String> = (1..=24).map(|i| format!("w{i:02}")).collect();
+    let mut app = app_on(&words.join(" "));
+    for word in &words {
+        app.on_key(KeyCode::Char('q').into()); // slip on the first char…
+        app.on_key(KeyCode::Backspace.into()); // …fixed, then sealed
+        type_all(&mut app, word);
+        app.on_key(KeyCode::Char(' ').into());
+    }
+    assert!(app.session.is_finished());
+    let screen = render(&app);
+    assert!(!screen.contains('+'), "no +N truncation:\n{screen}");
+    for w in ["w01", "w12", "w24"] {
+        assert!(screen.contains(w), "{w} must be listed:\n{screen}");
+    }
 }
 
 #[test]

@@ -50,10 +50,12 @@ set filters + probabilistic sliders) — see `text-corpus`.
     untyped character; a bottom word bar echoes the current word being
     typed (red from the first divergence; its title warns while a wrong
     word refuses the space); the end screen is a near-fullscreen results
-    view — headline stats, a braille WPM chart (5 s sliding average as an
-    area filled to the zero baseline, yellow average-WPM line, axis
-    labels, legend) and a "words you missed" panel; overlays (tested via
-    `TestBackend`).
+    view — headline stats, a dim provenance line (id · author · license ·
+    source from the corpus metadata), a braille WPM chart (5 s sliding
+    average as an area filled to the zero baseline, axis labels, legend)
+    whose average-WPM line is painted by hand as one row of cell-centred
+    `⠶` glyphs, and an auto-sized "words you missed" panel listing every
+    miss; overlays (tested via `TestBackend`).
 
 ## Corpus format
 

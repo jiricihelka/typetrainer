@@ -273,6 +273,19 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   `step = elapsed/200` clamped 0.05–0.25 s), and a "words you missed"
   wrapped panel. `hidden_legend_constraints` must be `(Min(0), Min(0))`
   or the default ratio-hiding swallows the legend on normal screens.
+- **Polish pass 6 2026-12-15** (user feedback, three asks): (1) the avg
+  line is back to **one row** but centred — no `Chart` dataset can be
+  (every value snaps to one of the 4 braille sub-rows, and canvas layers
+  *replace* rather than merge cell patterns), so `paint_avg_line` paints
+  `⠶` (dots 2356, the two middle sub-rows) over the finished chart at
+  the row the canvas maps `avg` to; it replicates `Chart`'s layout math
+  (title row, x labels + axis rows, y-label width + axis col) and the
+  `Painter::get_point` rounding, and dodges the legend only when
+  `Chart` would actually show it (it hides it whenever the graph is
+  shorter/narrower than the legend box). (2) The end screen shows the
+  text's provenance (`id · author · license · source`). (3) The miss
+  panel auto-expands to its wrapped content (never truncates with `+N`);
+  the chart keeps `Min` and the panel is clamped so it fits.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

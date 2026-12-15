@@ -8,6 +8,7 @@
 //! character, and everything ahead of it is dark gray.
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::Marker;
@@ -50,9 +51,9 @@ fn draw_practice(frame: &mut Frame, app: &App) {
     }
 }
 
-/// The end screen: covers most of the terminal with the score, a braille
-/// speed chart (5 s sliding average, zero baseline, average-WPM line),
-/// the miss list and the next-run keys.
+/// The end screen: covers most of the terminal with the score, the text
+/// provenance, a braille speed chart (5 s sliding average, zero baseline,
+/// centered average-WPM line), the (auto-sized) miss list and the keys.
 fn draw_results(frame: &mut Frame, app: &App) {
     let area = frame.area();
     frame.render_widget(Clear, area);
@@ -74,23 +75,71 @@ fn draw_results(frame: &mut Frame, app: &App) {
             ),
         ]));
     frame.render_widget(&block, rect);
+    // The miss panel grows with its wrapped content so the whole list
+    // fits; the chart keeps a usable minimum (headline + provenance +
+    // chart >= 5 + hint = 8 rows reserved).
+    let inner = rect.inner(Margin::new(1, 1));
+    let miss_rows = miss_height(app, usize::from(inner.width.saturating_sub(4).max(1)));
+    let miss_h = miss_rows.clamp(3, inner.height.saturating_sub(8).max(3));
     let chunks = Layout::vertical([
         Constraint::Length(1),
+        Constraint::Length(1),
         Constraint::Min(5),
-        Constraint::Length(3),
+        Constraint::Length(miss_h),
         Constraint::Length(1),
     ])
-    .split(rect.inner(Margin::new(1, 1)));
+    .split(inner);
     frame.render_widget(result_headline(app), chunks[0]);
-    render_speed_chart(frame, app, chunks[1]);
-    frame.render_widget(miss_panel(app), chunks[2]);
+    frame.render_widget(text_provenance(app), chunks[1]);
+    render_speed_chart(frame, app, chunks[2]);
+    frame.render_widget(miss_panel(app), chunks[3]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             " enter next text · esc config ",
             Style::default().fg(Color::DarkGray),
         ))),
-        chunks[3],
+        chunks[4],
     );
+}
+
+/// Rows the miss list needs inside a panel of `width` content columns
+/// (word-aware wrap, mirroring `Paragraph`'s greedy wrapping) — plus the
+/// panel's two border rows.
+fn miss_height(app: &App, width: usize) -> u16 {
+    let missed = app.session.misspelled_words();
+    let text = missed.join(" · ");
+    let mut rows = 1_u16;
+    let mut col = 0;
+    for word in text.split_whitespace() {
+        let w = word.chars().count();
+        if col > 0 && col + 1 + w > width {
+            rows += 1;
+            col = w;
+        } else {
+            col += if col == 0 { w } else { 1 + w };
+        }
+    }
+    rows.saturating_add(2)
+}
+
+/// One dim line naming the text and its origin (corpus metadata):
+/// `id · author · license · source`, skipping what the entry lacks.
+fn text_provenance(app: &App) -> Paragraph<'static> {
+    let entry = app
+        .corpus
+        .entries()
+        .iter()
+        .find(|e| e.meta.id == app.trial.text_id);
+    let mut parts = vec![app.trial.text_id.clone()];
+    if let Some(entry) = entry {
+        parts.extend(entry.meta.author.iter().cloned());
+        parts.extend(entry.meta.license.iter().cloned());
+        parts.extend(entry.meta.source.iter().cloned());
+    }
+    Paragraph::new(Line::from(Span::styled(
+        parts.join(" · "),
+        Style::default().fg(Color::DarkGray),
+    )))
 }
 
 /// "done  72.3 wpm · 65.1 raw · 98.2% · 42.1s" — the headline row.
@@ -247,7 +296,7 @@ fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
 }
 
 /// Draw the run's WPM as a braille chart: 5 s sliding average drawn as an
-/// area over the zero baseline, plus a flat yellow line at the average.
+/// area over the zero baseline, plus a flat yellow average-WPM line.
 fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let elapsed = app.session.elapsed_secs();
     let step = (elapsed / 200.0).clamp(0.05, 0.25);
@@ -263,22 +312,31 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let avg = app.session.final_wpm();
     let x_max = elapsed.max(step);
     let y_max = (series.iter().copied().fold(avg, f64::max) * 1.1).max(10.0);
-    let avg_line = [(0.0, avg), (x_max, avg)];
     let dim = Style::default().fg(Color::DarkGray);
+    let yellow = Style::default().fg(Color::Yellow);
+    let names = vec!["wpm · 5 s avg".to_owned(), format!("avg {avg:.0}")];
+    let y_labels = vec![
+        Span::raw("0"),
+        Span::raw(format!("{:.0}", y_max / 2.0)),
+        Span::raw(format!("{y_max:.0}")),
+    ];
+    let no_points: &[(f64, f64)] = &[];
     let datasets = vec![
         Dataset::default()
-            .name("wpm · 5 s avg")
+            .name(names[0].clone())
             .marker(Marker::Braille)
             .graph_type(GraphType::Area)
             .fill_to_y(0.0)
             .style(Style::default().fg(Color::Green))
             .data(&points),
+        // Carries the avg legend entry only — the line itself is painted
+        // over the chart by `paint_avg_line` (a `Chart` dataset always
+        // lands on one braille sub-row, never centred in its cell).
         Dataset::default()
-            .name(format!("avg {avg:.0}"))
+            .name(names[1].clone())
             .marker(Marker::Braille)
-            .graph_type(GraphType::Line)
-            .style(Style::default().fg(Color::Yellow))
-            .data(&avg_line),
+            .style(yellow)
+            .data(no_points),
     ];
     let chart = Chart::new(datasets)
         .block(Block::default().title(" speed "))
@@ -291,18 +349,77 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
                 .bounds([0.0, x_max])
                 .labels(vec![Span::raw("0"), Span::raw(format!("{elapsed:.0}s"))]),
         )
-        .y_axis(Axis::default().style(dim).bounds([0.0, y_max]).labels(vec![
-            Span::raw("0"),
-            Span::raw(format!("{:.0}", y_max / 2.0)),
-            Span::raw(format!("{y_max:.0}")),
-        ]));
+        .y_axis(
+            Axis::default()
+                .style(dim)
+                .bounds([0.0, y_max])
+                .labels(y_labels.clone()),
+        );
     frame.render_widget(chart, area);
+    paint_avg_line(frame.buffer_mut(), area, &y_labels, &names, y_max, avg);
+}
+
+/// Paint the average-WPM line by hand: one row of `⠶` (braille dots
+/// 2356 — the two middle sub-rows, so the glyph sits centred in its
+/// cell). Drawn over the finished chart at the row its canvas maps
+/// `avg` to; the legend box at the graph's top-right is left intact.
+fn paint_avg_line(
+    buf: &mut Buffer,
+    area: Rect,
+    y_labels: &[Span],
+    names: &[String],
+    y_max: f64,
+    avg: f64,
+) {
+    // Replicates `Chart`'s internal layout: the block title takes the
+    // top row, the x labels and x axis the bottom two, the y labels and
+    // y axis `label_w + 1` columns on the left.
+    let label_w = y_labels.iter().map(Span::width).max().unwrap_or(0);
+    let label_w = u16::try_from(label_w).unwrap_or(u16::MAX);
+    let graph_x = area.x.saturating_add(label_w).saturating_add(1);
+    let graph_y = area.y.saturating_add(1);
+    let graph_w = area.width.saturating_sub(label_w).saturating_sub(1);
+    let graph_h = area.height.saturating_sub(3);
+    if graph_w == 0 || graph_h == 0 || y_max <= 0.0 {
+        return;
+    }
+    // The canvas transform (`Painter::get_point`): rounded braille rows
+    // from the top over `4 · rows` sub-rows; the char row is that ÷ 4.
+    let sub = ((y_max - avg) * (f64::from(graph_h) * 4.0 - 1.0) / y_max)
+        .round()
+        .clamp(0.0, f64::from(graph_h) * 4.0 - 1.0);
+    let row = (0..graph_h)
+        .filter(|&r| f64::from(r) <= sub / 4.0)
+        .count()
+        .saturating_sub(1);
+    let row = graph_y + u16::try_from(row).unwrap_or(graph_h - 1);
+    // Legend floats over the graph at the top-right (names + 2 padding),
+    // but `Chart` hides it when the graph is shorter or narrower than it
+    // (same condition as `Chart::layout`) — only dodge it when shown.
+    let legend_w = names
+        .iter()
+        .map(|n| n.chars().count())
+        .max()
+        .unwrap_or(0)
+        .saturating_add(2);
+    let legend_w = u16::try_from(legend_w).unwrap_or(graph_w);
+    let legend_h = u16::try_from(names.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(2);
+    let mut end = area.x.saturating_add(area.width);
+    if legend_w <= graph_w && legend_h <= graph_h && row < graph_y.saturating_add(legend_h) {
+        end = end.saturating_sub(legend_w.min(graph_w));
+    }
+    let style = Style::default().fg(Color::Yellow);
+    for x in graph_x..end.max(graph_x) {
+        buf[(x, row)].set_symbol("⠶").set_style(style);
+    }
 }
 
 /// "words you missed" panel — every word that took at least one wrong
-/// keystroke during the run, even one later fixed with backspace.
+/// keystroke during the run, even one later fixed with backspace. The
+/// full list; `draw_results` sizes the panel to fit it.
 fn miss_panel(app: &App) -> Paragraph<'static> {
-    const SHOW: usize = 16;
     let missed = app.session.misspelled_words();
     let content = if missed.is_empty() {
         Line::from(Span::styled(
@@ -310,18 +427,7 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
             Style::default().fg(Color::Green),
         ))
     } else {
-        let shown = missed
-            .iter()
-            .take(SHOW)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let more = missed.len().saturating_sub(SHOW);
-        let text = if more > 0 {
-            format!("{shown} +{more}")
-        } else {
-            shown
-        };
+        let text = missed.join(" · ");
         Line::from(Span::styled(text, Style::default().fg(Color::Red)))
     };
     Paragraph::new(content).wrap(Wrap { trim: true }).block(
