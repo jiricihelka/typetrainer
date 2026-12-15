@@ -45,10 +45,17 @@ fn missing_root_is_a_warning_not_a_failure() {
 /// the typographic extras the curated excerpts use.
 fn seed_char_ok(c: char) -> bool {
     c == '\n'
-        || (c >= '\u{20}' && c <= '\u{7e}')
+        || ('\u{20}'..='\u{7e}').contains(&c)
         || matches!(
             c,
-            '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}' | '\u{2013}' | '\u{2014}' | '\u{2026}' | '\u{00e9}'
+            '\u{2018}'
+                | '\u{2019}'
+                | '\u{201c}'
+                | '\u{201d}'
+                | '\u{2013}'
+                | '\u{2014}'
+                | '\u{2026}'
+                | '\u{00e9}'
         )
 }
 
@@ -57,15 +64,19 @@ fn seed_char_ok(c: char) -> bool {
 /// (typeable charset, sane length, clean layout, honest metadata).
 #[test]
 fn seed_corpus_passes_the_lint_gate() {
+    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 49 ship
+
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
     collect_embedded(&mut entries, &mut warnings);
-    assert!(warnings.is_empty(), "embedded corpus warnings: {warnings:?}");
+    assert!(
+        warnings.is_empty(),
+        "embedded corpus warnings: {warnings:?}"
+    );
 
     let (corpus, errors) = Corpus::from_sources(entries.iter().map(Owned::raw));
     assert!(errors.is_empty(), "embedded corpus errors: {errors:?}");
 
-    const MIN_TEXTS: usize = 17; // 7 seed + 10 book excerpts (raised to 30 with milestone 6)
     let all = corpus.entries();
     assert!(
         all.len() >= MIN_TEXTS,
@@ -76,7 +87,10 @@ fn seed_corpus_passes_the_lint_gate() {
     for entry in all {
         let id = &entry.meta.id;
         for c in entry.text.chars() {
-            assert!(seed_char_ok(c), "{id}: char {:?} outside the typeable whitelist", c);
+            assert!(
+                seed_char_ok(c),
+                "{id}: char {c:?} outside the typeable whitelist"
+            );
         }
         assert!(
             !entry.text.contains('\t') && !entry.text.contains('\r'),
@@ -96,12 +110,15 @@ fn seed_corpus_passes_the_lint_gate() {
         assert!(!entry.meta.title.trim().is_empty(), "{id}: empty title");
         let license = entry.meta.license.as_deref();
         assert!(
-            matches!(license, Some("public-domain") | Some("cc0-1.0")),
+            matches!(license, Some("public-domain" | "cc0-1.0")),
             "{id}: license {license:?} not in the seed policy set"
         );
         if license == Some("public-domain") {
             assert!(entry.meta.source.is_some(), "{id}: PD entry lacks a source");
-            assert!(entry.meta.author.is_some(), "{id}: PD entry lacks an author");
+            assert!(
+                entry.meta.author.is_some(),
+                "{id}: PD entry lacks an author"
+            );
         }
     }
 }

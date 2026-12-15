@@ -20,7 +20,7 @@ engine can run.
 | 3 | Selection: set filter + probabilistic slider weights + sampling (core) | done |
 | 4 | Bundled corpus (`resources/texts/`), English-first | done |
 | 5 | TUI: mode/text switching, trial end conditions, caps-lock hint | done |
-| 6 | Corpus expansion: ≥30 English texts, 9 categories + seed-corpus lint | in progress |
+| 6 | Corpus expansion: ≥30 English texts, 9 categories + seed-corpus lint | done (49 texts) |
 
 ## Milestone 6 — corpus expansion (scope agreed 2026-12-15)
 
@@ -36,9 +36,9 @@ beyond a small CC0 code set; no other human languages.
 | 6.2 | books: +10 public-domain prose excerpts | done |
 | 6.3 | speeches + letters (PD) | done |
 | 6.4 | poetry + songs (PD/traditional) | pending |
-| 6.5 | encyclopedic-entries + recipes (CC0 originals) | pending |
-| 6.6 | tech-docs + code entries (CC0 originals) | pending |
-| 6.7 | Docs (architecture corpus section) + final QA | pending |
+| 6.5 | encyclopedic-entries + recipes (CC0 originals) | done |
+| 6.6 | tech-docs + code entries (CC0 originals) | done |
+| 6.7 | Docs (architecture corpus section) + final QA | done |
 
 ### Content policy
 

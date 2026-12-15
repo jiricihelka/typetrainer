@@ -64,11 +64,14 @@ resources/texts/<category>/<language>/<name>.json   metadata sidecar
 resources/texts/<category>/<language>/<name>.<ext>  the text itself
 ```
 
-Categories: `books`, `songs`, `recipes`, `algorithms` (language dir =
-programming language), `encyclopedic-entries`; the list is open — a new
-category is a new dir. Required metadata: `id` (= location), `title`,
-`language`, `category`; `source` required unless `license` is `cc0-1.0`.
-Seed corpus is English public-domain prose + CC0 originals. Entry text is
+Categories: `books`, `speeches`, `letters`, `poetry`, `songs`, `recipes`,
+`encyclopedic-entries`, `tech-docs`, `algorithms` (language dir =
+programming language); the list is open — a new category is a new dir.
+Required metadata: `id` (= location), `title`, `language`, `category`;
+`source` required unless `license` is `cc0-1.0`. The seed corpus (49
+English texts: public-domain from Project Gutenberg + CC0 originals) is
+guarded by a lint unit test — charset whitelist, 60–900 words, layout and
+metadata discipline — so new entries cannot ship sloppily. Entry text is
 trimmed of leading/trailing whitespace at load.
 
 ## Keys
