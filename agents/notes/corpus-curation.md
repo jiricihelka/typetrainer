@@ -64,3 +64,23 @@ enforces the result; this note is about producing clean files cheaply.
   "The Boulder" joined once the lint word floor dropped 60 → 20 (~52
   words, 2026-12-15: recommender picks lengths later, gate only rejects
   scraps).
+
+## Finding modern CC lyrics at scale (2026-12-15 batch 2)
+
+- The cc-bc index (github.com/handeyeco/cc-bc, `public/urls.json` +
+  `tags.json` + `licenses.json`) lists Bandcamp releases by CC license
+  id (6 = BY 4.0, 8 = BY-SA) and tags — filter license==6 + vocal-genre
+  tags, sort by sales.
+- Bandcamp publishes lyrics in the track page JSON-LD
+  (`recordingOf.lyrics.text`) and flags them per track in the album
+  page's `data-tralbum` JSON (`has_lyrics`) — perl/jq extract, no scraping
+  of third-party lyrics sites needed. Album pages state the license
+  (`creativecommons.org/licenses/...`).
+- Script: /tmp/opencode/bclyrics.sh (extraction), cc-bc filter one-liner
+  in shell history; batch 2 found Sunflo'er + Feed Me Jack (CC BY,
+  lyrics published) → 6 songs; story-of-me (Maize, BY-SA) proves the
+  BY-SA path.
+- Editorial non-license rejects: Sugar Horse "Whats your ETA" (raw
+  partisan current-affairs politics), Eurobeat Brony (parody/derivative
+  uncertainty), Exciting!!excellent!! lyrics published as one unbroken
+  line (poor typing material).

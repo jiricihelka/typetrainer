@@ -78,6 +78,16 @@ fresh-run start), not by leaving config — the footer shows `paused · type
 resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
 double as commands while typing.
 
+## 2026-12-15 — BY-SA admitted; app will ship MIT/Apache-2.0 dual license
+
+Reverses part of the license-widening note: CC BY-SA 4.0 joins the seed
+set because typetrainer (code) will use the Rust dual license and the two
+license layers never touch — each `resources/texts` entry is licensed by
+its sidecar, SA propagates only to adaptations of *that text* (which stay
+labeled BY-SA), and verbatim sharing satisfies SA with attribution
+intact. `LICENSES.md` records the per-component split; third-party text
+must never be folded into the code license.
+
 ## 2026-12-15 — Profanity allowed in corpus, flagged via `explicit` tag
 
 Owner decision after the modern-lyrics batch: profanity is no exclusion

@@ -64,7 +64,7 @@ fn seed_char_ok(c: char) -> bool {
 /// (typeable charset, sane length, clean layout, honest metadata).
 #[test]
 fn seed_corpus_passes_the_lint_gate() {
-    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 69 ship
+    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 76 ship
 
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
@@ -110,7 +110,10 @@ fn seed_corpus_passes_the_lint_gate() {
         assert!(!entry.meta.title.trim().is_empty(), "{id}: empty title");
         let license = entry.meta.license.as_deref();
         assert!(
-            matches!(license, Some("public-domain" | "cc0-1.0" | "cc-by-4.0")),
+            matches!(
+                license,
+                Some("public-domain" | "cc0-1.0" | "cc-by-4.0" | "cc-by-sa-4.0")
+            ),
             "{id}: license {license:?} not in the seed policy set"
         );
         if license != Some("cc0-1.0") {

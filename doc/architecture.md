@@ -68,13 +68,15 @@ Categories: `books`, `speeches`, `letters`, `poetry`, `songs`, `recipes`,
 `encyclopedic-entries`, `tech-docs`, `algorithms` (language dir =
 programming language); the list is open — a new category is a new dir.
 Required metadata: `id` (= location), `title`, `language`, `category`;
-`source` required unless `license` is `cc0-1.0`. The seed corpus (65
-English texts: public-domain and CC BY/CC0, including modern lyrics from
-artists who explicitly dedicated or CC-licensed them) is guarded by a
-lint unit test — charset whitelist, 20–900 words, layout and metadata
-discipline — so new entries cannot ship sloppily. Entries containing
-profanity carry the `explicit` tag so users can filter them out. Entry
-text is trimmed of leading/trailing whitespace at load.
+`source` required unless `license` is `cc0-1.0`. The seed corpus (76
+English texts: public-domain and CC BY / CC BY-SA / CC0, including modern
+lyrics from artists who explicitly dedicated or CC-licensed them) is
+guarded by a lint unit test — charset whitelist, 20–900 words, layout and
+metadata discipline — so new entries cannot ship sloppily. Entries
+containing profanity carry the `explicit` tag so users can filter them
+out. Per-component licensing (code under MIT/Apache-2.0 vs content under
+its sidecar license) is recorded in `LICENSES.md`. Entry text is trimmed
+of leading/trailing whitespace at load.
 
 ## Keys
 

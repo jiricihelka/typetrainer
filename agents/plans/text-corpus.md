@@ -42,10 +42,13 @@ beyond a small CC0 code set; no other human languages.
 
 ### Content policy
 
-- **Licenses: `public-domain`, `cc0-1.0` or `cc-by-4.0` only** (set
-  widened 2026-12-15 for modern lyrics; BY-NC rejected — encumbers a
-  possible commercial future; ND/SA moot for verbatim text). PD prose is
-  fetched from Project Gutenberg with the ebook URL in `source`; CC BY
+- **Licenses: `public-domain`, `cc0-1.0`, `cc-by-4.0` or `cc-by-sa-4.0`**
+  (set widened 2026-12-15 for modern lyrics; BY-NC/ND rejected — NC
+  encumbers a commercial future, ND blocks our typography normalization;
+  BY-SA admitted once the app itself was committed to the MIT/Apache-2.0
+  dual license: code and content are licensed per component — see
+  `LICENSES.md` — so SA never conflicts with the code license). PD prose
+  is fetched from Project Gutenberg with the ebook URL in `source`; CC BY
   text is taken only from an artist-published page stating the BY license
   (the `source` URL serves as the attribution, shown in the TUI
   provenance line); anything we author is written as CC0. No site-scraped
@@ -90,7 +93,11 @@ beyond a small CC0 code set; no other human languages.
   city-of-champions, mothership (same album; profanity tagged
   `explicit`), sharing-is-caring (Dan Bull, CC0, `explicit`),
   i-was-raised-to-love-my-neighbor (Marian Call, 2026 self-release into
-  the public domain).
+  the public domain). Batch 2 via the cc-bc Bandcamp CC index +7: Sunflo'er
+  (7-trumpets-in-astoria `explicit`, someday-you-will-control-the-birds,
+  fifty-ways-to-leave-a-housefire) + Feed Me Jack (rosies, you-wake,
+  big-epic), all CC BY; story-of-me (Maize, `cc-by-sa-4.0` — first BY-SA
+  entry, ships verbatim under LICENSES.md rules).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.
