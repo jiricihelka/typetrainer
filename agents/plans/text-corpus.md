@@ -20,6 +20,69 @@ engine can run.
 | 3 | Selection: set filter + probabilistic slider weights + sampling (core) | done |
 | 4 | Bundled corpus (`resources/texts/`), English-first | done |
 | 5 | TUI: mode/text switching, trial end conditions, caps-lock hint | done |
+| 6 | Corpus expansion: ≥30 English texts, 9 categories + seed-corpus lint | in progress |
+
+## Milestone 6 — corpus expansion (scope agreed 2026-12-15)
+
+The recommender feature needs a large pool to choose from, and whole-text
+runs of the current 7 entries take under a minute. Goal: **≥ 30 embedded
+English texts (~40 aimed)** across nine categories, curated so whole-text
+mode is a 1–3 minute run for typical speeds. No code-language expansion
+beyond a small CC0 code set; no other human languages.
+
+| # | Sub-milestone | Status |
+| --- | --- | --- |
+| 6.1 | Seed-corpus lint test (embedded corpus gate: size, charset, metadata) | pending |
+| 6.2 | books: +10 public-domain prose excerpts | pending |
+| 6.3 | speeches + letters (PD) | pending |
+| 6.4 | poetry + songs (PD/traditional) | pending |
+| 6.5 | encyclopedic-entries + recipes (CC0 originals) | pending |
+| 6.6 | tech-docs + code entries (CC0 originals) | pending |
+| 6.7 | Docs (architecture corpus section) + final QA | pending |
+
+### Content policy
+
+- **Licenses: `public-domain` or `cc0-1.0` only.** "Freely available" is
+  honoured strictly: PD prose fetched from Project Gutenberg with the
+  ebook URL in `source` (corpus rule: `source` required unless cc0);
+  anything we author is written as CC0. No site-scraped modern text.
+- **Length:** prose/docs 150–600 words (whole-text ≈ 1–3 min at
+  50–80 wpm); poems/songs/short speeches may go down to ~60. Excerpts
+  cut at paragraph boundaries, title marked "(excerpt)" or "(opening)".
+- **Text hygiene:** LF line endings, no tabs, no trailing spaces, PG
+  boilerplate stripped, archaic glyphs normalised (long-s, ligatures).
+  Charset whitelist (lint-enforced): printable ASCII plus `’ “ ” – — … é`.
+- **Metadata:** author/year/source/license always set; `tags` carry the
+  style facets a future recommender wants (era, genre, tone).
+- **Size budget:** embedded corpus < 200 KB total (excerpts, not books).
+
+### Inventory (new; existing 7 kept)
+
+- `books/en` +10: moby-dick, huckleberry-finn, time-machine, dorian-gray,
+  frankenstein, war-of-the-worlds, jekyll-and-hyde, scarlet-letter,
+  dracula, emma — openings/excerpts from Gutenberg.
+- `speeches/en` +5: henry-liberty (1775), douglass-freemen (1852),
+  anthony-suffrage (1873), lincoln-second-inaugural (1865), gettysburg.
+- `letters/en` +4: adams-abigail-1776, lincoln-bixby, dickinson-letters
+  (selection), keats-high-named (1818).
+- `poetry/en` +6: raven, tiger, ozymandias, if, road-not-taken,
+  invite-to-love.
+- `songs/en` +2: barbara-allen, early-morn (traditional PD).
+- `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
+  roman-roads, democracy-athens, deep-sea.
+- `recipes/en` +3 CC0: omelette, granola, vinaigrette.
+- `tech-docs/en` +4 CC0: git-basics, regex-primer, http-methods,
+  css-selectors.
+- `algorithms` +4 CC0 code: python/binary-search, c/linked-list,
+  javascript/debounce, bash/wordcount.
+
+### Test strategy
+
+`crates/typetrainer-tui/tests/seed_corpus.rs`: load the *embedded* corpus
+through the real loader; assert zero load errors, `entries().len() >= 30`,
+every text passes the charset whitelist + length bounds, and metadata
+discipline (license in the allowed set, non-empty title). This gate keeps
+future corpus drops honest without re-reviewing each file.
 
 ## Corpus format
 
