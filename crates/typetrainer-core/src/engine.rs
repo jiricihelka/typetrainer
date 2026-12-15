@@ -4,10 +4,23 @@
 
 use std::time::Instant;
 
+/// Outcome of the keystroke registered at one character position; drives
+/// the green/red per-character coloring in the practice view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    /// The expected character was hit.
+    Correct,
+    /// Some other character was hit; the cursor still advanced.
+    Wrong,
+}
+
 /// One typing run over a fixed text: cursor, keystroke ledger and rates.
 pub struct Session {
     text: String,
     chars: Vec<char>,
+    /// Per-position outcome of the most recent keystroke there (`None` =
+    /// not typed yet; backspace clears the entry for the retry).
+    typed: Vec<Option<Typed>>,
     /// Index of the next expected character; also the cursor position.
     pos: usize,
     correct_keys: usize,
@@ -21,8 +34,11 @@ impl Session {
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
+        let chars: Vec<char> = text.chars().collect();
+        let typed = vec![None; chars.len()];
         Self {
-            chars: text.chars().collect(),
+            typed,
+            chars,
             text,
             pos: 0,
             correct_keys: 0,
@@ -53,6 +69,23 @@ impl Session {
     #[must_use]
     pub fn current(&self) -> Option<char> {
         self.chars.get(self.pos).copied()
+    }
+
+    /// Outcome of the most recent keystroke at `index` (`None` if that
+    /// position has not been typed — or was backspaced over for a retry).
+    #[must_use]
+    pub fn typed_at(&self, index: usize) -> Option<Typed> {
+        self.typed.get(index).copied().flatten()
+    }
+
+    /// Share of the text the cursor has passed (0..=1).
+    #[must_use]
+    pub fn progress(&self) -> f64 {
+        if self.chars.is_empty() {
+            0.0
+        } else {
+            self.pos as f64 / self.chars.len() as f64
+        }
     }
 
     /// Whether the first keystroke has happened (clocks run from it).
@@ -91,11 +124,14 @@ impl Session {
             return;
         }
         self.started_at.get_or_insert_with(Instant::now);
-        if c == self.chars[self.pos] {
+        let outcome = if c == self.chars[self.pos] {
             self.correct_keys += 1;
+            Typed::Correct
         } else {
             self.incorrect_keys += 1;
-        }
+            Typed::Wrong
+        };
+        self.typed[self.pos] = Some(outcome);
         self.pos += 1;
         if self.pos == self.chars.len() {
             self.finished_at = Some(Instant::now());
@@ -104,9 +140,14 @@ impl Session {
 
     /// Move the cursor back for a retry. Keystroke totals are *not* rewound:
     /// the next attempt is counted again, so accuracy reflects all keys hit.
+    /// The retried position's per-char marker clears until it is typed again.
     pub fn on_backspace(&mut self) {
-        if !self.is_finished() {
-            self.pos = self.pos.saturating_sub(1);
+        if self.is_finished() {
+            return;
+        }
+        self.pos = self.pos.saturating_sub(1);
+        if let Some(slot) = self.typed.get_mut(self.pos) {
+            *slot = None;
         }
     }
 

@@ -1,12 +1,18 @@
 //! Rendering: one immediate-mode draw per frame, no state kept here.
-
-use std::cmp::Ordering;
+//!
+//! Visual language (modern-TUI inspired): rounded panels, dim labels with
+//! bold values, a progress bar and one-line key hints. The practice view
+//! word-wraps the text; typed characters are green (correct) or red
+//! (wrong), the cursor is a bold reversed block on the first untyped
+//! character, and everything ahead of it is dark gray.
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, Gauge, Paragraph};
+use typetrainer_core::engine::{Session, Typed};
+use typetrainer_core::trial::TrialMode;
 
 use crate::app::{App, Overlay};
 
@@ -15,33 +21,35 @@ pub fn draw(frame: &mut Frame, app: &App) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(5),
             Constraint::Length(1),
         ])
         .split(frame.area());
 
-    frame.render_widget(stats_line(app), chunks[0]);
-    frame.render_widget(practice_block(app, chunks[1]), chunks[1]);
+    frame.render_widget(stats_panel(app), chunks[0]);
+    frame.render_widget(progress_bar(app), chunks[1]);
+    frame.render_widget(practice_panel(app, chunks[2]), chunks[2]);
     if app.session.is_finished() && app.overlay == Overlay::None {
-        frame.render_widget(Clear, chunks[1]);
-        frame.render_widget(done_banner(app), centered_rect(56, 5, chunks[1]));
+        frame.render_widget(Clear, chunks[2]);
+        frame.render_widget(done_banner(app), centered_rect(62, 5, chunks[2]));
     }
-    frame.render_widget(footer(app), chunks[2]);
+    frame.render_widget(footer(app), chunks[3]);
 
     match app.overlay {
         Overlay::None => {}
         Overlay::Help => {
             frame.render_widget(Clear, frame.area());
-            frame.render_widget(help_panel(app), centered_rect(64, 12, frame.area()));
+            frame.render_widget(help_panel(app), centered_rect(64, 15, frame.area()));
         }
         Overlay::Filter => {
             frame.render_widget(Clear, frame.area());
-            frame.render_widget(filter_panel(app), centered_rect(56, 9, frame.area()));
+            frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
         }
     }
 }
 
-fn stats_line(app: &App) -> Paragraph<'static> {
+fn stats_panel(app: &App) -> Paragraph<'static> {
     let s = &app.session;
     let wpm = if s.is_finished() {
         s.final_wpm()
@@ -49,82 +57,114 @@ fn stats_line(app: &App) -> Paragraph<'static> {
         s.wpm()
     };
     let clock = match app.mode {
-        typetrainer_core::trial::TrialMode::Whole => format!(" {:>6.1}s", s.elapsed_secs()),
-        typetrainer_core::trial::TrialMode::TimeTrial { secs } => {
-            let left = f64::from(secs) - s.elapsed_secs();
-            format!(" {:>5.1}s left", left.max(0.0))
+        TrialMode::Whole => format!("{:.1}s", s.elapsed_secs()),
+        TrialMode::TimeTrial { secs } => {
+            format!("{:.1}s left", (f64::from(secs) - s.elapsed_secs()).max(0.0))
         }
     };
+    let label = |text: &str| Span::styled(text.to_owned(), Style::default().fg(Color::DarkGray));
+    let value = |text: String| Span::styled(text, Style::default().add_modifier(Modifier::BOLD));
     let stats = Line::from(vec![
-        Span::styled("wpm", Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(format!(" {wpm:>6.1}  ")),
-        Span::styled("raw", Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(format!(" {:>6.1}  ", s.raw_wpm())),
-        Span::styled("acc", Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(format!(" {:>6.1}%  ", s.accuracy() * 100.0)),
-        Span::styled("time", Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(clock),
+        Span::raw(" "),
+        label("wpm "),
+        value(format!("{wpm:.1}")),
+        label("  ·  raw "),
+        value(format!("{:.1}", s.raw_wpm())),
+        label("  ·  acc "),
+        value(format!("{:.1}%", s.accuracy() * 100.0)),
+        label("  ·  "),
+        value(clock),
     ]);
-    Paragraph::new(stats).block(Block::default().borders(Borders::ALL).title(format!(
-        " {} · {} ",
-        app.trial.title,
-        app.mode.label()
-    )))
+    Paragraph::new(stats).block(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(Line::from(vec![
+                Span::styled(
+                    format!(" {} ", app.trial.title),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    app.trial.text_id.clone(),
+                    Style::default().fg(Color::DarkGray),
+                ),
+            ]))
+            .title(Line::from(format!(" {} ", app.mode.label())).alignment(Alignment::Right)),
+    )
 }
 
-/// Show the text line by line, scrolled so the cursor line stays visible;
-/// long lines scroll horizontally around the cursor.
-fn practice_block(app: &App, area: Rect) -> Paragraph<'static> {
-    let chars: Vec<char> = app.session.text().chars().collect();
-    let mut line_starts = vec![0usize];
-    for (i, &c) in chars.iter().enumerate() {
+fn progress_bar(app: &App) -> Gauge<'static> {
+    Gauge::default()
+        .use_unicode(true)
+        .gauge_style(Style::default().fg(Color::White))
+        .style(Style::default().fg(Color::DarkGray))
+        .ratio(app.session.progress())
+}
+
+/// Style of one character: the cursor is the bold reversed block on the
+/// first untyped character; behind it green/red per keystroke outcome.
+fn char_style(session: &Session, abs: usize) -> Style {
+    if abs == session.pos() && !session.is_finished() {
+        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    } else {
+        match session.typed_at(abs) {
+            Some(Typed::Correct) => Style::default().fg(Color::Green),
+            Some(Typed::Wrong) => Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            None => Style::default().fg(Color::DarkGray),
+        }
+    }
+}
+
+/// Word-wrap the text into styled lines at `width`; also report which
+/// wrapped line holds the cursor. A line that overflows breaks after its
+/// last space (the tail moves whole to the next line, the space stays at
+/// the old line's end); a word longer than the line breaks mid-word.
+fn wrapped_lines(session: &Session, width: usize) -> (Vec<Line<'static>>, usize) {
+    let width = width.max(1);
+    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut cursor_line = 0usize;
+    let pos = session.pos();
+
+    for (abs, c) in session.text().chars().enumerate() {
+        if abs == pos {
+            cursor_line = rows.len() - 1;
+        }
         if c == '\n' {
-            line_starts.push(i + 1);
+            rows.push(Vec::new());
+            continue;
         }
+        if rows.last().is_some_and(|row| row.len() >= width) {
+            // Keep the last whole word when possible.
+            let row = rows.last_mut().expect("one open row");
+            let split_at = row
+                .iter()
+                .rposition(|s| s.content.as_ref() == " ")
+                .filter(|&i| i + 1 < row.len())
+                .map_or(row.len(), |i| i + 1);
+            let tail = row.split_off(split_at);
+            rows.push(tail);
+        }
+        rows.last_mut()
+            .expect("one open row")
+            .push(Span::styled(c.to_string(), char_style(session, abs)));
     }
+    // An empty trailing row (from a final '\n') is noise.
+    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+        rows.pop();
+    }
+    (rows.into_iter().map(Line::from).collect(), cursor_line)
+}
 
-    let pos = app.session.pos();
-    let cursor_line = line_starts
-        .partition_point(|&start| start <= pos)
-        .saturating_sub(1);
+fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
     let inner_w = usize::from(area.width.saturating_sub(2));
-    let inner_h = usize::from(area.height.saturating_sub(2));
-    let first_line = cursor_line.saturating_sub(inner_h.saturating_sub(2).max(1));
-
-    let mut lines = Vec::new();
-    for li in first_line..line_starts.len().min(first_line + inner_h) {
-        let start = line_starts[li];
-        let end = line_starts
-            .get(li + 1)
-            .map_or(chars.len(), |&next| next - 1);
-        let line_len = end - start;
-        // Only the cursor row scrolls horizontally, and never past its own
-        // end — other rows always start at column 0.
-        let col_start = if li == cursor_line {
-            pos.saturating_sub(start)
-                .min(line_len)
-                .saturating_sub(inner_w.saturating_sub(2))
-        } else {
-            0
-        };
-        let from = start + col_start;
-        let to = end.min(from + inner_w);
-        let mut spans = Vec::new();
-        for (col, &c) in chars[from..to].iter().enumerate() {
-            let abs = from + col;
-            let style = match abs.cmp(&pos) {
-                Ordering::Less => Style::default().fg(Color::Green),
-                Ordering::Equal => Style::default()
-                    .fg(Color::Black)
-                    .add_modifier(Modifier::REVERSED),
-                Ordering::Greater => Style::default().fg(Color::DarkGray),
-            };
-            spans.push(Span::styled(c.to_string(), style));
-        }
-        lines.push(Line::from(spans));
-    }
-
-    Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(" practice "))
+    let inner_h = usize::from(area.height.saturating_sub(2)).max(1);
+    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w);
+    let first = cursor_line.saturating_sub(inner_h.saturating_sub(2).max(1));
+    let visible: Vec<Line<'static>> = lines.into_iter().skip(first).take(inner_h).collect();
+    Paragraph::new(visible).block(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(" practice "),
+    )
 }
 
 fn done_banner(app: &App) -> Paragraph<'static> {
@@ -135,24 +175,33 @@ fn done_banner(app: &App) -> Paragraph<'static> {
     };
     let body = Line::from(vec![
         Span::styled(
-            format!(
-                "{head} — {:.1} wpm, {:.1} raw, {:.1}%",
-                app.session.final_wpm(),
-                app.session.raw_wpm(),
-                app.session.accuracy() * 100.0
-            ),
+            format!("{head}\n"),
             Style::default()
                 .fg(Color::Green)
                 .add_modifier(Modifier::BOLD),
         ),
+        Span::styled(
+            format!(
+                "{:.1} wpm · {:.1} raw · {:.1}% · {:.1}s",
+                app.session.final_wpm(),
+                app.session.raw_wpm(),
+                app.session.accuracy() * 100.0,
+                app.session.elapsed_secs(),
+            ),
+            Style::default(),
+        ),
         Span::raw("\n\n"),
         Span::styled(
-            "[tab] restart   [f2] next text   [esc] quit",
+            "tab restart · f2 next text · esc quit",
             Style::default().fg(Color::DarkGray),
         ),
     ]);
     Paragraph::new(body)
-        .block(Block::default().borders(Borders::ALL))
+        .block(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .title(" results "),
+        )
         .alignment(Alignment::Center)
 }
 
@@ -161,7 +210,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     let key = |k: &'static str, v: &'static str| {
         Line::from(vec![
             Span::styled(
-                format!("{k:<5}"),
+                format!("  {k:<5}"),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw(v),
@@ -180,21 +229,25 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         Line::from(Span::styled(
             format!(
-                "{} texts loaded · clock starts on your first keystroke",
+                "  {} texts loaded · clock starts on the first keystroke",
                 app.corpus.entries().len()
             ),
+            dim,
+        )),
+        Line::from(Span::styled(
+            "  green = correct · red = wrong · block = cursor",
             dim,
         )),
     ];
     if !app.corpus.is_empty() {
         lines.push(Line::from(Span::styled(
-            "texts: --texts <dir> / $TYPETRAINER_TEXTS add more",
+            "  texts: --texts <dir> / $TYPETRAINER_TEXTS add more",
             dim,
         )));
     }
     Paragraph::new(lines).block(
-        Block::default()
-            .borders(Borders::ALL)
+        Block::bordered()
+            .border_type(BorderType::Rounded)
             .title(" help — esc or f1 to close "),
     )
 }
@@ -204,9 +257,11 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
     let row = |i: usize, label: String| {
         let marker = if d.row == i { "> " } else { "  " };
         let style = if d.row == i {
-            Style::default().add_modifier(Modifier::BOLD)
-        } else {
             Style::default()
+                .add_modifier(Modifier::BOLD)
+                .fg(Color::White)
+        } else {
+            Style::default().fg(Color::DarkGray)
         };
         Line::from(Span::styled(format!("{marker}{label}"), style))
     };
@@ -226,15 +281,15 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
         )),
     ];
     Paragraph::new(lines).block(
-        Block::default()
-            .borders(Borders::ALL)
+        Block::bordered()
+            .border_type(BorderType::Rounded)
             .title(" filters — probabilistic, nothing is excluded "),
     )
 }
 
 fn footer(app: &App) -> Paragraph<'static> {
     let mut spans = vec![Span::styled(
-        " type · tab restart · f2 next · f3 back · f4 mode · f5 filters · f1 help · esc quit ",
+        " tab restart · f2 next · f3 back · f4 mode · f5 filters · f1 help · esc quit ",
         Style::default().fg(Color::DarkGray),
     )];
     if app.caps_hint {

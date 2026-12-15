@@ -1,39 +1,69 @@
 //! Render tests: draw into a fixed `TestBackend` buffer and assert on the
-//! symbols shown (AGENTS.md testing convention for the UI).
+//! symbols and styles shown (AGENTS.md testing convention for the UI).
+//! Fixtures must cover multi-paragraph and scrolled content — single-line
+//! fixtures once hid a range bug that panicked on every real text.
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
+use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::corpus_with;
 use crate::app::{App, Overlay};
 
 fn app_fixture() -> App {
-    let corpus = corpus_with(&[("one", "hello world"), ("two", "second text is longer")]);
+    app_on("hello world")
+}
+
+/// App over one corpus entry with the given text.
+fn app_on(text: &str) -> App {
+    let corpus = corpus_with(&[("t", text)]);
     App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
         typetrainer_core::trial::TrialMode::Whole,
         60,
-        Some("books/en/one"),
+        Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
     .expect("fixture")
 }
 
+fn type_all(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+}
+
 /// Render `app` into a fixed buffer and return all cell symbols as text.
 fn render(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("create TestBackend");
-    terminal
-        .draw(|frame| draw(frame, app))
-        .expect("render into TestBackend");
-    terminal
-        .backend()
-        .buffer()
+    buffer(app, 100, 20)
         .content()
         .iter()
         .map(ratatui::buffer::Cell::symbol)
+        .collect()
+}
+
+fn buffer(app: &App, width: u16, height: u16) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("create TestBackend");
+    terminal
+        .draw(|frame| draw(frame, app))
+        .expect("render into TestBackend");
+    terminal.backend().buffer().clone()
+}
+
+/// The buffer as trimmed plain text, one entry per row.
+fn lines(buf: &Buffer) -> Vec<String> {
+    (0..buf.area().height)
+        .map(|y| {
+            (0..buf.area().width)
+                .map(|x| buf[(x, y)].symbol().chars().next().unwrap_or(' '))
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
         .collect()
 }
 
@@ -52,11 +82,67 @@ fn footer_lists_the_controls() {
 }
 
 #[test]
+fn typing_is_colored_per_character_and_the_cursor_leads() {
+    // 'a' correct -> green, 'b' hit wrong -> red (expected char shown),
+    // bold reversed block on the first untyped char, the rest dark gray.
+    let mut app = app_on("abcd");
+    type_all(&mut app, "ax");
+    let buf = buffer(&app, 100, 20);
+    let y = 5; // stats panel 3 rows + gauge 1 + practice border 1
+    assert_eq!(buf[(1, y)].symbol(), "a");
+    assert_eq!(buf[(1, y)].style().fg, Some(Color::Green));
+    assert_eq!(buf[(2, y)].symbol(), "b", "wrong char shows expected");
+    assert_eq!(buf[(2, y)].style().fg, Some(Color::Red));
+    let cursor = buf[(3, y)].style();
+    assert!(
+        cursor
+            .add_modifier
+            .contains(Modifier::REVERSED | Modifier::BOLD),
+        "cursor is the bold reversed block: {cursor:?}"
+    );
+    assert_eq!(buf[(4, y)].style().fg, Some(Color::DarkGray));
+}
+
+#[test]
+fn long_paragraphs_wrap_at_spaces() {
+    let app = app_on(&"alpha bravo ".repeat(30));
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let wrapped = rows.iter().filter(|l| l.contains("alpha bravo")).count();
+    assert!(wrapped >= 4, "text should span several rows:\n{rows:?}");
+    for row in rows.iter().filter(|l| l.contains("alpha")) {
+        for fragment in ["al", "alp", "alph", "br", "bra", "brav"] {
+            assert!(!row.ends_with(fragment), "row ends mid-word: {row:?}");
+        }
+    }
+}
+
+#[test]
+fn long_word_breaks_mid_word_instead_of_panicking() {
+    let app = app_on(&format!("s {} ", "x".repeat(300)));
+    let buf = buffer(&app, 40, 12);
+    let rows = lines(&buf);
+    let xs = rows.iter().filter(|l| l.contains('x')).count();
+    assert!(xs >= 5, "long word must wrap: {rows:?}");
+}
+
+#[test]
+fn view_scrolls_to_keep_the_cursor_visible() {
+    let text = "word ".repeat(120) + "ENDWORD";
+    let mut app = app_on(&text);
+    type_all(&mut app, &text[..text.len() - 1]);
+    let buf = buffer(&app, 100, 16);
+    let screen: String = lines(&buf).join("\n");
+    assert!(
+        screen.contains("ENDWORD"),
+        "view must scroll to the cursor:\n{screen}"
+    );
+}
+
+#[test]
 fn typing_everything_shows_the_done_banner() {
     let mut app = app_fixture();
-    for c in "hello world".chars() {
-        app.on_key(KeyCode::Char(c).into());
-    }
+    type_all(&mut app, "hello world");
     let screen = render(&app);
     assert!(screen.contains("done"), "{screen}");
     assert!(screen.contains("restart"));
@@ -79,6 +165,7 @@ fn help_overlay_lists_the_keys() {
     let screen = render(&app);
     assert!(screen.contains("toggle this help"));
     assert!(screen.contains("f4"));
+    assert!(screen.contains("block = cursor"), "help explains colors");
 }
 
 #[test]
@@ -88,26 +175,6 @@ fn filter_overlay_shows_the_draft_rows() {
     let screen = render(&app);
     assert!(screen.contains("window size: 60 words"));
     assert!(screen.contains("[off] word count low"));
-}
-
-/// Fixture builder over one arbitrary text (scrolling regressions).
-fn app_on(text: &str) -> App {
-    let corpus = corpus_with(&[("t", text)]);
-    App::with_rng(
-        corpus,
-        typetrainer_core::select::Filter::default(),
-        typetrainer_core::trial::TrialMode::Whole,
-        60,
-        Some("books/en/t"),
-        rand::SeedableRng::seed_from_u64(7),
-    )
-    .expect("fixture")
-}
-
-fn type_all(app: &mut App, text: &str) {
-    for c in text.chars() {
-        app.on_key(KeyCode::Char(c).into());
-    }
 }
 
 #[test]
@@ -143,4 +210,14 @@ fn finished_multi_line_run_shows_the_banner() {
     let mut app = app_on("aa bb\n\ncc dd");
     type_all(&mut app, "aa bb\n\ncc dd");
     assert!(render(&app).contains("done"));
+}
+
+#[test]
+fn empty_text_renders_without_panicking() {
+    // The corpus refuses empty texts, so force the edge case directly.
+    let mut app = app_on("x");
+    app.session = typetrainer_core::engine::Session::new("");
+    let buf = buffer(&app, 60, 10);
+    let screen: String = lines(&buf).join("\n");
+    assert!(screen.contains("practice"), "{screen}");
 }

@@ -93,3 +93,43 @@ fn current_exposes_the_expected_char() {
     s.on_char('a');
     assert_eq!(s.current(), None);
 }
+
+#[test]
+fn per_char_correctness_tracks_input() {
+    let mut s = Session::new("abc");
+    assert_eq!(s.typed_at(0), None);
+    s.on_char('a');
+    s.on_char('x');
+    assert_eq!(s.typed_at(0), Some(Typed::Correct));
+    assert_eq!(s.typed_at(1), Some(Typed::Wrong));
+    s.on_backspace();
+    assert_eq!(s.typed_at(1), None, "backspace opens the slot for a retry");
+    s.on_char('b');
+    assert_eq!(s.typed_at(1), Some(Typed::Correct), "retry wins");
+    assert_eq!(s.typed_at(1), Some(Typed::Correct), "retry wins");
+    assert!(
+        (s.accuracy() - 2.0 / 3.0).abs() < 1e-9,
+        "the wrong key still counts: {}",
+        s.accuracy()
+    );
+    s.on_char('c');
+    assert!(s.is_finished());
+}
+
+#[test]
+fn progress_is_the_cursor_share_of_the_text() {
+    let mut s = Session::new("abcd");
+    assert_eq!(s.progress(), 0.0);
+    s.on_char('a');
+    s.on_char('b');
+    assert!((s.progress() - 0.5).abs() < f64::EPSILON);
+    assert_eq!(Session::new("").progress(), 0.0, "empty text: no divide");
+}
+
+#[test]
+fn restart_clears_per_char_markers() {
+    let mut s = Session::new("ab");
+    s.on_char('a');
+    s.restart();
+    assert_eq!(s.typed_at(0), None);
+}

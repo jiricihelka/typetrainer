@@ -23,7 +23,8 @@ set filters + probabilistic sliders) — see `text-corpus`.
     all-zero uniform fallback.
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
     `raw_wpm` every keystroke; clock starts on first keystroke;
-    `finish_now`/`is_early_finish` drive time trials.
+    `finish_now`/`is_early_finish` drive time trials; per-position
+    `typed_at` (green/red) and `progress` (bar) back the practice view.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
 - `crates/typetrainer-tui` (bin `typetrainer`) —
   - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
@@ -34,8 +35,11 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `app` — `App` state machine: overlays (`Help`/`Filter`), history
     stack, mode cycling, filter drafts, caps-lock heuristic, clock expiry
     in `on_tick`.
-  - `ui` — stateless draw: stats bar, line-scrolled practice area,
-    banners, overlays (tested via `TestBackend`).
+  - `ui` — stateless draw: rounded panels with a stats row (dim labels,
+    bold values) and a `Gauge` progress bar; the practice area word-wraps
+    the text with green (correct) / red (wrong, showing the expected char)
+    per-character colour and a bold reversed cursor block on the first
+    untyped character; banners and overlays (tested via `TestBackend`).
 
 ## Corpus format
 

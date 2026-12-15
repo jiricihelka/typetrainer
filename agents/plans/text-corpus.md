@@ -215,6 +215,15 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   cursor row, clamped to the line. Regression tests: multi-paragraph,
   blank-line cursor, deep cursor in a long line, finished multi-line run
   (the lesson for fixtures is recorded in AGENTS.md "Testing").
+- **Design pass 2026-12-15** (user feedback: per-char colors, obvious
+  cursor, wrapping, modern look): `Session` gained a per-position
+  `typed: Vec<Option<Typed>>` plus `typed_at`/`progress`; backspace
+  clears a slot for the retry (counters still count). The view now
+  word-wraps (break after last space, mid-word only for over-long words),
+  colors typed chars green/red (wrong shows the *expected* char), marks
+  the cursor as a bold reversed block on the first untyped char, and uses
+  rounded panels + a `Gauge` + a one-line dim footer (opencode-ish).
+  New render tests assert cell styles and wrap/scroll behaviour.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then
