@@ -144,3 +144,15 @@ phonetic spellings stay); tech-docs/algorithms code stays untouched. Same-day fo
 ASCII ' and " — nobody types curly quotes, editors insert them, so curly
 typography is the wrong thing to teach in a typing trainer; the whole
 corpus was converted back after the first pass.
+
+## 2026-12-16 — Corpus charset = typeable on the language's keyboard (ASCII for en)
+
+Owner decision: no character may appear in practice text unless it is easy
+to type on the keyboard of the text's language. Editors auto-insert curly
+quotes/dashes/ellipsis, so those are not practice material and the lint
+HARD-REJECTS them: seed_char_ok is printable ASCII + newline (English-only
+corpus). Converted corpus: `–`->`--`, `—`->`---`, `…`->`...`, and one `é`
+de-accented (English text; a future fr entry may keep its own keyboard's
+letters — extend the lint per language, do not globalize the exception).
+Sidecar metadata (e.g. Kipling's title "If—") is exempt: rendered, never
+typed.

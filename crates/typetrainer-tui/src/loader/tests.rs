@@ -41,22 +41,15 @@ fn missing_root_is_a_warning_not_a_failure() {
     assert_eq!(warnings.len(), 1, "one warning for the unreadable root");
 }
 
-/// Char whitelist for seed-corpus texts: printable ASCII, newline, and
-/// the typographic extras the curated excerpts use.
+/// Char whitelist for seed-corpus texts: every character must be directly
+/// typeable on the standard keyboard of the text's language. The seed
+/// corpus is English-only, so this is printable ASCII plus newline. The
+/// typographic extras editors insert for you (curly quotes, en/em dashes,
+/// the ellipsis ligature, accented letters) are rejected outright — the
+/// corpus types them as `'`, `"`, `--`, `---` and `...`. A future
+/// non-English category would extend this per language (e.g. `é` for fr).
 fn seed_char_ok(c: char) -> bool {
-    c == '\n'
-        || ('\u{20}'..='\u{7e}').contains(&c)
-        || matches!(
-            c,
-            '\u{2018}'
-                | '\u{2019}'
-                | '\u{201c}'
-                | '\u{201d}'
-                | '\u{2013}'
-                | '\u{2014}'
-                | '\u{2026}'
-                | '\u{00e9}'
-        )
+    c == '\n' || ('\u{20}'..='\u{7e}').contains(&c)
 }
 
 /// The bundled corpus is the product's default content: it must load

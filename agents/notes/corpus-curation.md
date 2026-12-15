@@ -158,9 +158,11 @@ One-time normalization of all 99 non-code `.txt`: double spaces,
 space-before-punctuation, common contraction apostrophes (dont -> don't),
 bare `i` -> `I`, line-initial + after-.!? sentence caps. **Quotes stay
 straight ASCII** `'` `"` (owner decision): typing practice teaches the keys
-people actually press; curly typography is what editors insert for you. The
-lint charset still ACCEPTS curly quotes/dash/ellipsis/`e-acute` so future
-pastes don't hard-fail, but corpus convention is straight.
+people actually press; curly typography is what editors insert for you. 
+A later same-day rule went further: the lint now HARD-REJECTS
+anything off the English keyboard (curly quotes, dashes, ellipsis, accents).
+Converted corpus-wide: dash->-- / ---, ellipsis->..., en-text e-acute
+de-accented. Sidecar metadata (titles) is exempt: rendered, not typed.
 Gotchas:
 - Byte-semantics perl: `\p{L}` treats the first byte (`e2`) of any
   multi-byte quote/dash as a letter — line-initial rules must match those

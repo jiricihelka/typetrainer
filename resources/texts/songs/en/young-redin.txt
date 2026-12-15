@@ -29,7 +29,7 @@ A living man he laid him down,
 But I wot he ne'er rose up.
 
 "Now lie ye there, young Redin," she says,
-"O lie ye there till morn,—
+"O lie ye there till morn,---
 Though a fairer lady than ten of me
 Is waiting till you come home!
 
@@ -125,7 +125,7 @@ She sware by grass and corn,
 She hadna seen him, young Redin,
 Since Monanday at morn.
 
-"It's surely been my bower-woman,—
+"It's surely been my bower-woman,---
 O ill may her betide!
 I ne'er wad hae slain my young Redin,
 And thrown him in the Clyde."
