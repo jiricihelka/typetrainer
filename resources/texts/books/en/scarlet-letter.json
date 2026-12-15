@@ -1,0 +1,11 @@
+{
+  "id": "books/en/scarlet-letter",
+  "title": "The Scarlet Letter (the prison door)",
+  "author": "Nathaniel Hawthorne",
+  "year": 1850,
+  "source": "https://www.gutenberg.org/ebooks/33",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "classic"]
+}

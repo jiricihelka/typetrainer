@@ -1,0 +1,11 @@
+{
+  "id": "books/en/jekyll-and-hyde",
+  "title": "Strange Case of Dr Jekyll and Mr Hyde (opening)",
+  "author": "Robert Louis Stevenson",
+  "year": 1886,
+  "source": "https://www.gutenberg.org/ebooks/43",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "gothic", "mystery"]
+}

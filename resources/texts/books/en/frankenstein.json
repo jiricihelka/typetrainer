@@ -1,0 +1,11 @@
+{
+  "id": "books/en/frankenstein",
+  "title": "Frankenstein; or, The Modern Prometheus (Letter I)",
+  "author": "Mary Wollstonecraft Shelley",
+  "year": 1818,
+  "source": "https://www.gutenberg.org/ebooks/84",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "gothic", "epistolary"]
+}

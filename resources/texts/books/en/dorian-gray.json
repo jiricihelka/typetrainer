@@ -1,0 +1,11 @@
+{
+  "id": "books/en/dorian-gray",
+  "title": "The Picture of Dorian Gray (opening)",
+  "author": "Oscar Wilde",
+  "year": 1890,
+  "source": "https://www.gutenberg.org/ebooks/174",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "aestheticism", "dialogue"]
+}

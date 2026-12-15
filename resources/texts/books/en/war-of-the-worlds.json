@@ -1,0 +1,11 @@
+{
+  "id": "books/en/war-of-the-worlds",
+  "title": "The War of the Worlds (opening)",
+  "author": "Herbert George Wells",
+  "year": 1898,
+  "source": "https://www.gutenberg.org/ebooks/36",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "science fiction"]
+}

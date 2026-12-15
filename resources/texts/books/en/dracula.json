@@ -1,0 +1,11 @@
+{
+  "id": "books/en/dracula",
+  "title": "Dracula (Jonathan Harker's journal, opening)",
+  "author": "Abraham Stoker",
+  "year": 1897,
+  "source": "https://www.gutenberg.org/ebooks/345",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "gothic", "epistolary"]
+}

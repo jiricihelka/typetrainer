@@ -1,0 +1,11 @@
+{
+  "id": "books/en/huckleberry-finn",
+  "title": "Adventures of Huckleberry Finn (opening)",
+  "author": "Mark Twain",
+  "year": 1884,
+  "source": "https://www.gutenberg.org/ebooks/76",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt", "humor", "dialect"]
+}
