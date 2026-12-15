@@ -1,0 +1,11 @@
+{
+  "id": "songs/en/auld-lang-syne",
+  "title": "Auld Lang Syne",
+  "author": "Robert Burns",
+  "year": 1788,
+  "source": "https://www.gutenberg.org/ebooks/1279",
+  "license": "public-domain",
+  "language": "en",
+  "category": "songs",
+  "tags": ["song", "scots", "traditional"]
+}

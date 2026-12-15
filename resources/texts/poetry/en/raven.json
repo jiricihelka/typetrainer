@@ -1,0 +1,11 @@
+{
+  "id": "poetry/en/raven",
+  "title": "The Raven (excerpt)",
+  "author": "Edgar Allan Poe",
+  "year": 1845,
+  "source": "https://www.gutenberg.org/ebooks/8893",
+  "license": "public-domain",
+  "language": "en",
+  "category": "poetry",
+  "tags": ["poem", "gothic", "narrative"]
+}

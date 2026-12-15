@@ -1,0 +1,11 @@
+{
+  "id": "poetry/en/ozymandias",
+  "title": "Ozymandias",
+  "author": "Percy Bysshe Shelley",
+  "year": 1818,
+  "source": "https://www.gutenberg.org/ebooks/4800",
+  "license": "public-domain",
+  "language": "en",
+  "category": "poetry",
+  "tags": ["poem", "romantic", "sonnet"]
+}

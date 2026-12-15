@@ -1,0 +1,11 @@
+{
+  "id": "poetry/en/in-flanders-fields",
+  "title": "In Flanders Fields",
+  "author": "John McCrae",
+  "year": 1915,
+  "source": "https://www.gutenberg.org/ebooks/353",
+  "license": "public-domain",
+  "language": "en",
+  "category": "poetry",
+  "tags": ["poem", "war", "sonnet"]
+}

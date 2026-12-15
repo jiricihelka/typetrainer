@@ -1,0 +1,11 @@
+{
+  "id": "poetry/en/tyger",
+  "title": "The Tyger",
+  "author": "William Blake",
+  "year": 1794,
+  "source": "https://www.gutenberg.org/ebooks/1934",
+  "license": "public-domain",
+  "language": "en",
+  "category": "poetry",
+  "tags": ["poem", "romantic"]
+}
