@@ -139,3 +139,15 @@ enforces the result; this note is about producing clean files cheaply.
 - Roxy Radclyffe re-releases the same tracks across 3 albums under
   DIFFERENT licenses (grimdark=BY, meta=BY-SA) — cite the most
   permissive source when picking one up later.
+
+## Sweep 4 results (2026-12-15, batch 6 +3 → 108)
+
+- Deep sales ranks thin out fast: 10/160 albums with lyrics, nearly all
+  chezmonplaisir (French — whole project out). Sugar Horse's
+  the-live-long-after (CC BY) shipped ×3 — gothic-literary, a different
+  register than the partisan "Whats your ETA" that set the earlier
+  reject precedent; skipped "Phil Spector In Hell" (serial-abuser
+  eulogy, taste) and "Terrible Things Are Happening As We Speak".
+- Index mined to ~sales rank 540; further returns diminishing. Vetted
+  back-pool (Glasshouse/Dan Bull/Psalters/Skagos leftovers) remains the
+  cheapest future growth.

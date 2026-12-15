@@ -113,7 +113,9 @@ beyond a small CC0 code set; no other human languages.
   sweep 3 (poetry/acappella/choral tags) +7: This Is The Glasshouse
   annie (BY-SA); The Joe klondike-days + hire-me `explicit`, Poison X
   Planet eyes-wide-open `explicit`, Klame these-trees (CC BY); John J
-  Renns the-park + love `explicit` (BY-SA).
+  Renns the-park + love `explicit` (BY-SA). Batch 6, sweep 4 +3: Sugar
+  Horse (fat-dracula, shouting-judas-at-bob-dylan `explicit`,
+  the-live-long-after) CC BY.
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.
