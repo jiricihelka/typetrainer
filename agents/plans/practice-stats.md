@@ -60,21 +60,25 @@ Agreed in the scope phase; keep statuses current through implementation
 
 ### Data shapes (M1)
 
-Engine keylog entry grows a cursor position: `(elapsed_secs, pos, correct)`.
-Backspaces are not logged (they carry no target situation); every logged
-keystroke is self-describing via `pos`.
+Engine keylog entry grows to `(elapsed_secs, pos, correct)`, plus the
+**typed char on failed keystrokes** (`correct` ⇒ typed == expected, so the
+char is only stored when it adds information). Backspaces are not logged
+(they carry no target situation); every logged keystroke is self-describing
+via `pos`.
 
 One JSONL line per finished trial, schema-tagged:
 
 ```json
 {"v":1,"t":1766000000,"id":"songs/en/annie","mode":"time:60",
  "dur_s":58.9,"wpm":41.2,"acc":0.94,
- "keys":[[0.31,4,true],[0.55,5,false],[0.80,5,true]]}
+ "keys":[[0.31,4,true],[0.55,5,false,"y"],[0.80,5,true]]}
 ```
 
-- `keys`: full keylog `(elapsed_secs, pos, correct)` — the owner chose
-  full-keylog persistence, so everything below is derivable offline and
-  past trials can be re-analyzed under future model versions.
+- `keys`: full keylog `(elapsed_secs, pos, correct[, typed])`; `typed`
+  present only on failures — the trial context needs what was pressed,
+  and correct keystrokes carry it implicitly (`typed == text[pos]`).
+  Everything below is derivable offline and past trials can be
+  re-analyzed under future model versions.
 - `mode`/`wpm`/`acc` are denormalized for cheap display; `keys` is truth.
 - Written by tui on trial finish; a failed write warns (footer line) and
   never interrupts practice. Corrupt/unparsable lines are skipped with one
@@ -88,49 +92,83 @@ simply absent (fresh user), created lazily on first finished trial along
 with parent dirs. `--reset-history` CLI flag removes the file and exits
 (deliberate, non-interactive — no destructive key inside the TUI).
 
-### Situation model (M2)
+### Situation model (M2) — owner formalization, 2026-12-16
 
-A **situation** is what the user faces at one keystroke:
+Two context records describe every logged keystroke:
 
 ```rust
-pub struct Situation { pub prev: Option<char>, pub target: char }
+/// Everything known about one keystroke, including run-time state.
+pub struct TrialContext {
+    pub target: char,        // the char to type (expected at `index`)
+    pub typed: char,         // the char actually pressed (== target when ok)
+    pub before: [Option<char>; 2], // the two chars before the target
+    pub after: Option<char>,       // the one char after the target
+    pub since_error: u8,     // keystrokes since the last failed keystroke,
+                             // capped; u8::MAX (255) = none (yet)
+    pub word: String,        // the word being typed (full word in the text
+                             // containing `index`)
+    pub index: usize,        // char index in the written text
+}
+
+/// The pure-text part: `TrialContext` minus `typed` and `since_error`.
+pub struct StaticContext { /* target, before, after, word, index */ }
 ```
 
-- `target` = expected char at the cursor, case-sensitive (shift/capital
-  misses are exactly the kind of weakness worth catching).
-- `prev` = the *text's* preceding char lowercased; `None` at word start
-  (word-initial keystrokes are a distinct, interesting class).
-- Whitespace keystrokes are excluded (collapsed runs, rarely informative).
-- Fallback granularity: `target`-only aggregates are derived by summing
-  over `prev` where per-digraph sample counts are too thin (documented
-  threshold, tested).
+All fields are reconstructible offline from `(text, keys)` by the
+attribution walk (typed chars come from failure entries; `since_error` is
+recounted from the keylog; word/index from the text), so persisting the
+full trial context is unnecessary — the log stays minimal.
 
-`fn situations(text: &str, keys: &[(f64, usize, bool)]) -> Vec<(Situation, bool)>`
-walks the keylog via `pos` — backspace-safe by construction. Attribution is
-validated against a `Session` driven by synthetic keystrokes (integration
-test in core), not hand-written keylogs, so engine semantics can't drift
-from the model silently.
+The algorithm exposes exactly **two tuning functions**, and the rest of the
+model is functionally agnostic about them:
 
-Wrong *input* chars are not persisted (only the target failed) — the model
-needs targets; recorded as an open question.
+```rust
+/// Turns the static part of a keystroke into its situation identity.
+pub fn identify(&StaticContext) -> SituationKey; // interned string key
+
+/// Weights one outcome event given the full trial context.
+pub fn importance(&TrialContext, ok: bool) -> f64;
+```
+
+- `identify` maps a context to a hashable situation id. **v1**: key =
+  `(prev1 lowercased or ∅, target case-sensitive)` — the digraph model —
+  with a documented fallback: when a digraph has < N observations (prop.
+  3), its weight also feeds the `target`-only key. The richer fields
+  (`before[0]`, `after`, `word`, `index`) exist so granularity can be
+  raised without any schema change — only this function moves.
+- `importance` multiplies each outcome impulse in the weakness sum.
+  **v1**: 1.0 everywhere, except a failure with `since_error <= 3` counts
+  2.0 — an error while already stumbling is the strongest weakness signal.
+  (Whitespace keystrokes never enter the model at all.)
+- Because both are pure functions of persisted data, the whole history can
+  be re-scored under new versions at any time (recompute-on-load).
+
+Attribution: `fn events(text: &str, keys: &[Key]) -> Vec<(SituationKey,
+bool, f64)>` walks the keylog via `pos` — backspace-safe by construction —
+builds each `TrialContext`, and applies the two functions. Validated
+against a `Session` driven by synthetic keystrokes (integration test in
+core), never hand-written keylogs, so engine semantics cannot silently
+drift from the model.
 
 ### Weakness math (M3)
 
-For situation `s` at query time `T`, over its events `(t_i, ok_i)`:
+For situation `s` at query time `T`, over its attributed events
+`(t_i, ok_i, imp_i)` (impulses weighted by `importance`):
 
 ```
-W(s) = max(0, Σ_i e^(-(T - t_i)/τ) · (ok_i ? -κ : +1))
+W(s) = max(0, Σ_i imp_i · e^(-(T - t_i)/τ) · (ok_i ? -κ : +1))
 ```
 
 - exponential recency decay (half-life parameter `τ`, default 14 days),
-- failure adds +1 impulse (repeated failures accumulate — "more important"),
-- success subtracts `κ` (default 0.7): damps past failures but one success
-  cannot erase a deep hole ("if a situation is done correctly, its past
-  failures become less important"),
-- W < 0 clamps to 0: clean situations are simply not weaknesses.
+- failure adds `+imp` (accumulation of repeated failures = "more
+  important"; stumbling chains get doubled by v1's `importance`),
+- success subtracts `imp · κ` (κ default 0.7): it dampens past failures,
+  but one success cannot erase a deep hole ("when a situation is performed
+  correctly, the importance of past failures decreases"),
+- W < 0 is clamped to 0: a clean situation simply isn't a weakness.
 
-Per-text weakness factor: collect the text's situation set `S(text)`
-(deduplicated), then
+Per-text weakness factor: map the text's own static contexts through
+`identify` to its situation set `S(text)` (deduplicated), then
 
 ```
 w(text) = Σ_{s ∈ S(text)} W(s) / sqrt(char_len(text))
@@ -197,9 +235,10 @@ Each step independently verifiable; run the AGENTS.md gate chain
 `nix flake check`) before each commit on this branch.
 
 Milestone 1 — history store:
-- [ ] Extend engine keylog to `(elapsed_secs, pos, correct)`; adapt
-      `sliding_wpm`/graph callers. Verify: existing engine tests + new test
-      asserting positions across backspaces.
+- [ ] Extend engine keylog to `(elapsed_secs, pos, correct[, typed on
+      failure])`; adapt `sliding_wpm`/graph callers. Verify: existing
+      engine tests + new test asserting positions and typed chars across
+      backspaces and mistakes.
 - [ ] `history.rs` in core: `Attempt` (+`ModeTag`) serde types, JSONL
       encode/decode, skip-corrupt-line loader returning `(Vec<Attempt>,
       warning)`. Verify: unit tests incl. truncated-last-line recovery.
@@ -212,7 +251,9 @@ Milestone 1 — history store:
       exactly one parseable line.
 
 Milestone 2 — stats views:
-- [ ] `situations()` attribution in core + engine-driven integration test.
+- [ ] Context records + attribution walk in core: `(text, keys) →
+      Vec<TrialContext>`, `identify()` v1 (digraph + fallback threshold)
+      and `importance()` v1, engine-driven integration test.
 - [ ] Aggregations in core: per-text (attempts, best/avg wpm, last seen),
       per-category rollup, weakest-situation ranking at `now`, weekly
       trend buckets. Clock-free. Verify: unit tests with synthetic logs.
@@ -239,19 +280,28 @@ Milestone 3 — weakness recommender:
 
 ## Notes / open questions
 
-- **Situation granularity** is the model's big knob: (prev, target) digraphs
-  keep it small and interpretable; word-level or (prev2, prev, target)
-  trigram contexts are the natural next step once real logs exist. The
-  fallback rule (target-only when digraph samples are thin) needs one
-  threshold agreed during M2 — propose ≥3 observations.
-- Wrong input characters are not persisted (target-only events). If the
-  stats view later wants "you press `j` when you mean `k`", that needs a
-  v2 record schema (`keys4` field) — schema tag `v` is in place.
-- Full-keylog growth: ~12 B/keystroke ⇒ a 100-trial power user is single-digit
-  MB. No rotation this feature; open question: prune raw `keys` of trials
-  older than N days once aggregation is cached (keep aggregates, drop raw).
+- **The two tuning functions are the contract.** `identify`/`importance`
+  are the sanctioned places to iterate the algorithm; v1 (digraph key;
+  stumbling-chain importance) is deliberately modest so M3 has real data
+  to tune against. Granularity moves (trigrams, word-level) happen inside
+  `identify` alone — history re-scores on load, no schema change.
+- **`since_error` v1 defaults** (inside `importance`'s reach, tunable):
+  unit = keystrokes since the last failed keystroke, within-trial, reset
+  to 255 at trial start; alternatives to consider with real logs: seconds
+  instead of keystrokes, or seeding from the previous trial's tail.
+- **`word` v1 = the full word in the target text** containing the cursor,
+  not the partially typed prefix (prefix is derivable from `index` + word
+  start if `identify` ever wants it).
+- **`identify` fallback threshold**: digraphs with < N observations also
+  feed the target-only key; N proposed 3, to be confirmed against first
+  real logs.
+- Full-keylog growth: ~14 B/keystroke ⇒ a 100-trial power user is
+  single-digit MB. No rotation this feature; open question: prune raw
+  `keys` of trials older than N days once aggregation is cached (keep
+  aggregates, drop raw).
 - Tunable values (τ 14 d, κ 0.7, τ_rec 10 min, novel_boost, sqrt
-  normalization) are reasoned defaults, not fitted — revisit after the
-  owner has real history; every formula lives in one module with tests.
+  normalization, stumbling-chain ≤3 ⇒ ×2) are reasoned defaults, not
+  fitted — revisit after the owner has real history; every formula lives
+  in one module with tests.
 - A future config file (persisting dial settings) is explicitly out of
   scope — `gain` resets per run until then.
