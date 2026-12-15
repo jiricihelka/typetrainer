@@ -113,3 +113,15 @@ enforces the result; this note is about producing clean files cheaply.
   by sales) surfaced Foglake (×15 CC BY albums, lyrics unverified),
   Neurotech (vocal synthwave BY-SA), Dog Park Dissidents, The L-Train,
   Exociety, Psalmone — extraction in flight.
+
+## Sweep 2 results (2026-12-15, batch 4 +8 → 98)
+
+- 49/220 albums had lyrics. Shipped: Fog Lake dragonchaser ×2 (CC BY
+  dream-pop), Neurotech ×2 (BY-SA vocal synthwave), Dog Park Dissidents
+  bad-dog (BY-SA queer-punk), Exociety ×3 (CC BY post-punk/rap).
+- Rejects: The L-Train — concept "rock operas" are My Little Pony fan
+  musicals (Celestia/Luna/Sombra cast) — derivative-work policy, same
+  as Eurobeat Brony; Psalmone — lyrics pasted with "- Lyrics"/"Verse 1"
+  scaffolding, weak as text; Dog Park "Class Struggle"/"Rainbow Drones"
+  read as pure shock-slogan; reissue duplicates (DPD/Neurotech/Foglake
+  compilations repeat tracks across albums — cite one source page).

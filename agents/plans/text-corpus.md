@@ -105,7 +105,11 @@ beyond a small CC0 code set; no other human languages.
   the-deep-blue-silent, This Is The Glasshouse october, Momma Swift
   the-wild-is-calling-to-our-minds, Shitty Kickflips scared-of-sex
   `explicit`, Midi Bunny moonlight-in-the-mirror, Ivy Synthetic
-  the-grinning-smiler, Candy Says favourite-flavour (CC BY-SA).
+  the-grinning-smiler, Candy Says favourite-flavour (CC BY-SA). Batch 4,
+  sweep 2 (next 220 by sales) +8: Fog Lake (novocaine, rattlesnake) CC BY,
+  Neurotech (atlas, the-longest-time) + Dog Park Dissidents (bad-dog
+  `explicit`) BY-SA, Exociety (the-price, runnin-man `explicit`,
+  i-bet-you-think-this-song-is-about-you `explicit`) CC BY.
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.
