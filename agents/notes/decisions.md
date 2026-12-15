@@ -134,10 +134,13 @@ by the user — headless verification only here (AGENTS.md gotcha).
 ## 2026-12-16 — Corpus capitalization/punctuation normalized; adaptations stay licensed
 
 Owner decision: typing practice should teach standard conventions, so the
-typography pass (quotes, spacing, contractions, `I`, sentence caps) applied
-across the whole corpus — including deliberately lowercase-styled lyrics.
+typography pass (spacing, contraction apostrophes, `I`, sentence caps)
+applied across the whole corpus — including deliberately lowercase-styled lyrics.
 Legally free: PD/CC0 trivially; BY and BY-SA allow adaptations, which remain
 under the original license with sidecar attribution. `LICENSES.md` now
 records normalization instead of promising verbatim shipping and links each
 sidecar `source` for comparison. Diction is NOT corrected (gonna, Scots,
-phonetic spellings stay); tech-docs/algorithms code stays untouched.
+phonetic spellings stay); tech-docs/algorithms code stays untouched. Same-day follow-up: quotation marks stay STRAIGHT
+ASCII ' and " — nobody types curly quotes, editors insert them, so curly
+typography is the wrong thing to teach in a typing trainer; the whole
+corpus was converted back after the first pass.

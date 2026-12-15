@@ -154,20 +154,22 @@ enforces the result; this note is about producing clean files cheaply.
 
 ## Corpus-wide typography pass (2026-12-16)
 
-One-time normalization of all 99 non-code `.txt`: straight quotes/apos →
-curly, double spaces, space-before-punctuation, common contraction apostrophes
-(dont → don't), bare `i` → `I`, line-initial + after-.!? capitalization.
-Gotchas found the hard way:
-- Byte-semantics perl: `\p{L}` treats the first byte (`e2`) of curly quotes
-  as a letter — the line-initial cap rule must match the quote/dash byte
-  sequences explicitly, and digit-initial lines must BLOCK capitalization
-  ("600 million people").
-- Per-file quote alternation breaks on ballad dialogue (attribution commas
-  like `"...," said she` flip the state). Child-ballad convention instead:
-  line-leading `"` = open, every other `"` = close.
+One-time normalization of all 99 non-code `.txt`: double spaces,
+space-before-punctuation, common contraction apostrophes (dont -> don't),
+bare `i` -> `I`, line-initial + after-.!? sentence caps. **Quotes stay
+straight ASCII** `'` `"` (owner decision): typing practice teaches the keys
+people actually press; curly typography is what editors insert for you. The
+lint charset still ACCEPTS curly quotes/dash/ellipsis/`e-acute` so future
+pastes don't hard-fail, but corpus convention is straight.
+Gotchas:
+- Byte-semantics perl: `\p{L}` treats the first byte (`e2`) of any
+  multi-byte quote/dash as a letter — line-initial rules must match those
+  byte sequences explicitly, and digit-initial lines must BLOCK
+  capitalization ("600 million people").
 - The after-`...` cap rule misfires mid-sentence — eyeball every ellipsis
-  hunk (time-machine "… very clear indeed" reverted).
-- Post-pass audit: per-file “/” balance, `git diff` grep for digit-initial
-  caps and `\bI[a-z]`; residual `ill`/`gonna` regex hits are legit diction,
-  not misses. Remaining unbalanced ballad quote counts (15/61/39 in the
-  sources) are genuine convention, not a bug.
+  hunk (time-machine "... very clear indeed" reverted).
+- Ballad quoting (barbara-allan, lamkin, young-redin): line-leading `"`
+  opens speech, trailing `"` closes it (attribution commas sit outside).
+  Matters if quote typography is ever restyled.
+- Post-pass audit: `git diff` greps for digit-initial caps and `\bI[a-z]`;
+  residual `ill`/`gonna` regex hits are legit diction, not misses.
