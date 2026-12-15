@@ -49,9 +49,11 @@ set filters + probabilistic sliders) — see `text-corpus`.
     per-character colour and a bold reversed cursor block on the first
     untyped character; a bottom word bar echoes the current word being
     typed (red from the first divergence; its title warns while a wrong
-    word refuses the space); the results banner adds a WPM sparkline
-    (5 s sliding average, peak label) and the misspelled-word list;
-    banners and overlays (tested via `TestBackend`).
+    word refuses the space); the end screen is a near-fullscreen results
+    view — headline stats, a braille WPM chart (5 s sliding average as an
+    area filled to the zero baseline, yellow average-WPM line, axis
+    labels, legend) and a "words you missed" panel; overlays (tested via
+    `TestBackend`).
 
 ## Corpus format
 

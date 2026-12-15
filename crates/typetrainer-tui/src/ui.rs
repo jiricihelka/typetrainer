@@ -8,10 +8,13 @@
 //! character, and everything ahead of it is dark gray.
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Gauge, Paragraph};
+use ratatui::widgets::{
+    Axis, Block, BorderType, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
+};
 use typetrainer_core::engine::{Session, Typed};
 use typetrainer_core::trial::TrialMode;
 
@@ -40,12 +43,78 @@ fn draw_practice(frame: &mut Frame, app: &App) {
     frame.render_widget(stats_panel(app), chunks[0]);
     frame.render_widget(progress_bar(app), chunks[1]);
     frame.render_widget(practice_panel(app, chunks[2]), chunks[2]);
-    if app.session.is_finished() && app.overlay == Overlay::None {
-        frame.render_widget(Clear, chunks[2]);
-        frame.render_widget(done_banner(app), centered_rect(70, 10, chunks[2]));
-    }
     frame.render_widget(typed_bar(app, chunks[3]), chunks[3]);
     frame.render_widget(practice_footer(app), chunks[4]);
+    if app.session.is_finished() && app.overlay == Overlay::None {
+        draw_results(frame, app);
+    }
+}
+
+/// The end screen: covers most of the terminal with the score, a braille
+/// speed chart (5 s sliding average, zero baseline, average-WPM line),
+/// the miss list and the next-run keys.
+fn draw_results(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    frame.render_widget(Clear, area);
+    let mx = area.width / 10;
+    let my = area.height / 7;
+    let rect = Rect {
+        x: area.x + mx,
+        y: area.y + my,
+        width: area.width - 2 * mx,
+        height: area.height - 2 * my,
+    };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .title(Line::from(vec![
+            Span::styled(" results ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("{} ", app.trial.title),
+                Style::default().fg(Color::DarkGray),
+            ),
+        ]));
+    frame.render_widget(&block, rect);
+    let chunks = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(5),
+        Constraint::Length(3),
+        Constraint::Length(1),
+    ])
+    .split(rect.inner(Margin::new(1, 1)));
+    frame.render_widget(result_headline(app), chunks[0]);
+    render_speed_chart(frame, app, chunks[1]);
+    frame.render_widget(miss_panel(app), chunks[2]);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            " enter next text · esc config ",
+            Style::default().fg(Color::DarkGray),
+        ))),
+        chunks[3],
+    );
+}
+
+/// "done  72.3 wpm · 65.1 raw · 98.2% · 42.1s" — the headline row.
+fn result_headline(app: &App) -> Paragraph<'static> {
+    let head = if app.session.is_early_finish() {
+        "time!"
+    } else {
+        "done"
+    };
+    Paragraph::new(Line::from(vec![
+        Span::styled(
+            format!("{head}  "),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(format!(
+            "{:.1} wpm · {:.1} raw · {:.1}% · {:.1}s",
+            app.session.final_wpm(),
+            app.session.raw_wpm(),
+            app.session.accuracy() * 100.0,
+            app.session.elapsed_secs(),
+        )),
+    ]))
 }
 
 /// The config screen: current run at a glance, hotkeys, and the full key
@@ -177,92 +246,69 @@ fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
     )
 }
 
-/// The end screen: score line, a sparkline of the 5 s sliding-average WPM,
-/// the misspelled-word list, and the next-run hotkeys.
-///
-/// Separate `Line`s (not `\n` inside spans — `Paragraph` renders those as
-/// invisible control chars, squeezing everything onto a single row).
-fn done_banner(app: &App) -> Paragraph<'static> {
-    let head = if app.session.is_early_finish() {
-        "time!"
-    } else {
-        "done"
-    };
-    let dim = Style::default().fg(Color::DarkGray);
-    let body = vec![
-        Line::from(Span::styled(
-            head,
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            format!(
-                "{:.1} wpm · {:.1} raw · {:.1}% · {:.1}s",
-                app.session.final_wpm(),
-                app.session.raw_wpm(),
-                app.session.accuracy() * 100.0,
-                app.session.elapsed_secs(),
-            ),
-            Style::default(),
-        )),
-        Line::from(""),
-        speed_line(app),
-        miss_line(app),
-        Line::from(""),
-        Line::from(Span::styled("enter next text · esc config", dim)),
-    ];
-    Paragraph::new(body)
-        .block(
-            Block::bordered()
-                .border_type(BorderType::Rounded)
-                .title(" results "),
-        )
-        .alignment(Alignment::Center)
-}
-
-/// Maps a 0..=1 fraction onto a sparkline block char (linear, `▁` at the
-/// bottom, `█` at the top). Thresholds instead of float-to-int casts.
-fn spark_block(frac: f64) -> char {
-    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    const STEPS: [f64; 7] = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5];
-    let f = frac.clamp(0.0, 1.0) * 7.0;
-    BLOCKS[STEPS.iter().filter(|&&s| f >= s).count()]
-}
-
-/// "speed ▂▅█▆ · peak 72 wpm" — the run's WPM as a 5 s sliding average.
-fn speed_line(app: &App) -> Line<'static> {
-    let dim = Style::default().fg(Color::DarkGray);
+/// Draw the run's WPM as a braille chart: 5 s sliding average drawn as an
+/// area over the zero baseline, plus a flat yellow line at the average.
+fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let elapsed = app.session.elapsed_secs();
-    let step = (elapsed / 40.0).clamp(0.2, 1.0);
+    let step = (elapsed / 200.0).clamp(0.05, 0.25);
     let series = app.session.speed_series(5.0, step);
-    let peak = series.iter().copied().fold(0.0_f64, f64::max);
-    let mut spans = vec![Span::styled(" speed ", dim)];
-    if peak > 0.0 {
-        spans.extend(series.iter().map(|&v| {
-            Span::styled(
-                spark_block(v / peak).to_string(),
-                Style::default().fg(Color::Green),
-            )
-        }));
-        spans.push(Span::styled(format!(" · peak {peak:.0} wpm"), dim));
-    } else {
-        spans.push(Span::styled("—", dim));
-    }
-    Line::from(spans)
+    let mut t = 0.0;
+    let points: Vec<(f64, f64)> = series
+        .iter()
+        .map(|&v| {
+            t += step;
+            (t.min(elapsed), v)
+        })
+        .collect();
+    let avg = app.session.final_wpm();
+    let x_max = elapsed.max(step);
+    let y_max = (series.iter().copied().fold(avg, f64::max) * 1.1).max(10.0);
+    let avg_line = [(0.0, avg), (x_max, avg)];
+    let dim = Style::default().fg(Color::DarkGray);
+    let datasets = vec![
+        Dataset::default()
+            .name("wpm · 5 s avg")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Area)
+            .fill_to_y(0.0)
+            .style(Style::default().fg(Color::Green))
+            .data(&points),
+        Dataset::default()
+            .name(format!("avg {avg:.0}"))
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::default().fg(Color::Yellow))
+            .data(&avg_line),
+    ];
+    let chart = Chart::new(datasets)
+        .block(Block::default().title(" speed "))
+        // Always show the legend, even on small screens (Min is the
+        // "always show" exception to the ratio-based hiding).
+        .hidden_legend_constraints((Constraint::Min(0), Constraint::Min(0)))
+        .x_axis(
+            Axis::default()
+                .style(dim)
+                .bounds([0.0, x_max])
+                .labels(vec![Span::raw("0"), Span::raw(format!("{elapsed:.0}s"))]),
+        )
+        .y_axis(Axis::default().style(dim).bounds([0.0, y_max]).labels(vec![
+            Span::raw("0"),
+            Span::raw(format!("{:.0}", y_max / 2.0)),
+            Span::raw(format!("{y_max:.0}")),
+        ]));
+    frame.render_widget(chart, area);
 }
 
-/// "misses hello · world" — every word that took at least one wrong
+/// "words you missed" panel — every word that took at least one wrong
 /// keystroke during the run, even one later fixed with backspace.
-fn miss_line(app: &App) -> Line<'static> {
-    const SHOW: usize = 8;
+fn miss_panel(app: &App) -> Paragraph<'static> {
+    const SHOW: usize = 16;
     let missed = app.session.misspelled_words();
-    let mut spans = vec![Span::styled(
-        " misses ",
-        Style::default().fg(Color::DarkGray),
-    )];
-    if missed.is_empty() {
-        spans.push(Span::styled("clean run", Style::default().fg(Color::Green)));
+    let content = if missed.is_empty() {
+        Line::from(Span::styled(
+            " clean run ",
+            Style::default().fg(Color::Green),
+        ))
     } else {
         let shown = missed
             .iter()
@@ -276,9 +322,13 @@ fn miss_line(app: &App) -> Line<'static> {
         } else {
             shown
         };
-        spans.push(Span::styled(text, Style::default().fg(Color::Red)));
-    }
-    Line::from(spans)
+        Line::from(Span::styled(text, Style::default().fg(Color::Red)))
+    };
+    Paragraph::new(content).wrap(Wrap { trim: true }).block(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(" words you missed "),
+    )
 }
 
 /// The config panel: current run at a glance, the hotkeys, and the key

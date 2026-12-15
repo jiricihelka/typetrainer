@@ -247,37 +247,29 @@ fn typing_everything_shows_the_done_banner() {
     assert!(screen.contains("done"), "{screen}");
     assert!(screen.contains("enter"), "banner offers enter: {screen}");
     assert!(screen.contains("clean run"), "no misses on a perfect run");
-    assert!(screen.contains("speed"), "speed graph row present");
-    assert!(screen.contains("█"), "the graph draws at least one block");
+    assert!(screen.contains("speed"), "speed chart present");
+    assert!(screen.contains("avg"), "average-wpm line legend: {screen}");
 }
 
 #[test]
-fn spark_blocks_scale_linearly() {
-    assert_eq!(super::spark_block(0.0), '▁');
-    assert_eq!(super::spark_block(0.5), '▅');
-    assert_eq!(super::spark_block(1.0), '█');
-    assert_eq!(super::spark_block(-3.0), '▁', "clamped");
-    assert_eq!(super::spark_block(9.0), '█', "clamped");
-}
-
-#[test]
-fn end_screen_lists_misspelled_words_and_peak() {
+fn end_screen_lists_misspelled_words_and_avg_line() {
     let mut app = app_fixture(); // "hello world"
     type_all(&mut app, "hx"); // a slip inside "hello"…
     app.on_key(KeyCode::Backspace.into());
     type_all(&mut app, "ello world"); // …fixed, sealed, finished
-    let buf = buffer(&app, 100, 20);
-    let rows = lines(&buf);
+    let rows = lines(&buffer(&app, 100, 20));
     let screen = rows.join("\n");
     assert!(screen.contains("done"), "{screen}");
-    let miss = rows
-        .iter()
-        .find(|l| l.contains("misses"))
-        .expect("misses row");
-    assert!(miss.contains("hello"), "the slip is listed: {miss}");
+    assert!(
+        rows.iter().any(|l| l.contains("missed")),
+        "miss panel title:\n{screen}"
+    );
+    assert!(
+        rows.iter().any(|l| l.contains("hello")),
+        "the slip is listed:\n{screen}"
+    );
     assert!(screen.contains("speed"), "{screen}");
-    assert!(screen.contains("peak"), "peak wpm label: {screen}");
-    assert!(screen.contains("█"), "sparkline blocks: {screen}");
+    assert!(screen.contains("avg"), "average line legend:\n{screen}");
 }
 
 #[test]

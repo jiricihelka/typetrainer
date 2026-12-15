@@ -265,6 +265,14 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   final-state list would always be empty under rule 1) and
   `speed_series`/pure `sliding_wpm` (5 s sliding-average WPM, keystroke
   `keylog` timeline) rendered as a sparkline with peak label.
+- **Polish pass 5 2026-12-15** (user feedback): the sparkline grew into a
+  proper near-fullscreen **results screen** — `Clear` + 80%/86% rounded
+  panel: headline row, ratatui `Chart` (braille, `GraphType::Area` with
+  `fill_to_y(0.0)` for the zero baseline, flat yellow `avg` line,
+  0/mid/peak axis labels; series resolution raised to ~200 buckets,
+  `step = elapsed/200` clamped 0.05–0.25 s), and a "words you missed"
+  wrapped panel. `hidden_legend_constraints` must be `(Min(0), Min(0))`
+  or the default ratio-hiding swallows the legend on normal screens.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then
