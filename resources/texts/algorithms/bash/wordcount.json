@@ -1,0 +1,10 @@
+{
+  "id": "algorithms/bash/wordcount",
+  "title": "Word Frequency",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "bash",
+  "category": "algorithms",
+  "tags": ["shell", "text processing"]
+}

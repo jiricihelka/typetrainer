@@ -1,0 +1,10 @@
+{
+  "id": "algorithms/c/linked-list",
+  "title": "Singly Linked List",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "c",
+  "category": "algorithms",
+  "tags": ["data structures", "memory"]
+}

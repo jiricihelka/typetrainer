@@ -1,0 +1,10 @@
+{
+  "id": "tech-docs/en/git-basics",
+  "title": "Git Basics",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "en",
+  "category": "tech-docs",
+  "tags": ["git", "tooling", "version control"]
+}

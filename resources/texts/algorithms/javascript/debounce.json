@@ -1,0 +1,10 @@
+{
+  "id": "algorithms/javascript/debounce",
+  "title": "Debounce",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "javascript",
+  "category": "algorithms",
+  "tags": ["async", "events"]
+}

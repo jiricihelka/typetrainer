@@ -1,0 +1,10 @@
+{
+  "id": "algorithms/python/binary-search",
+  "title": "Binary Search",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "python",
+  "category": "algorithms",
+  "tags": ["search", "arrays"]
+}

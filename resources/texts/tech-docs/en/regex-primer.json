@@ -1,0 +1,10 @@
+{
+  "id": "tech-docs/en/regex-primer",
+  "title": "Regular Expressions Primer",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "en",
+  "category": "tech-docs",
+  "tags": ["regex", "patterns", "text"]
+}
