@@ -30,6 +30,10 @@ pub struct Session {
     incorrect_keys: usize,
     started_at: Option<Instant>,
     finished_at: Option<Instant>,
+    /// Set while the clock is paused (config screen); the instant it stopped.
+    paused_at: Option<Instant>,
+    /// Total paused time before the current pause (if any).
+    paused: std::time::Duration,
 }
 
 impl Session {
@@ -49,6 +53,8 @@ impl Session {
             incorrect_keys: 0,
             started_at: None,
             finished_at: None,
+            paused_at: None,
+            paused: std::time::Duration::ZERO,
         }
     }
 
@@ -116,15 +122,49 @@ impl Session {
     /// finish, so an idle trial never "runs down".
     pub fn finish_now(&mut self) {
         if self.started_at.is_some() && self.finished_at.is_none() {
-            self.finished_at = Some(Instant::now());
+            let now = Instant::now();
+            if let Some(at) = self.paused_at.take() {
+                self.paused += now.duration_since(at);
+            }
+            self.finished_at = Some(now);
         }
+    }
+
+    /// Freeze the clock (leaving to the config screen). A no-op before the
+    /// first keystroke, after a finish, or when already paused.
+    pub fn pause(&mut self) {
+        if self.started_at.is_some() && !self.is_finished() && self.paused_at.is_none() {
+            self.paused_at = Some(Instant::now());
+        }
+    }
+
+    /// Resume a paused clock. A no-op when not paused.
+    pub fn resume(&mut self) {
+        if let Some(at) = self.paused_at.take() {
+            self.paused += at.elapsed();
+        }
+    }
+
+    /// Whether the clock is currently frozen.
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        self.paused_at.is_some()
+    }
+
+    /// Wall time held back by pauses, including an in-progress one.
+    fn paused_secs(&self) -> f64 {
+        let mut paused = self.paused;
+        if let Some(at) = self.paused_at {
+            paused += at.elapsed();
+        }
+        paused.as_secs_f64()
     }
 
     /// Register a printed-character keystroke at the cursor: count it as
     /// correct or incorrect, advance the cursor, and finish at the end.
     /// Keys after the end of the text are ignored.
     pub fn on_char(&mut self, c: char) {
-        if self.is_finished() || self.pos >= self.chars.len() {
+        if self.is_finished() || self.is_paused() || self.pos >= self.chars.len() {
             return;
         }
         self.started_at.get_or_insert_with(Instant::now);
@@ -176,7 +216,8 @@ impl Session {
         match self.started_at {
             Some(start) => {
                 let end = self.finished_at.unwrap_or_else(Instant::now);
-                end.duration_since(start).as_secs_f64()
+                let wall = end.duration_since(start).as_secs_f64();
+                (wall - self.paused_secs()).max(0.0)
             }
             None => 0.0,
         }

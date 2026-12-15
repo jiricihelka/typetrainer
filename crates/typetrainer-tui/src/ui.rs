@@ -1,5 +1,6 @@
 //! Rendering: one immediate-mode draw per frame, no state kept here.
 //!
+//! Two screens: `Practice` (typing) and `Config` (hotkeys + reference).
 //! Visual language (modern-TUI inspired): rounded panels, dim labels with
 //! bold values, a progress bar and one-line key hints. The practice view
 //! word-wraps the text; typed characters are green (correct) or red
@@ -14,9 +15,17 @@ use ratatui::widgets::{Block, BorderType, Clear, Gauge, Paragraph};
 use typetrainer_core::engine::{Session, Typed};
 use typetrainer_core::trial::TrialMode;
 
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, Screen};
 
 pub fn draw(frame: &mut Frame, app: &App) {
+    match app.screen {
+        Screen::Practice => draw_practice(frame, app),
+        Screen::Config => draw_config(frame, app),
+    }
+}
+
+/// The typing screen: minimal keys, so the footer shows only `esc`.
+fn draw_practice(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -36,18 +45,17 @@ pub fn draw(frame: &mut Frame, app: &App) {
         frame.render_widget(done_banner(app), centered_rect(62, 5, chunks[2]));
     }
     frame.render_widget(typed_bar(app, chunks[3]), chunks[3]);
-    frame.render_widget(footer(app), chunks[4]);
+    frame.render_widget(practice_footer(app), chunks[4]);
+}
 
-    match app.overlay {
-        Overlay::None => {}
-        Overlay::Help => {
-            frame.render_widget(Clear, frame.area());
-            frame.render_widget(help_panel(app), centered_rect(64, 16, frame.area()));
-        }
-        Overlay::Filter => {
-            frame.render_widget(Clear, frame.area());
-            frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
-        }
+/// The config screen: current run at a glance, hotkeys, and the full key
+/// reference (help is folded in here). The clock is paused while visible.
+fn draw_config(frame: &mut Frame, app: &App) {
+    frame.render_widget(Clear, frame.area());
+    frame.render_widget(config_panel(app), centered_rect(66, 16, frame.area()));
+    if app.overlay == Overlay::Filter {
+        frame.render_widget(Clear, frame.area());
+        frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
     }
 }
 
@@ -175,14 +183,16 @@ fn done_banner(app: &App) -> Paragraph<'static> {
     } else {
         "done"
     };
-    let body = Line::from(vec![
-        Span::styled(
-            format!("{head}\n"),
+    // Separate Lines (not `\n` inside spans — Paragraph renders those as
+    // invisible control chars, squeezing everything onto a single row).
+    let body = vec![
+        Line::from(Span::styled(
+            head,
             Style::default()
                 .fg(Color::Green)
                 .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
+        )),
+        Line::from(Span::styled(
             format!(
                 "{:.1} wpm · {:.1} raw · {:.1}% · {:.1}s",
                 app.session.final_wpm(),
@@ -191,13 +201,12 @@ fn done_banner(app: &App) -> Paragraph<'static> {
                 app.session.elapsed_secs(),
             ),
             Style::default(),
-        ),
-        Span::raw("\n\n"),
-        Span::styled(
-            "tab restart · f2 next text · esc quit",
+        )),
+        Line::from(Span::styled(
+            "esc → config to restart or pick the next text",
             Style::default().fg(Color::DarkGray),
-        ),
-    ]);
+        )),
+    ];
     Paragraph::new(body)
         .block(
             Block::bordered()
@@ -207,41 +216,59 @@ fn done_banner(app: &App) -> Paragraph<'static> {
         .alignment(Alignment::Center)
 }
 
-fn help_panel(app: &App) -> Paragraph<'static> {
+/// The config panel: current run at a glance, the hotkeys, and the key
+/// reference + colour legend (the former help screen folded in).
+fn config_panel(app: &App) -> Paragraph<'static> {
     let dim = Style::default().fg(Color::DarkGray);
+    let bold = Style::default().add_modifier(Modifier::BOLD);
     let key = |k: &'static str, v: &'static str| {
         Line::from(vec![
-            Span::styled(
-                format!("  {k:<5}"),
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(v),
+            Span::styled(format!("  {k:<7}"), bold),
+            Span::styled(v.to_owned(), dim),
         ])
     };
+    let clock_note = if app.session.is_paused() {
+        " · clock paused here"
+    } else {
+        ""
+    };
     let mut lines = vec![
-        key("type", "practice the text"),
-        key("bksp", "undo within the current word"),
-        key("tab", "restart this run"),
-        key("f2", "next text (remember this one)"),
-        key("f3", "previous text from history"),
-        key("f4", "cycle mode: whole / time 30-60-120s"),
-        key("f5", "filter sliders (applies on esc)"),
-        key("f1", "toggle this help"),
-        key("esc", "quit practice"),
+        Line::from(vec![
+            Span::styled("  text  ", dim),
+            Span::styled(format!("{} ", app.trial.title), bold),
+            Span::styled(format!("· {}", app.trial.text_id), dim),
+        ]),
+        Line::from(vec![
+            Span::styled("  mode  ", dim),
+            Span::styled(format!("{} ", app.mode.label()), bold),
+            Span::styled(
+                format!(
+                    "· {}-word window · {} texts loaded{}",
+                    app.window_words,
+                    app.corpus.entries().len(),
+                    clock_note
+                ),
+                dim,
+            ),
+        ]),
+        Line::from(""),
+        key("enter", "back to typing"),
+        key("n / p", "next / previous text"),
+        key("m", "cycle mode: whole / time 30-60-120s"),
+        key("r", "restart this run"),
+        key("f", "filter sliders"),
+        key("q", "quit"),
         Line::from(""),
         Line::from(Span::styled(
-            format!(
-                "  {} texts loaded · clock starts on the first keystroke",
-                app.corpus.entries().len()
-            ),
+            "  typing: type to score · bksp undoes the current word · esc here",
             dim,
         )),
         Line::from(Span::styled(
-            "  green = correct · red = wrong · block = cursor",
+            "  colors: green correct · red wrong · reversed = cursor",
             dim,
         )),
         Line::from(Span::styled(
-            "  bar = the word you type now · sealed words are final",
+            "  bar: the word you type now · sealed words are final",
             dim,
         )),
     ];
@@ -254,7 +281,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .title(" help — esc or f1 to close "),
+            .title(" config — esc or enter to type "),
     )
 }
 
@@ -341,10 +368,11 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
     )
 }
 
-/// Footer: one line of dim key hints, plus the caps-lock warning when set.
-fn footer(app: &App) -> Paragraph<'static> {
+/// Practice footer: minimal, since typing mode has almost no hotkeys —
+/// just the route to config, plus the caps-lock warning when set.
+fn practice_footer(app: &App) -> Paragraph<'static> {
     let mut spans = vec![Span::styled(
-        " tab restart · f2 next · f3 back · f4 mode · f5 filters · f1 help · esc quit ",
+        " esc config · bksp undo word ",
         Style::default().fg(Color::DarkGray),
     )];
     if app.caps_hint {

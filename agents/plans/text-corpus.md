@@ -135,19 +135,21 @@ entry to prove the code path. Licensing decides what is allowed — see
 
 ## TUI
 
-Keymap extends the existing one, keeping `Esc`/`Ctrl-C` quit. **Revision
-during implementation:** plain-letter commands (`n`/`b`/`t`/`r`/`f`/`?`)
-conflict with typing — those characters must reach the session — so every
-command is a function key or `Tab`:
+**Keymap — revised again during the config-screen pass (2026-12-15).**
+Plain letters belong to typing, so the **typing screen is minimal**: type
+to score, `bksp` to undo within the current word, `Esc` to leave. All
+commands moved to a dedicated **config screen** (where letters are free to
+be hotkeys); the config screen also pauses the session clock and folds in
+the former help overlay:
 
-- `F2` next text (re-runs selection, remembers this one), `F3` previous
-  text from the history stack
-- `F4` cycles trial mode (whole → time 30s → 60s → 120s → whole)
-- `Tab` restarts the current trial, `F1` in-app help overlay (policy: user
-  help lives in-app, not in markdown)
-- `F5` filter panel overlay: sliders for window words, word count and avg
-  word length (off-able probabilistic ranges); up/down rows, left/right
-  adjust, enter toggles, `Esc` closes+applies
+- `n` next text (re-runs selection, remembers this one), `p` previous text
+  from the history stack
+- `m` cycles trial mode (whole → time 30s → 60s → 120s → whole)
+- `r` restarts the current run, `f` filter panel overlay (sliders for
+  window words, word count and avg word length; up/down rows, left/right
+  adjust, enter toggles, `Esc` closes+applies back to config)
+- `enter`/`Esc` return to typing (resuming the clock), `q` quits; `Ctrl-C`
+  always quits
 - caps-lock hint in the footer when repeated shifted letters hit an all-lower
   expectation (raw-mode terminals expose no real caps-lock state — heuristic)
 
@@ -238,6 +240,15 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   space is final and can no longer be erased (the bar is exactly the
   undo-able region). Engine test
   `backspace_stops_at_the_start_of_the_current_word`.
+- **Config-screen pass 2026-12-15** (user feedback: minimal hotkeys while
+  typing): two-screen model — Practice (typing, backspace, `Esc` only)
+  and Config (`n`/`p`/`m`/`r`/`f`/`enter`/`q`), help folded into Config.
+  `Session` gained `pause`/`resume`/`is_paused` (elapsed excludes paused
+  time; paused sessions reject keys; a paused time trial cannot expire);
+  entering Config pauses, returning resumes. `Ctrl-C` is now the only
+  instant quit. Fixed en passant: the done banner used `\n` inside Spans,
+  which `Paragraph` renders as invisible chars (single squeezed row) —
+  banners must use separate `Line`s.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

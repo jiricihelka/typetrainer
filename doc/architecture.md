@@ -33,9 +33,10 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
-  - `app` — `App` state machine: overlays (`Help`/`Filter`), history
-    stack, mode cycling, filter drafts, caps-lock heuristic, clock expiry
-    in `on_tick`.
+  - `app` — `App` state machine: two screens (`Practice`/`Config`) plus a
+    `Filter` overlay, history stack, mode cycling, filter drafts, caps-lock
+    heuristic, clock expiry in `on_tick`. Entering config pauses the session
+    clock; returning resumes it.
   - `ui` — stateless draw: rounded panels with a stats row (dim labels,
     bold values) and a `Gauge` progress bar; the practice area word-wraps
     the text with green (correct) / red (wrong, showing the expected char)
@@ -59,12 +60,15 @@ Seed corpus is English public-domain prose + CC0 originals.
 
 ## Keys
 
-Plain letters belong to **typing**, so every command is a function key or
-`Tab`: `type` practice · `bksp` retry · `Tab` restart · `F2` next text ·
-`F3` back through history · `F4` cycle mode (whole/30/60/120s) · `F5`
-filter sliders (esc applies) · `F1` help · `Esc`/`Ctrl-C` quit. The
-caps-lock warning is a heuristic (≥3 shifted-letter misses) — raw-mode
-terminals expose no real caps state.
+Plain letters belong to **typing**, so commands never bind letters while
+typing. The typing screen is deliberately minimal — `type` practice ·
+`bksp` undo within the current word · `Esc` → **config**. The config
+screen (where the session clock pauses) carries the hotkeys: `n` next
+text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
+`r` restart · `f` filter sliders (esc applies) · `enter`/`esc` back to
+typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
+always quits. The caps-lock warning is a heuristic (≥3 shifted-letter
+misses) — raw-mode terminals expose no real caps state.
 
 ## Build
 

@@ -9,16 +9,25 @@ use typetrainer_core::engine::Session;
 use typetrainer_core::select::{Filter, Slider, select};
 use typetrainer_core::trial::{self, Trial, TrialMode};
 
-/// Which modal panel (if any) is on top of practice.
+/// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
-    /// Plain practice screen.
+    /// No panel open.
     #[default]
     None,
-    /// Key reference (F1).
-    Help,
-    /// Probabilistic filter sliders (F5).
+    /// Probabilistic filter sliders (opened from the config screen).
     Filter,
+}
+
+/// The two modes of the app: typing (minimal keys) and configuration.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// Practice: only typing, backspace, and `Esc` (to config) do anything.
+    #[default]
+    Practice,
+    /// Config: hotkeys for text/mode/filters/restart, plus the help legend.
+    /// The session clock is paused while here.
+    Config,
 }
 
 /// Editing state behind the filter overlay; committed on `Esc`.
@@ -47,6 +56,7 @@ pub struct App {
     pub trial: Trial,
     pub session: Session,
     pub overlay: Overlay,
+    pub screen: Screen,
     pub draft: Draft,
     /// Ids of previous texts, newest last (`F3` walks back).
     pub history: Vec<String>,
@@ -101,6 +111,7 @@ impl App {
             trial,
             session,
             overlay: Overlay::default(),
+            screen: Screen::default(),
             draft: Draft {
                 window_words,
                 word_count: Slider::off(),
@@ -116,40 +127,62 @@ impl App {
     }
 
     /// One event-loop tick: expire a started time trial whose clock ran out.
+    /// A paused trial (config screen) never expires.
     pub fn on_tick(&mut self) {
         if let TrialMode::TimeTrial { secs } = self.mode
             && self.session.started()
             && !self.session.is_finished()
+            && !self.session.is_paused()
             && self.session.elapsed_secs() >= f64::from(secs)
         {
             self.session.finish_now();
         }
     }
 
-    /// Route a key press. With an overlay open it owns the keyboard.
+    /// Route a key press. The filter overlay owns the keyboard while open;
+    /// otherwise the active screen (`Practice` / `Config`) decides.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
-            Overlay::None => self.on_practice_key(key.code),
-            Overlay::Help => {
-                if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
-                    self.overlay = Overlay::None;
-                }
-            }
             Overlay::Filter => self.on_filter_key(key.code),
+            Overlay::None => match self.screen {
+                Screen::Practice => self.on_practice_key(key.code),
+                Screen::Config => self.on_config_key(key.code),
+            },
         }
     }
 
+    /// Leave typing for the config screen, pausing the session clock.
+    fn goto_config(&mut self) {
+        self.session.pause();
+        self.screen = Screen::Config;
+    }
+
+    /// Return to typing, resuming the session clock.
+    fn goto_practice(&mut self) {
+        self.session.resume();
+        self.screen = Screen::Practice;
+    }
+
+    /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
     fn on_practice_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc => self.should_quit = true,
+            KeyCode::Esc => self.goto_config(),
             KeyCode::Backspace => self.session.on_backspace(),
-            KeyCode::Tab => self.restart_trial(),
-            KeyCode::F(1) => self.overlay = Overlay::Help,
-            KeyCode::F(2) => self.next_text(),
-            KeyCode::F(3) => self.prev_text(),
-            KeyCode::F(4) => self.cycle_mode(),
-            KeyCode::F(5) => self.overlay = Overlay::Filter,
             KeyCode::Char(c) => self.on_type(c),
+            _ => {}
+        }
+    }
+
+    /// Config-screen hotkeys: text/mode/restart/filters, resume, quit.
+    fn on_config_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('n') => self.next_text(),
+            KeyCode::Char('p') => self.prev_text(),
+            KeyCode::Char('m') => self.cycle_mode(),
+            KeyCode::Char('r') => self.restart_trial(),
+            KeyCode::Char('f') => self.overlay = Overlay::Filter,
             _ => {}
         }
     }

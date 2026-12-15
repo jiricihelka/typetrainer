@@ -65,12 +65,16 @@ stays multilingual so other languages are content-only additions. Feature
 order from the scope conversation: `text-corpus` → `run-stats` (stats +
 record/learn switches + store) → `recommender` (weakness-driven selection).
 
-## 2026-12-15 — Command keys are function keys, not letters
+## 2026-12-15 — Two screens: minimal typing keys, config holds the hotkeys
 
-The planned letter keymap (`n`/`b`/`t`/`r`/`f`/`?`) collides with typing —
-those chars must reach the session. Commands moved to `F1` help, `F2` next,
-`F3` back, `F4` mode, `F5` filters, `Tab` restart; `Esc`/`Ctrl-C` quit.
-Typing trainers have no spare printable keys; this is permanent.
+Typing has no spare printable keys, so the first cut used `F1`–`F5`/`Tab`
+for commands. Revised to a two-screen model (user feedback): the **typing
+screen** is minimal — type, `bksp` (undo current word), `Esc` → config. The
+**config screen** carries the letter hotkeys (`n`/`p`/`m`/`r`/`f`,
+`enter`/`esc` back, `q` quit) where printable keys are free, folds in the
+old help overlay, and pauses the session clock (`Session::pause`/`resume`).
+`Ctrl-C` is the only always-on quit. Printables never double as commands
+while typing.
 
 ## 2026-12-15 — text-corpus implemented on feat/text-corpus
 

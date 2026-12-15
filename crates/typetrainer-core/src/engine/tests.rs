@@ -117,6 +117,32 @@ fn per_char_correctness_tracks_input() {
 }
 
 #[test]
+fn pause_freezes_the_elapsed_clock() {
+    let mut s = Session::new("abcd");
+    s.on_char('a');
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    s.pause();
+    assert!(s.is_paused());
+    let before = s.elapsed_secs();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let during = s.elapsed_secs();
+    assert!(
+        (during - before).abs() < 0.005,
+        "clock frozen while paused: {before} -> {during}"
+    );
+    s.on_char('b');
+    assert_eq!(s.pos(), 1, "paused sessions reject keys");
+    s.resume();
+    assert!(!s.is_paused());
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let after = s.elapsed_secs();
+    assert!(
+        after - during > 0.02,
+        "clock runs again: {during} -> {after}"
+    );
+}
+
+#[test]
 fn backspace_stops_at_the_start_of_the_current_word() {
     let mut s = Session::new("hi there");
     s.on_char('h');

@@ -11,7 +11,7 @@ use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::corpus_with;
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, Screen};
 
 fn app_fixture() -> App {
     app_on("hello world")
@@ -74,11 +74,13 @@ fn practice_area_shows_the_text() {
 }
 
 #[test]
-fn footer_lists_the_controls() {
+fn footer_is_minimal_in_typing_mode() {
+    // Typing mode shows only the route to config — no F-key clutter.
     let app = app_fixture();
     let screen = render(&app);
-    assert!(screen.contains("tab restart"));
-    assert!(screen.contains("f5 filters"));
+    assert!(screen.contains("esc config"), "{screen}");
+    assert!(!screen.contains("f2"), "no F-keys in typing mode");
+    assert!(!screen.contains("f5"), "no F-keys in typing mode");
 }
 
 #[test]
@@ -186,7 +188,7 @@ fn typing_everything_shows_the_done_banner() {
     type_all(&mut app, "hello world");
     let screen = render(&app);
     assert!(screen.contains("done"), "{screen}");
-    assert!(screen.contains("restart"));
+    assert!(screen.contains("restart"), "BANNER:\n{screen}");
 }
 
 #[test]
@@ -199,24 +201,26 @@ fn caps_lock_hint_appears_in_footer() {
 }
 
 #[test]
-fn help_overlay_lists_the_keys() {
+fn config_screen_lists_keys_and_legend() {
+    // Help is folded into the config screen: hotkeys + colour legend.
     let mut app = app_fixture();
-    app.on_key(KeyCode::F(1).into());
-    assert_eq!(app.overlay, Overlay::Help);
+    app.on_key(KeyCode::Esc.into());
+    assert_eq!(app.screen, Screen::Config);
     let screen = render(&app);
-    assert!(screen.contains("toggle this help"));
-    assert!(screen.contains("f4"));
-    assert!(screen.contains("block = cursor"), "help explains colors");
-    assert!(
-        screen.contains("sealed words are final"),
-        "help explains the word bar"
-    );
+    assert!(screen.contains("next"), "lists next text hotkey:\n{screen}");
+    assert!(screen.contains("cycle mode"), "lists mode hotkey");
+    assert!(screen.contains("filter"), "lists filters hotkey");
+    assert!(screen.contains("quit"), "lists quit hotkey");
+    assert!(screen.contains("cursor"), "legend explains the cursor");
+    assert!(screen.contains("sealed"), "legend explains the word bar");
 }
 
 #[test]
 fn filter_overlay_shows_the_draft_rows() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::F(5).into());
+    app.on_key(KeyCode::Esc.into()); // to config
+    app.on_key(KeyCode::Char('f').into()); // open filters
+    assert_eq!(app.overlay, Overlay::Filter);
     let screen = render(&app);
     assert!(screen.contains("window size: 60 words"));
     assert!(screen.contains("[off] word count low"));

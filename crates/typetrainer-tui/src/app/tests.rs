@@ -78,11 +78,52 @@ fn typing_the_whole_text_finishes_it_fully() {
 }
 
 #[test]
+fn practice_mode_keeps_typing_and_esc_only() {
+    // Minimal hotkeys: function keys and Tab must do nothing while typing.
+    let mut app = app();
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::F(2));
+    press(&mut app, KeyCode::F(4));
+    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.trial.text_id, "books/en/one", "trial untouched");
+    assert!(!app.should_quit);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Config, "esc is the one hotkey");
+    assert!(!app.should_quit, "esc no longer quits");
+}
+
+#[test]
+fn esc_returns_and_q_quits_from_config() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice, "esc returns to typing");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('q'));
+    assert!(app.should_quit);
+}
+
+#[test]
+fn config_pauses_the_session_clock() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('h'));
+    assert!(!app.session.is_paused());
+    press(&mut app, KeyCode::Esc);
+    assert!(app.session.is_paused(), "config freezes the clock");
+    press(&mut app, KeyCode::Char('x'));
+    assert_eq!(app.session.pos(), 1, "paused session ignores stray keys");
+    press(&mut app, KeyCode::Enter);
+    assert!(!app.session.is_paused(), "typing resumes the clock");
+}
+
+#[test]
 fn tab_restarts_and_clears_caps_hint() {
+    // Restart now lives on the config screen as `r`.
     let mut app = app();
     type_str(&mut app, "HEL");
     assert!(app.caps_hint, "three shifted misses raise the hint");
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('r'));
     assert_eq!(app.session.pos(), 0);
     assert!(!app.caps_hint);
 }
@@ -92,7 +133,9 @@ fn caps_hint_clears_on_a_correct_lowercase_key() {
     let mut app = app();
     type_str(&mut app, "HEL");
     assert!(app.caps_hint);
-    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Esc);
     type_str(&mut app, "h");
     assert!(!app.caps_hint);
 }
@@ -101,10 +144,11 @@ fn caps_hint_clears_on_a_correct_lowercase_key() {
 fn next_and_prev_walk_through_history() {
     let mut app = app();
     app.filter.include = vec!["books/en/two".to_owned()];
-    press(&mut app, KeyCode::F(2));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
     assert_eq!(app.trial.text_id, "books/en/two");
     assert_eq!(app.history.last().expect("history entry"), "books/en/one");
-    press(&mut app, KeyCode::F(3));
+    press(&mut app, KeyCode::Char('p'));
     assert_eq!(app.trial.text_id, "books/en/one");
 }
 
@@ -115,7 +159,8 @@ fn switching_texts_reseats_the_session() {
     let mut app = app();
     type_str(&mut app, "hel");
     app.filter.include = vec!["books/en/two".to_owned()];
-    press(&mut app, KeyCode::F(2));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
     assert_eq!(
         app.session.text(),
         "aa bb\n\ncc dd",
@@ -138,7 +183,8 @@ fn mode_cycle_rewindows_the_same_text() {
     )
     .expect("fixture");
     assert_eq!(app.trial.text, "aa bb\n\ncc dd\n\nee ff", "whole = full");
-    press(&mut app, KeyCode::F(4));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('m'));
     assert_eq!(app.mode, TrialMode::TimeTrial { secs: 30 });
     assert_eq!(app.trial.text, "aa bb", "time trial windows to 2 words");
     assert_eq!(app.session.pos(), 0, "mode switch restarts the run");
@@ -166,22 +212,30 @@ fn zero_second_time_trial_expires_on_next_tick() {
 #[test]
 fn filter_panel_esc_commits_and_closes() {
     let mut app = app();
-    press(&mut app, KeyCode::F(5));
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('f'));
     assert_eq!(app.overlay, Overlay::Filter);
     press(&mut app, KeyCode::Left); // window 60 -> 50
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(
+        app.screen,
+        Screen::Config,
+        "esc from filters stays on config"
+    );
     assert_eq!(app.window_words, 50);
     assert!(!app.filter.word_count.enabled, "untouched sliders stay off");
 }
 
 #[test]
-fn esc_quits_only_from_the_practice_screen() {
+fn config_filter_stays_within_config() {
+    // Opening filters from config and committing keeps you on config, quit
+    // requires an explicit `q`.
     let mut app = app();
-    press(&mut app, KeyCode::F(1));
     press(&mut app, KeyCode::Esc);
-    assert!(!app.should_quit, "esc closes the help overlay instead");
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Esc); // commit
     assert_eq!(app.overlay, Overlay::None);
-    press(&mut app, KeyCode::Esc);
-    assert!(app.should_quit);
+    assert_eq!(app.screen, Screen::Config);
+    assert!(!app.should_quit);
 }
