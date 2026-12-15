@@ -84,3 +84,32 @@ enforces the result; this note is about producing clean files cheaply.
   partisan current-affairs politics), Eurobeat Brony (parody/derivative
   uncertainty), Exciting!!excellent!! lyrics published as one unbroken
   line (poor typing material).
+
+## Full-surface sweep, batch 3 (2026-12-15, +14 → 90 texts)
+
+- bcscan pipeline over 160 next-by-sales BY/BY-SA vocal-tag albums:
+  52 with published lyrics (~33% — the `has_lyrics` prefilter pays off);
+  pass 2 extracted 207 lyric files; hygiene+editorial review shipped 14.
+- Non-license editorial rejects found this sweep: Spanish-language lyrics
+  (Stonehenge Records comp, Los Blenders — charset lint catches most),
+  one French line inside an otherwise-English Candy Says song
+  (hummingbird "À pas lents" — swap to another track, charset lint
+  saves you), novelty chant tracks (Wazama), satire that reads worse as
+  text than sung (Shitty Kickflips "It Isn't Slander"), very-local
+  ballot-measure topicality (United Sons of Soft Oil "Rumford Fair
+  Housing Act"), cover compilations (start-the-track vols, London Celtic
+  Punks rebel-songs comp), instrumentals slipping past genre tags.
+- Dead-end sources ruled out: ccMixter API — no lyrics text at all, and
+  `search_licenses=by` also matches by-nc; Jamendo — no lyrics display;
+  Marian Call's PD tag archive — only two dedications, both used.
+- Artist-proven transpo typos in bandcamp lyrics fields ("ofa", "aA") —
+  BY entries may be fixed in place (adaptation allowed); note it if ever
+  normalizing a BY-SA entry verbatim-ness matters.
+- Remaining vetted-but-unshipped pool for the next batch: Glasshouse
+  (wolf-and-shark, i-was-an-ocean…), Dan Bull (roots, acknowledge,
+  friends-with-benefits), Psalters (psalm-27, altisidora…), Skagos
+  (other 3 albums), Sea Cats same-team, Arimelody falling-asleep,
+  plus crustband/pupilslicer/tyrannyistyranny unread. Sweep 2 (next 220
+  by sales) surfaced Foglake (×15 CC BY albums, lyrics unverified),
+  Neurotech (vocal synthwave BY-SA), Dog Park Dissidents, The L-Train,
+  Exociety, Psalmone — extraction in flight.

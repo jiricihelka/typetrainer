@@ -97,7 +97,15 @@ beyond a small CC0 code set; no other human languages.
   (7-trumpets-in-astoria `explicit`, someday-you-will-control-the-birds,
   fifty-ways-to-leave-a-housefire) + Feed Me Jack (rosies, you-wake,
   big-epic), all CC BY; story-of-me (Maize, `cc-by-sa-4.0` — first BY-SA
-  entry, ships verbatim under LICENSES.md rules).
+  entry, ships verbatim under LICENSES.md rules). Batch 3, full-surface
+  sweep (BY + BY-SA) +14: Dan Bull the-garden ×3 (summer-rain,
+  kelsey-bears, top-down `explicit`), Psalters diggers-all, Skagos
+  broken-branches-november-moon, Little Waist cops-confiscated-my-lipstick
+  `explicit`, State Cows turn-your-love-around (CC BY); Allt
+  the-deep-blue-silent, This Is The Glasshouse october, Momma Swift
+  the-wild-is-calling-to-our-minds, Shitty Kickflips scared-of-sex
+  `explicit`, Midi Bunny moonlight-in-the-mirror, Ivy Synthetic
+  the-grinning-smiler, Candy Says favourite-flavour (CC BY-SA).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.

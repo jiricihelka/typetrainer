@@ -68,7 +68,7 @@ Categories: `books`, `speeches`, `letters`, `poetry`, `songs`, `recipes`,
 `encyclopedic-entries`, `tech-docs`, `algorithms` (language dir =
 programming language); the list is open — a new category is a new dir.
 Required metadata: `id` (= location), `title`, `language`, `category`;
-`source` required unless `license` is `cc0-1.0`. The seed corpus (76
+`source` required unless `license` is `cc0-1.0`. The seed corpus (90
 English texts: public-domain and CC BY / CC BY-SA / CC0, including modern
 lyrics from artists who explicitly dedicated or CC-licensed them) is
 guarded by a lint unit test — charset whitelist, 20–900 words, layout and

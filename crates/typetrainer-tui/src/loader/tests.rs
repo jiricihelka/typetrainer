@@ -64,7 +64,7 @@ fn seed_char_ok(c: char) -> bool {
 /// (typeable charset, sane length, clean layout, honest metadata).
 #[test]
 fn seed_corpus_passes_the_lint_gate() {
-    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 76 ship
+    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 90 ship
 
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
