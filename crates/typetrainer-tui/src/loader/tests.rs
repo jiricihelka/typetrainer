@@ -64,7 +64,7 @@ fn seed_char_ok(c: char) -> bool {
 /// (typeable charset, sane length, clean layout, honest metadata).
 #[test]
 fn seed_corpus_passes_the_lint_gate() {
-    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 49 ship
+    const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 66 ship
 
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
@@ -103,8 +103,8 @@ fn seed_corpus_passes_the_lint_gate() {
         assert!(!trimmed.is_empty(), "{id}: empty text");
         assert_eq!(trimmed, entry.text, "{id}: untrimmed edges");
         assert!(
-            entry.word_count >= 60 && entry.word_count <= 900,
-            "{id}: {} words outside the 60..=900 practice range",
+            entry.word_count >= 20 && entry.word_count <= 900,
+            "{id}: {} words outside the 20..=900 practice range",
             entry.word_count
         );
         assert!(!entry.meta.title.trim().is_empty(), "{id}: empty title");

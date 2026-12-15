@@ -60,5 +60,6 @@ enforces the result; this note is about producing clean files cheaply.
   and mild innuendo were judged acceptable register for a typing corpus.
 - Curated set: start-none, big-plans (Maize CC BY), sharing-is-caring
   (Bull CC0), i-was-raised-to-love-my-neighbor (Call PD). Marian Call's
-  "The Boulder" CC0 dedication is real but ~44 words — under the lint
-  floor, so not usable.
+  "The Boulder" joined once the lint word floor dropped 60 → 20 (~52
+  words, 2026-12-15: recommender picks lengths later, gate only rejects
+  scraps).

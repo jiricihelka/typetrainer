@@ -71,7 +71,7 @@ Required metadata: `id` (= location), `title`, `language`, `category`;
 `source` required unless `license` is `cc0-1.0`. The seed corpus (65
 English texts: public-domain and CC BY/CC0, including modern lyrics from
 artists who explicitly dedicated or CC-licensed them) is guarded by a
-lint unit test — charset whitelist, 60–900 words, layout and metadata
+lint unit test — charset whitelist, 20–900 words, layout and metadata
 discipline — so new entries cannot ship sloppily. Entry text is trimmed
 of leading/trailing whitespace at load.
 

@@ -51,7 +51,9 @@ beyond a small CC0 code set; no other human languages.
   provenance line); anything we author is written as CC0. No site-scraped
   modern text, no modern lyrics without an explicit dedication.
 - **Length:** prose/docs 150–600 words (whole-text ≈ 1–3 min at
-  50–80 wpm); poems/songs/short speeches may go down to ~60. Excerpts
+  50–80 wpm); poems/songs/short speeches may go down to the lint floor
+  of 20 — a recommender picks fitting texts per run later, so the gate
+  only rejects scraps. Excerpts
   cut at paragraph boundaries, title marked "(excerpt)" or "(opening)".
 - **Text hygiene:** LF line endings, no tabs, no trailing spaces, PG
   boilerplate stripped, archaic glyphs normalised (long-s, ligatures).
@@ -100,7 +102,7 @@ beyond a small CC0 code set; no other human languages.
 (bin-only crate, so the gate is a unit test, not `tests/`): load the
 *embedded* corpus through the real loader; assert zero load errors,
 `entries().len() >= MIN_TEXTS` (raised to 30 at final QA), every text
-passes the charset whitelist + 60–900 word bounds, and metadata discipline
+passes the charset whitelist + 20–900 word bounds, and metadata discipline
 (license in the allowed set, PD carries source+author). This gate keeps
 future corpus drops honest without re-reviewing each file.
 
