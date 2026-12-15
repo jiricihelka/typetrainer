@@ -8,10 +8,13 @@ fn embedded_corpus_validates_completely() {
     let mut warnings = Vec::new();
     collect_embedded(&mut entries, &mut warnings);
     assert!(warnings.is_empty(), "bundled corpus warnings: {warnings:?}");
-    assert_eq!(entries.len(), 7, "seven seed texts ship with the binary");
 
     let (corpus, errors) = Corpus::from_sources(entries.iter().map(Owned::raw));
     assert!(errors.is_empty(), "bundled corpus rejected: {errors:?}");
+    assert!(
+        entries.len() >= 7,
+        "the original seven seed texts ship with the binary"
+    );
     for id in [
         "books/en/alice",
         "books/en/sherlock",
@@ -36,6 +39,71 @@ fn missing_root_is_a_warning_not_a_failure() {
     );
     assert!(entries.is_empty());
     assert_eq!(warnings.len(), 1, "one warning for the unreadable root");
+}
+
+/// Char whitelist for seed-corpus texts: printable ASCII, newline, and
+/// the typographic extras the curated excerpts use.
+fn seed_char_ok(c: char) -> bool {
+    c == '\n'
+        || (c >= '\u{20}' && c <= '\u{7e}')
+        || matches!(
+            c,
+            '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}' | '\u{2013}' | '\u{2014}' | '\u{2026}' | '\u{00e9}'
+        )
+}
+
+/// The bundled corpus is the product's default content: it must load
+/// without warnings and every text must be sane practice material
+/// (typeable charset, sane length, clean layout, honest metadata).
+#[test]
+fn seed_corpus_passes_the_lint_gate() {
+    let mut entries = Vec::new();
+    let mut warnings = Vec::new();
+    collect_embedded(&mut entries, &mut warnings);
+    assert!(warnings.is_empty(), "embedded corpus warnings: {warnings:?}");
+
+    let (corpus, errors) = Corpus::from_sources(entries.iter().map(Owned::raw));
+    assert!(errors.is_empty(), "embedded corpus errors: {errors:?}");
+
+    const MIN_TEXTS: usize = 17; // 7 seed + 10 book excerpts (raised to 30 with milestone 6)
+    let all = corpus.entries();
+    assert!(
+        all.len() >= MIN_TEXTS,
+        "the seed corpus must keep growing for the recommender: {} < {MIN_TEXTS}",
+        all.len()
+    );
+
+    for entry in all {
+        let id = &entry.meta.id;
+        for c in entry.text.chars() {
+            assert!(seed_char_ok(c), "{id}: char {:?} outside the typeable whitelist", c);
+        }
+        assert!(
+            !entry.text.contains('\t') && !entry.text.contains('\r'),
+            "{id}: tabs/CR must not survive into a text"
+        );
+        for line in entry.text.lines() {
+            assert!(!line.ends_with(' '), "{id}: trailing space in {line:?}");
+        }
+        let trimmed = entry.text.trim();
+        assert!(!trimmed.is_empty(), "{id}: empty text");
+        assert_eq!(trimmed, entry.text, "{id}: untrimmed edges");
+        assert!(
+            entry.word_count >= 60 && entry.word_count <= 900,
+            "{id}: {} words outside the 60..=900 practice range",
+            entry.word_count
+        );
+        assert!(!entry.meta.title.trim().is_empty(), "{id}: empty title");
+        let license = entry.meta.license.as_deref();
+        assert!(
+            matches!(license, Some("public-domain") | Some("cc0-1.0")),
+            "{id}: license {license:?} not in the seed policy set"
+        );
+        if license == Some("public-domain") {
+            assert!(entry.meta.source.is_some(), "{id}: PD entry lacks a source");
+            assert!(entry.meta.author.is_some(), "{id}: PD entry lacks an author");
+        }
+    }
 }
 
 #[test]
