@@ -251,6 +251,20 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
   done banner used `\n` inside Spans, which `Paragraph` renders as
   invisible chars (single squeezed row) — banners must use separate
   `Line`s.
+- **Polish pass 4 2026-12-15** (user feedback, four rules): (1) a word
+  seals only when typed 100% — at its trailing whitespace every key but
+  space is refused (nothing counted) until `bksp` fixes the word; the
+  word bar title shows `space refused` while blocked; (2) one space
+  keystroke writes the **whole** whitespace run (`type_whitespace`,
+  gap chars marked correct without counting as extra keys — paragraph
+  breaks are one keystroke; this also means input index and text index
+  diverge, so the word bar maps via `pos - typed.len()`); (3) corpus
+  text is trimmed on load (`build_entry`); (4) `enter` on the end screen
+  starts the next text (like `n` in config). End screen grew: `misspelled_words()`
+  (history-based — words ever hit wrong, even if fixed; a purely
+  final-state list would always be empty under rule 1) and
+  `speed_series`/pure `sliding_wpm` (5 s sliding-average WPM, keystroke
+  `keylog` timeline) rendered as a sparkline with peak label.
 - `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then

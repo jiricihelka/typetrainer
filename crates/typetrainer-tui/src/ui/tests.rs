@@ -151,6 +151,63 @@ fn word_bar_shows_only_the_current_word() {
     );
 }
 
+/// The word bar's plain text content (the row under its title row).
+fn bar_word(app: &App) -> String {
+    let rows = lines(&buffer(app, 100, 20));
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    rows[title + 1]
+        .replace(['│', '╭', '╮', '╰', '╯'], "")
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn space_is_refused_until_the_word_is_perfect() {
+    let mut app = app_on("hi there you");
+    type_all(&mut app, "hi therx"); // 'x' misses the final 'e'
+    let screen = render(&app);
+    assert!(screen.contains("space refused"), "bar warns:\n{screen}");
+    type_all(&mut app, " ");
+    assert_eq!(bar_word(&app), "therx", "the refused space changed nothing");
+    app.on_key(KeyCode::Backspace.into());
+    type_all(&mut app, "e ");
+    assert_eq!(
+        bar_word(&app),
+        "",
+        "the perfect word sealed and emptied the bar"
+    );
+    assert!(
+        !render(&app).contains("refused"),
+        "warning gone after sealing"
+    );
+}
+
+#[test]
+fn word_bar_aligns_after_a_paragraph_gap() {
+    // One space consumed the "\n\n"; input indices now run ahead of text
+    // indices. The 't' of "there" is correct and must not colour red.
+    let mut app = app_on("hi\n\nthere");
+    type_all(&mut app, "hi t");
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    let y = u16::try_from(title + 1).expect("bar row fits u16");
+    let x = (0..buf.area().width)
+        .find(|&x| buf[(x, y)].symbol() == "t")
+        .expect("typed 't' is echoed");
+    assert_ne!(
+        buf[(x, y)].style().fg,
+        Some(Color::Red),
+        "a correct char after a sealed gap stays plain"
+    );
+}
+
 #[test]
 fn word_bar_marks_the_wrong_keystroke_red() {
     // 'x' misses the target 'e': from there on the current word is red.
@@ -188,7 +245,39 @@ fn typing_everything_shows_the_done_banner() {
     type_all(&mut app, "hello world");
     let screen = render(&app);
     assert!(screen.contains("done"), "{screen}");
-    assert!(screen.contains("restart"), "BANNER:\n{screen}");
+    assert!(screen.contains("enter"), "banner offers enter: {screen}");
+    assert!(screen.contains("clean run"), "no misses on a perfect run");
+    assert!(screen.contains("speed"), "speed graph row present");
+    assert!(screen.contains("█"), "the graph draws at least one block");
+}
+
+#[test]
+fn spark_blocks_scale_linearly() {
+    assert_eq!(super::spark_block(0.0), '▁');
+    assert_eq!(super::spark_block(0.5), '▅');
+    assert_eq!(super::spark_block(1.0), '█');
+    assert_eq!(super::spark_block(-3.0), '▁', "clamped");
+    assert_eq!(super::spark_block(9.0), '█', "clamped");
+}
+
+#[test]
+fn end_screen_lists_misspelled_words_and_peak() {
+    let mut app = app_fixture(); // "hello world"
+    type_all(&mut app, "hx"); // a slip inside "hello"…
+    app.on_key(KeyCode::Backspace.into());
+    type_all(&mut app, "ello world"); // …fixed, sealed, finished
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let screen = rows.join("\n");
+    assert!(screen.contains("done"), "{screen}");
+    let miss = rows
+        .iter()
+        .find(|l| l.contains("misses"))
+        .expect("misses row");
+    assert!(miss.contains("hello"), "the slip is listed: {miss}");
+    assert!(screen.contains("speed"), "{screen}");
+    assert!(screen.contains("peak"), "peak wpm label: {screen}");
+    assert!(screen.contains("█"), "sparkline blocks: {screen}");
 }
 
 #[test]

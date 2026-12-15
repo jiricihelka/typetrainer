@@ -38,7 +38,8 @@ pub struct Metadata {
 pub struct TextEntry {
     /// Parsed metadata.
     pub meta: Metadata,
-    /// The practice text itself.
+    /// The practice text itself, stripped of leading/trailing whitespace
+    /// at load.
     pub text: String,
     /// Whitespace-separated word count (computed at load, never trusted
     /// from metadata).
@@ -65,7 +66,8 @@ pub struct RawSource<'a> {
     pub content: &'a str,
 }
 
-/// Parse, validate and measure one raw source.
+/// Parse, validate and measure one raw source. The text is trimmed of
+/// leading/trailing whitespace before it is stored or measured.
 ///
 /// # Errors
 ///
@@ -145,12 +147,13 @@ pub fn build_entry(raw: &RawSource<'_>) -> Result<TextEntry, Vec<String>> {
         return Err(errors);
     }
 
-    let words: Vec<&str> = raw.content.split_whitespace().collect();
+    let text = raw.content.trim().to_owned();
+    let words: Vec<&str> = text.split_whitespace().collect();
     let word_count = words.len();
     let chars: usize = words.iter().map(|w| w.chars().count()).sum();
     Ok(TextEntry {
         meta,
-        text: raw.content.to_owned(),
+        text,
         word_count,
         avg_word_len: chars as f64 / word_count as f64,
     })

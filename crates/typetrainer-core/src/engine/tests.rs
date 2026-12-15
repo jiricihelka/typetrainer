@@ -143,6 +143,112 @@ fn pause_freezes_the_elapsed_clock() {
 }
 
 #[test]
+fn a_word_seals_only_when_typed_perfectly() {
+    let mut s = Session::new("hi there you");
+    for c in "hi ".chars() {
+        s.on_char(c);
+    }
+    assert_eq!(s.pos(), 3);
+    assert_eq!(s.typed_text(), "hi ", "a perfect word seals normally");
+    for c in "thexe".chars() {
+        s.on_char(c); // 'x' misses the 'r'
+    }
+    let acc = s.accuracy();
+    s.on_char(' ');
+    assert_eq!(
+        s.pos(),
+        8,
+        "the sealing space is refused while the word is wrong"
+    );
+    assert!(
+        (s.accuracy() - acc).abs() < f64::EPSILON,
+        "a refused key counts as nothing"
+    );
+    s.on_char('y');
+    assert_eq!(s.pos(), 8, "no key gets past a wrong word at its gap");
+    s.on_backspace();
+    s.on_backspace();
+    assert_eq!(s.pos(), 6, "backspace stays inside the word");
+    s.on_char('r');
+    s.on_char('e');
+    s.on_char(' ');
+    assert_eq!(s.pos(), 9, "fixed — the space goes through");
+    assert_eq!(s.typed_text(), "hi there ", "and the bar is empty again");
+}
+
+#[test]
+fn one_space_writes_the_whole_whitespace_gap() {
+    let mut s = Session::new("hi\n\nthere");
+    for c in "hi ".chars() {
+        s.on_char(c);
+    }
+    assert_eq!(s.pos(), 4, "one space crossed the whole paragraph gap");
+    assert_eq!(s.current(), Some('t'));
+    assert_eq!(s.typed_text(), "hi ", "the gap is one keystroke");
+    assert_eq!(s.typed_at(2), Some(Typed::Correct));
+    assert_eq!(
+        s.typed_at(3),
+        Some(Typed::Correct),
+        "the gap chars are marked through"
+    );
+    let mut s = Session::new("a  b");
+    s.on_char('a');
+    s.on_char(' ');
+    assert_eq!(s.pos(), 3, "a double space goes down to one keystroke too");
+    assert_eq!(s.current(), Some('b'));
+}
+
+#[test]
+fn misspelled_words_remember_ever_wrong_keystrokes() {
+    let mut s = Session::new("hi there");
+    s.on_char('h');
+    s.on_char('x'); // a miss inside "hi"
+    s.on_backspace();
+    s.on_char('i');
+    s.on_char(' '); // seals cleanly — the slip is still remembered
+    for c in "there".chars() {
+        s.on_char(c);
+    }
+    assert!(s.is_finished());
+    assert_eq!(s.misspelled_words(), ["hi"]);
+}
+
+#[test]
+fn sliding_wpm_counts_only_correct_keys() {
+    let keys = [
+        (0.0, true),
+        (0.1, true),
+        (0.2, true),
+        (1.0, false),
+        (1.1, true),
+    ];
+    let series = sliding_wpm(&keys, 1.0, 0.5, 1.2);
+    assert_eq!(series.len(), 2);
+    assert!((series[0] - 72.0).abs() < 0.01, "{series:?}");
+    assert!(
+        (series[1] - 36.0).abs() < 0.01,
+        "the wrong key at 1.0 stays out"
+    );
+    assert!(
+        sliding_wpm(&keys, 1.0, 0.5, 0.0).is_empty(),
+        "an unstarted clock has no samples"
+    );
+}
+
+#[test]
+fn speed_series_samples_a_started_run() {
+    let mut s = Session::new("abc");
+    assert!(s.speed_series(5.0, 0.1).is_empty(), "not started yet");
+    for c in "abc".chars() {
+        s.on_char(c);
+    }
+    assert!(
+        !s.speed_series(5.0, 0.1).is_empty(),
+        "a started run samples at least once"
+    );
+}
+
+#[test]
 fn backspace_stops_at_the_start_of_the_current_word() {
     let mut s = Session::new("hi there");
     s.on_char('h');

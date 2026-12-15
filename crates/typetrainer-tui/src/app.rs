@@ -165,10 +165,12 @@ impl App {
     }
 
     /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
+    /// On the end screen `Enter` jumps straight to the next text.
     fn on_practice_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc => self.goto_config(),
             KeyCode::Backspace => self.session.on_backspace(),
+            KeyCode::Enter if self.session.is_finished() => self.next_text(),
             KeyCode::Char(c) => self.on_type(c),
             _ => {}
         }

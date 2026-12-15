@@ -104,6 +104,23 @@ fn esc_returns_and_q_quits_from_config() {
 }
 
 #[test]
+fn enter_on_the_end_screen_starts_the_next_text() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.trial.text_id, "books/en/one", "enter is inert mid-run");
+    app.filter.include = vec!["books/en/two".to_owned()];
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.trial.text_id, "books/en/two",
+        "enter advances on the end screen"
+    );
+    assert!(!app.session.is_finished(), "the new run is ready to type");
+    assert_eq!(app.screen, Screen::Practice);
+}
+
+#[test]
 fn config_pauses_the_session_clock() {
     let mut app = app();
     press(&mut app, KeyCode::Char('h'));

@@ -78,6 +78,18 @@ fresh-run start), not by leaving config — the footer shows `paused · type
 resumes` meanwhile. `Ctrl-C` is the only always-on quit. Printables never
 double as commands while typing.
 
+## 2026-12-15 — Words seal only when perfect; one space writes the gap
+
+`on_char` at a whitespace expectation accepts **only** whitespace keys,
+and only once every keystroke of the current word hit (backspace is the
+exit otherwise — the word bar title says `space refused`). One space
+consumes the whole whitespace run, paragraph breaks included. Consequence
+tracked deliberately: the end-screen miss list must be **history** (a
+`word_missed` flag set the moment a key misses), because final-state
+misses no longer exist for sealed words. Corpus text is trimmed at load;
+`enter` on the end screen jumps to the next text. Engine keeps a
+keystroke `keylog` so `sliding_wpm` (pure) can chart the 5 s average.
+
 ## 2026-12-15 — text-corpus implemented on feat/text-corpus
 
 Milestones 1-5 done, all gates green incl. `nix flake check`; branch left

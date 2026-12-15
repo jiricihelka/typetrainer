@@ -22,7 +22,8 @@ pub struct Session {
     /// not typed yet; backspace clears the entry for the retry).
     typed: Vec<Option<Typed>>,
     /// Exactly what the user hit, in order (backspace pops it; the retry
-    /// re-appends). Position `i` belongs to text char `i`.
+    /// re-appends). A gap keystroke stands for a whole whitespace run, so
+    /// input and text indices line up only within the current word.
     input: String,
     /// Index of the next expected character; also the cursor position.
     pos: usize,
@@ -30,6 +31,15 @@ pub struct Session {
     incorrect_keys: usize,
     started_at: Option<Instant>,
     finished_at: Option<Instant>,
+    /// Word char ranges (`start..end` into `chars`), computed at load,
+    /// backing the misspelled-word report.
+    words: Vec<(usize, usize)>,
+    /// Per-word "at least one keystroke here ever missed" flags, parallel
+    /// to `words`. History, not final state: a word fixed with backspace
+    /// and sealed perfectly is still on the list.
+    word_missed: Vec<bool>,
+    /// Keystroke timeline `(elapsed_secs, correct)` for the speed graph.
+    keylog: Vec<(f64, bool)>,
     /// Set while the clock is paused (config screen); the instant it stopped.
     paused_at: Option<Instant>,
     /// Total paused time before the current pause (if any).
@@ -43,6 +53,8 @@ impl Session {
         let text = text.into();
         let chars: Vec<char> = text.chars().collect();
         let typed = vec![None; chars.len()];
+        let words = word_ranges(&chars);
+        let word_missed = vec![false; words.len()];
         Self {
             typed,
             input: String::new(),
@@ -53,6 +65,9 @@ impl Session {
             incorrect_keys: 0,
             started_at: None,
             finished_at: None,
+            words,
+            word_missed,
+            keylog: Vec::new(),
             paused_at: None,
             paused: std::time::Duration::ZERO,
         }
@@ -166,8 +181,22 @@ impl Session {
     /// The first keystroke also unpauses the clock (the delayed resume
     /// after a visit to the config screen). Keys after the text end are
     /// ignored.
+    ///
+    /// A word only ends when it is **100% correct**: while the current
+    /// word holds any wrong keystroke, *nothing* is accepted at its
+    /// trailing whitespace — backspace is the way out. At the boundary a
+    /// whitespace keystroke is the only key that counts at all, and one
+    /// space writes the whole whitespace run (paragraph gaps included);
+    /// it counts as a single correct keystroke.
     pub fn on_char(&mut self, c: char) {
         if self.is_finished() || self.pos >= self.chars.len() {
+            return;
+        }
+        if self.chars[self.pos].is_whitespace() {
+            if !c.is_whitespace() || !self.current_word_is_correct() {
+                return;
+            }
+            self.type_whitespace(c);
             return;
         }
         self.resume();
@@ -177,14 +206,91 @@ impl Session {
             Typed::Correct
         } else {
             self.incorrect_keys += 1;
+            self.mark_missed(self.pos);
             Typed::Wrong
         };
         self.typed[self.pos] = Some(outcome);
+        self.keylog
+            .push((self.elapsed_secs(), outcome == Typed::Correct));
         self.input.push(c);
         self.pos += 1;
         if self.pos == self.chars.len() {
             self.finished_at = Some(Instant::now());
         }
+    }
+
+    /// Seal the current word with a whitespace keystroke and consume the
+    /// whole run of whitespace chars: the keystroke itself is one correct
+    /// key, the remaining gap chars are marked correct without counting
+    /// as keystrokes.
+    fn type_whitespace(&mut self, c: char) {
+        self.resume();
+        self.started_at.get_or_insert_with(Instant::now);
+        self.correct_keys += 1;
+        self.keylog.push((self.elapsed_secs(), true));
+        while self.pos < self.chars.len() && self.chars[self.pos].is_whitespace() {
+            self.typed[self.pos] = Some(Typed::Correct);
+            self.pos += 1;
+        }
+        self.input.push(c);
+        if self.pos == self.chars.len() {
+            self.finished_at = Some(Instant::now());
+        }
+    }
+
+    /// Whether every keystroke of the **current word** — the input after
+    /// the last whitespace — hit its target. A fresh word (or a word-less
+    /// spot, e.g. right after a gap) counts as correct, so consecutive
+    /// gaps seal freely.
+    fn current_word_is_correct(&self) -> bool {
+        let input: Vec<char> = self.input.chars().collect();
+        let after = input
+            .iter()
+            .rposition(|c| c.is_whitespace())
+            .map_or(0, |i| i + 1);
+        let word_len = input.len() - after;
+        (self.pos - word_len..self.pos).all(|i| self.typed[i] == Some(Typed::Correct))
+    }
+
+    /// Flag the word covering `pos` as misspelled (any keystroke there
+    /// that ever missed, even if later fixed with backspace).
+    fn mark_missed(&mut self, pos: usize) {
+        let hit = self
+            .words
+            .binary_search_by(|&(start, end)| {
+                if end <= pos {
+                    std::cmp::Ordering::Less
+                } else if start > pos {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .ok();
+        if let Some(i) = hit {
+            self.word_missed[i] = true;
+        }
+    }
+
+    /// The words (in text order) with at least one missed keystroke at any
+    /// point of the run — the end-screen miss list. A word sealed after a
+    /// backspace fix still appears.
+    #[must_use]
+    pub fn misspelled_words(&self) -> Vec<String> {
+        self.words
+            .iter()
+            .zip(&self.word_missed)
+            .filter(|&(_, &missed)| missed)
+            .map(|(&(start, end), _)| self.chars[start..end].iter().copied().collect())
+            .collect()
+    }
+
+    /// Sliding-average WPM samples over the run (see [`sliding_wpm`]),
+    /// read at the current clock — the end-screen speed graph feeds on
+    /// this with a 5 s window.
+    #[must_use]
+    pub fn speed_series(&self, window: f64, step: f64) -> Vec<f64> {
+        sliding_wpm(&self.keylog, window, step, self.elapsed_secs())
     }
 
     /// Move the cursor back for a retry. Keystroke totals are *not* rewound:
@@ -206,8 +312,9 @@ impl Session {
         self.input.pop();
     }
 
-    /// Exactly what the user hit so far, in order: position `i` is the
-    /// keystroke for text char `i` (backspace pops it, the retry re-appends).
+    /// Exactly what the user hit so far, in order (backspace pops it, the
+    /// retry re-appends). One gap keystroke covers a whole whitespace run,
+    /// so input and text indices align only within the current word.
     #[must_use]
     pub fn typed_text(&self) -> &str {
         &self.input
@@ -257,6 +364,70 @@ impl Session {
     pub fn final_wpm(&self) -> f64 {
         if self.is_finished() { self.wpm() } else { 0.0 }
     }
+}
+
+/// Char ranges (`start..end` into a `Vec<char>` of the text) of every
+/// non-whitespace run, in order.
+fn word_ranges(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in chars.iter().enumerate() {
+        if c.is_whitespace() {
+            if let Some(s) = start.take() {
+                ranges.push((s, i));
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(s) = start {
+        ranges.push((s, chars.len()));
+    }
+    ranges
+}
+
+/// Pure sliding-average WPM: for each bucket `t = step, 2·step, …` up to
+/// `until` (or a single bucket at `until` when none fit), the WPM of the
+/// correct events in the trailing window `[max(0, t - window), t]`.
+///
+/// ```
+/// # use typetrainer_core::engine::sliding_wpm;
+/// let keys = [(0.0, true), (0.1, true), (0.2, true), (1.0, true), (1.1, true)];
+/// // 3 correct keys by t=0.5, then 4 by t=1.0; `until` cuts off before 1.5.
+/// let series = sliding_wpm(&keys, 1.0, 0.5, 1.2);
+/// assert_eq!(series.len(), 2);
+/// assert!((series[0] - 72.0).abs() < 0.01);
+/// assert!((series[1] - 48.0).abs() < 0.01);
+/// // A run shorter than one bucket still yields a single sample.
+/// let one = sliding_wpm(&[(0.05, true)], 5.0, 0.2, 0.1);
+/// assert_eq!(one.len(), 1);
+/// assert!((one[0] - 120.0).abs() < 0.01);
+/// ```
+#[must_use]
+pub fn sliding_wpm(keys: &[(f64, bool)], window: f64, step: f64, until: f64) -> Vec<f64> {
+    if until <= 0.0 || step <= 0.0 || window <= 0.0 {
+        return Vec::new();
+    }
+    let mut times = Vec::new();
+    let mut t = step;
+    while t <= until {
+        times.push(t);
+        t += step;
+    }
+    if times.is_empty() {
+        times.push(until);
+    }
+    times
+        .into_iter()
+        .map(|t| {
+            let low = (t - window).max(0.0);
+            let correct = keys
+                .iter()
+                .filter(|&&(secs, ok)| ok && secs >= low && secs <= t)
+                .count();
+            wpm_at(correct, t.min(window))
+        })
+        .collect()
 }
 
 /// Pure WPM math: `correct_chars` typed in `secs`, 5 chars per word.

@@ -42,7 +42,7 @@ fn draw_practice(frame: &mut Frame, app: &App) {
     frame.render_widget(practice_panel(app, chunks[2]), chunks[2]);
     if app.session.is_finished() && app.overlay == Overlay::None {
         frame.render_widget(Clear, chunks[2]);
-        frame.render_widget(done_banner(app), centered_rect(62, 5, chunks[2]));
+        frame.render_widget(done_banner(app), centered_rect(70, 10, chunks[2]));
     }
     frame.render_widget(typed_bar(app, chunks[3]), chunks[3]);
     frame.render_widget(practice_footer(app), chunks[4]);
@@ -177,14 +177,18 @@ fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
     )
 }
 
+/// The end screen: score line, a sparkline of the 5 s sliding-average WPM,
+/// the misspelled-word list, and the next-run hotkeys.
+///
+/// Separate `Line`s (not `\n` inside spans — `Paragraph` renders those as
+/// invisible control chars, squeezing everything onto a single row).
 fn done_banner(app: &App) -> Paragraph<'static> {
     let head = if app.session.is_early_finish() {
         "time!"
     } else {
         "done"
     };
-    // Separate Lines (not `\n` inside spans — Paragraph renders those as
-    // invisible control chars, squeezing everything onto a single row).
+    let dim = Style::default().fg(Color::DarkGray);
     let body = vec![
         Line::from(Span::styled(
             head,
@@ -202,10 +206,11 @@ fn done_banner(app: &App) -> Paragraph<'static> {
             ),
             Style::default(),
         )),
-        Line::from(Span::styled(
-            "esc → config to restart or pick the next text",
-            Style::default().fg(Color::DarkGray),
-        )),
+        Line::from(""),
+        speed_line(app),
+        miss_line(app),
+        Line::from(""),
+        Line::from(Span::styled("enter next text · esc config", dim)),
     ];
     Paragraph::new(body)
         .block(
@@ -214,6 +219,66 @@ fn done_banner(app: &App) -> Paragraph<'static> {
                 .title(" results "),
         )
         .alignment(Alignment::Center)
+}
+
+/// Maps a 0..=1 fraction onto a sparkline block char (linear, `▁` at the
+/// bottom, `█` at the top). Thresholds instead of float-to-int casts.
+fn spark_block(frac: f64) -> char {
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    const STEPS: [f64; 7] = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5];
+    let f = frac.clamp(0.0, 1.0) * 7.0;
+    BLOCKS[STEPS.iter().filter(|&&s| f >= s).count()]
+}
+
+/// "speed ▂▅█▆ · peak 72 wpm" — the run's WPM as a 5 s sliding average.
+fn speed_line(app: &App) -> Line<'static> {
+    let dim = Style::default().fg(Color::DarkGray);
+    let elapsed = app.session.elapsed_secs();
+    let step = (elapsed / 40.0).clamp(0.2, 1.0);
+    let series = app.session.speed_series(5.0, step);
+    let peak = series.iter().copied().fold(0.0_f64, f64::max);
+    let mut spans = vec![Span::styled(" speed ", dim)];
+    if peak > 0.0 {
+        spans.extend(series.iter().map(|&v| {
+            Span::styled(
+                spark_block(v / peak).to_string(),
+                Style::default().fg(Color::Green),
+            )
+        }));
+        spans.push(Span::styled(format!(" · peak {peak:.0} wpm"), dim));
+    } else {
+        spans.push(Span::styled("—", dim));
+    }
+    Line::from(spans)
+}
+
+/// "misses hello · world" — every word that took at least one wrong
+/// keystroke during the run, even one later fixed with backspace.
+fn miss_line(app: &App) -> Line<'static> {
+    const SHOW: usize = 8;
+    let missed = app.session.misspelled_words();
+    let mut spans = vec![Span::styled(
+        " misses ",
+        Style::default().fg(Color::DarkGray),
+    )];
+    if missed.is_empty() {
+        spans.push(Span::styled("clean run", Style::default().fg(Color::Green)));
+    } else {
+        let shown = missed
+            .iter()
+            .take(SHOW)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let more = missed.len().saturating_sub(SHOW);
+        let text = if more > 0 {
+            format!("{shown} +{more}")
+        } else {
+            shown
+        };
+        spans.push(Span::styled(text, Style::default().fg(Color::Red)));
+    }
+    Line::from(spans)
 }
 
 /// The config panel: current run at a glance, the hotkeys, and the key
@@ -268,7 +333,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
             dim,
         )),
         Line::from(Span::styled(
-            "  bar: the word you type now · sealed words are final",
+            "  words: sealed only when typed 100% · fix wrong with bksp",
             dim,
         )),
     ];
@@ -323,9 +388,10 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
 /// The word bar: a bottom strip echoing only the word the user is typing
 /// right now — the run of keystrokes after the last space/newline (their
 /// actual keys, not the target). Matched characters stay default-colored;
-/// from the first divergence onward they turn red. Because a word can be
-/// retried only until it is sealed by a space, this is also the region the
-/// user can still undo within.
+/// from the first divergence onward they turn red. A word seals only when
+/// it is 100% correct, so this is also the region the user can still undo
+/// within; while the word is wrong and the cursor sits on its trailing
+/// whitespace, the title warns that the space is being refused.
 fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
     let typed: Vec<char> = app.session.typed_text().chars().collect();
     let target: Vec<char> = app.session.text().chars().collect();
@@ -335,8 +401,12 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
         .rposition(|c| c.is_whitespace())
         .map_or(0, |i| i + 1);
     // First keystroke that missed its target char, measured from `start`.
+    // Input and text indices diverge wherever a whole whitespace gap was
+    // sealed by one space keystroke; the current word ends right before
+    // the cursor, so map the indices that way across.
+    let base = app.session.pos() - typed.len();
     let first_wrong = (start..typed.len())
-        .find(|&i| target.get(i) != typed.get(i))
+        .find(|&i| target.get(base + i) != typed.get(i))
         .map(|i| i - start);
 
     let width = usize::from(area.width).saturating_sub(2).max(1);
@@ -361,10 +431,18 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
         spans.push(Span::styled(c.to_string(), style));
         cur_wrong = Some(wrong);
     }
+    // Cursor on the word's trailing gap while the word has a miss: the
+    // engine refuses the sealing space, so say so on the bar.
+    let refused = first_wrong.is_some() && app.session.current().is_some_and(char::is_whitespace);
+    let title = if refused {
+        " typed — wrong word · space refused "
+    } else {
+        " typed "
+    };
     Paragraph::new(Line::from(spans)).block(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .title(" typed "),
+            .title(title),
     )
 }
 

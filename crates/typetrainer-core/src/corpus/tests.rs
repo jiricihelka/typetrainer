@@ -37,6 +37,20 @@ fn good_entry_loads_with_metrics() {
 }
 
 #[test]
+fn text_is_trimmed_on_load() {
+    let json = meta_json("hello");
+    let entry = build_entry(&raw(
+        "books",
+        "en",
+        "hello",
+        &json,
+        "\n\n  one two\nsix  \n",
+    ))
+    .expect("valid");
+    assert_eq!(entry.text, "one two\nsix", "no whitespace at either end");
+}
+
+#[test]
 fn bad_json_is_one_error_not_a_panic() {
     let errors = build_entry(&raw("books", "en", "x", "{ not json", "abc"))
         .expect_err("entry must be invalid");

@@ -22,10 +22,16 @@ set filters + probabilistic sliders) — see `text-corpus`.
     + `Slider` (probabilistic linear decay), weighted sampling with
     all-zero uniform fallback.
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
-    `raw_wpm` every keystroke; clock starts on first keystroke;
-    `finish_now`/`is_early_finish` drive time trials; per-position
-    `typed_at` (green/red), `typed_text` (word bar) and `progress` (bar)
-    back the practice view; backspace undoes only within the current word.
+    `raw_wpm` every keystroke; clock starts on first keystroke and
+    `pause`/`resume` freeze it (config screen); `finish_now`/
+    `is_early_finish` drive time trials; per-position `typed_at`
+    (green/red), `typed_text` (word bar) and `progress` (bar) back the
+    practice view. A word seals only when typed 100% — at its trailing
+    whitespace every other key is refused until backspace fixes the word,
+    and one space keystroke writes the whole whitespace run (paragraph
+    gaps included); backspace undoes only within the current word.
+    `misspelled_words` (ever-hit-wrong words) and `speed_series` over the
+    pure `sliding_wpm` (5 s average) feed the end screen.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
 - `crates/typetrainer-tui` (bin `typetrainer`) —
   - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
@@ -42,8 +48,10 @@ set filters + probabilistic sliders) — see `text-corpus`.
     the text with green (correct) / red (wrong, showing the expected char)
     per-character colour and a bold reversed cursor block on the first
     untyped character; a bottom word bar echoes the current word being
-    typed (red from the first divergence; sealed words are final); banners
-    and overlays (tested via `TestBackend`).
+    typed (red from the first divergence; its title warns while a wrong
+    word refuses the space); the results banner adds a WPM sparkline
+    (5 s sliding average, peak label) and the misspelled-word list;
+    banners and overlays (tested via `TestBackend`).
 
 ## Corpus format
 
@@ -56,7 +64,8 @@ Categories: `books`, `songs`, `recipes`, `algorithms` (language dir =
 programming language), `encyclopedic-entries`; the list is open — a new
 category is a new dir. Required metadata: `id` (= location), `title`,
 `language`, `category`; `source` required unless `license` is `cc0-1.0`.
-Seed corpus is English public-domain prose + CC0 originals.
+Seed corpus is English public-domain prose + CC0 originals. Entry text is
+trimmed of leading/trailing whitespace at load.
 
 ## Keys
 
@@ -67,8 +76,12 @@ screen (where the session clock pauses) carries the hotkeys: `n` next
 text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
 `r` restart · `f` filter sliders (esc applies) · `enter`/`esc` back to
 typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
-always quits. The caps-lock warning is a heuristic (≥3 shifted-letter
-misses) — raw-mode terminals expose no real caps state.
+always quits; on the end screen `enter` starts the next text. A word
+seals only when typed perfectly: at its trailing whitespace every key
+but space is refused until `bksp` fixes the word, and one space writes
+the whole whitespace run (paragraph gaps included). The caps-lock warning
+is a heuristic (≥3 shifted-letter misses) — raw-mode terminals expose no
+real caps state.
 
 ## Build
 
