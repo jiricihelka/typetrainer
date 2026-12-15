@@ -109,7 +109,11 @@ beyond a small CC0 code set; no other human languages.
   sweep 2 (next 220 by sales) +8: Fog Lake (novocaine, rattlesnake) CC BY,
   Neurotech (atlas, the-longest-time) + Dog Park Dissidents (bad-dog
   `explicit`) BY-SA, Exociety (the-price, runnin-man `explicit`,
-  i-bet-you-think-this-song-is-about-you `explicit`) CC BY.
+  i-bet-you-think-this-song-is-about-you `explicit`) CC BY. Batch 5,
+  sweep 3 (poetry/acappella/choral tags) +7: This Is The Glasshouse
+  annie (BY-SA); The Joe klondike-days + hire-me `explicit`, Poison X
+  Planet eyes-wide-open `explicit`, Klame these-trees (CC BY); John J
+  Renns the-park + love `explicit` (BY-SA).
 - `encyclopedic-entries/en` +5 CC0: solar-system, printing-press,
   roman-roads, democracy-athens, deep-sea.
 - `recipes/en` +3 CC0: omelette, granola, vinaigrette.

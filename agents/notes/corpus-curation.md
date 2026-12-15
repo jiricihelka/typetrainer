@@ -125,3 +125,17 @@ enforces the result; this note is about producing clean files cheaply.
   scaffolding, weak as text; Dog Park "Class Struggle"/"Rainbow Drones"
   read as pure shock-slogan; reissue duplicates (DPD/Neurotech/Foglake
   compilations repeat tracks across albums — cite one source page).
+
+## Sweep 3 results (2026-12-15, batch 5 +7 → 105)
+
+- poetry/acappella/choral/spoken-word tags, 120 albums → 25 with lyrics.
+  Shipped: Glasshouse annie (narrative BY-SA folk), The Joe klondike-days
+  + hire-me (CC BY rap), Poison X Planet eyes-wide-open, Klame
+  these-trees, John J Renns the-park + love (BY-SA folk).
+- Rejects: Bleeders (grindcore, title-shock + thin texts), Enlia
+  (royalty-free vocal SAMPLES pack — audio material), Uncon + Roxy
+  Radclyffe (wall-of-text/scaffolded pastes), Asserter (has_lyrics flag
+  but no extractable text), Portuguese acts (charset lint corroborates).
+- Roxy Radclyffe re-releases the same tracks across 3 albums under
+  DIFFERENT licenses (grimdark=BY, meta=BY-SA) — cite the most
+  permissive source when picking one up later.
