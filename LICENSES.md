@@ -29,9 +29,11 @@ the TUI shows the same data as a provenance line. Licenses in use:
 - `cc-by-4.0` — Creative Commons Attribution 4.0; attribution travels
   in the sidecar (author + source URL).
 - `cc-by-sa-4.0` — Creative Commons Attribution-ShareAlike 4.0. These
-  entries are shipped verbatim and keep their BY-SA license; the Share-
-  Alike clause is why the software license above must never be applied
-  to them, and why any typographic adaptation stays labeled BY-SA.
+  entries keep their BY-SA license; the Share-Alike clause is why the
+  software license above must never be applied to them, and why the
+  capitalization/punctuation normalization pass (2026-12-16) leaves any
+  adapted entry labeled BY-SA. Where we normalize we link the original
+  via the sidecar `source`, so readers can compare against it.
 
 Entries containing profanity carry the `explicit` tag in their sidecar so
 users can filter them out.

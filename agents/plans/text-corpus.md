@@ -97,7 +97,7 @@ beyond a small CC0 code set; no other human languages.
   (7-trumpets-in-astoria `explicit`, someday-you-will-control-the-birds,
   fifty-ways-to-leave-a-housefire) + Feed Me Jack (rosies, you-wake,
   big-epic), all CC BY; story-of-me (Maize, `cc-by-sa-4.0` — first BY-SA
-  entry, ships verbatim under LICENSES.md rules). Batch 3, full-surface
+  entry, under LICENSES.md rules). Batch 3, full-surface
   sweep (BY + BY-SA) +14: Dan Bull the-garden ×3 (summer-rain,
   kelsey-bears, top-down `explicit`), Psalters diggers-all, Skagos
   broken-branches-november-moon, Little Waist cops-confiscated-my-lipstick
