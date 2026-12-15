@@ -82,8 +82,11 @@ paragraph until it reaches the target word count, so no trial ends mid-
 sentence. `TrialMode::Whole` runs the whole text regardless of length —
 intended for the short entries; long texts default to a windowed run.
 
-Window targets: 60 words by default, configurable. Long prose (a whole novel)
-therefore yields many short trials instead of one impossible session.
+Window targets: **slider-configurable** (in-app `f` panel + `--window-words`),
+default 60. Long prose (a whole novel) therefore yields many short trials
+instead of one impossible session. Both trial kinds start the clock on the
+**first keystroke** (owner decision 2026-12-15); a time trial with no input
+never runs down.
 
 Existing engine contract from `doc/architecture.md` still holds: the clock is
 read only at event boundaries. Time-trial end state is decided by the caller
@@ -106,8 +109,10 @@ pub struct Slider { pub low: f64, pub high: f64 }
 
 Absolute predicates first (the user's "text list filter is absolute"). Every
 surviving text then gets a weight: 1.0 inside a slider's range, decaying
-smoothly outside it (linear falloff over a fixed tolerance), weights summed
-and sampled with `rand::seq::TryWeightedIndex`. A corpus where every weight is
+linearly to 0 outside it over a tolerance of half the slider span, weights
+summed and sampled by cumulative scan over `rng.random_range(0.0..total)`
+(manual scan instead of `rand::seq::TryWeightedIndex` — fewer feature flags
+for six lines of logic). A corpus where every weight is
 0 falls back to uniform over the surviving set, so selection can never fail
 while any text survives the absolute filters.
 
@@ -136,7 +141,10 @@ Keymap extends the existing one, keeping `Esc`/`Ctrl-C` quit:
 - `t` toggles trial mode (whole → time 30s → 60s → 120s)
 - `r` restarts the current trial, `?` in-app help overlay (policy: user help
   lives in-app, not in markdown)
-- caps-lock warning in the footer while a run is active
+- `f` filter panel overlay: sliders for window words, word count and avg word
+  length (off-able probabilistic ranges); arrows adjust, `Esc` closes+applies
+- caps-lock hint in the footer when repeated Shifted letters hit an all-lower
+  expectation (raw-mode terminals expose no real caps-lock state — heuristic)
 
 Time-trial ends on the clock; whole-text ends on the last character. Both show
 the existing results overlay.
@@ -182,6 +190,10 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
 
 ## Notes / open questions
 
+- **Resolved 2026-12-15 (owner):** clock starts on first keystroke for all
+  modes; sampling with replacement first (no-repeat bag deferred); window
+  length is a configurable slider (`f` panel + `--window-words`).
+- `data::sample_texts` is removed — the corpus replaces hardcoded texts.
 - Statistics and the recommendation algorithm are the product's main feature
   but are deliberately **not** in this plan — they are `run-stats` then
   `recommender`. This feature only ships the corpus + trial plumbing they will
@@ -194,5 +206,3 @@ All into `[workspace.dependencies]` in the root `Cargo.toml`.
 - Open: should `avg_word_len` weight consider code text, whose "words" are
   punctuation-dense? Currently code entries just compute the same way and the
   user filters them out by category if unwanted.
-- Open: whether `--mode time` should start the clock on first keystroke (yes,
-  per current engine contract) or immediately on trial start.
