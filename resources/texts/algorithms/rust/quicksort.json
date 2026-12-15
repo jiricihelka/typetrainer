@@ -1,0 +1,10 @@
+{
+  "id": "algorithms/rust/quicksort",
+  "title": "Quicksort",
+  "author": "typetrainer project",
+  "year": 2026,
+  "license": "cc0-1.0",
+  "language": "rust",
+  "category": "algorithms",
+  "tags": ["sorting"]
+}

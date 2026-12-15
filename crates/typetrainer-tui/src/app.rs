@@ -1,28 +1,290 @@
-//! Application state: owns the practice session and routes input to it.
+//! Application state: owns the corpus, filters, current trial and session,
+//! and routes keys/ticks into them. Rendering never mutates state (`ui.rs`).
 
-use ratatui::crossterm::event::KeyCode;
+use rand::SeedableRng;
+use rand::rngs::SmallRng;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
+use typetrainer_core::select::{Filter, Slider, select};
+use typetrainer_core::trial::{self, Trial, TrialMode};
 
-pub struct App<'a> {
-    pub session: Session<'a>,
-    pub should_quit: bool,
+/// Which modal panel (if any) is on top of practice.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Overlay {
+    /// Plain practice screen.
+    #[default]
+    None,
+    /// Key reference (F1).
+    Help,
+    /// Probabilistic filter sliders (F5).
+    Filter,
 }
 
-impl<'a> App<'a> {
-    pub fn new(texts: &'a [&'a str]) -> Self {
-        Self {
-            session: Session::new(texts[0]),
+/// Editing state behind the filter overlay; committed on `Esc`.
+#[derive(Debug, Clone)]
+pub struct Draft {
+    /// Draft window size in words.
+    pub window_words: usize,
+    /// Draft word-count slider.
+    pub word_count: Slider,
+    /// Draft avg-word-length slider.
+    pub avg_word_len: Slider,
+    /// Which row the panel cursor is on (0 window, 1-2 word count,
+    /// 3-4 avg word length).
+    pub row: usize,
+}
+
+/// Consecutive shifted-letter misses that suggest the user has Caps Lock
+/// on (raw-mode terminals expose no real caps state, hence the heuristic).
+const CAPS_STREAK: u32 = 3;
+
+pub struct App {
+    pub corpus: Corpus,
+    pub filter: Filter,
+    pub window_words: usize,
+    pub mode: TrialMode,
+    pub trial: Trial,
+    pub session: Session,
+    pub overlay: Overlay,
+    pub draft: Draft,
+    /// Ids of previous texts, newest last (`F3` walks back).
+    pub history: Vec<String>,
+    /// Caps-Lock heuristic state: active warning and current streak.
+    pub caps_hint: bool,
+    caps_streak: u32,
+    pub should_quit: bool,
+    rng: SmallRng,
+}
+
+impl App {
+    /// Fresh app over `corpus`, starting on `preferred_id` (exact/prefix)
+    /// or a filtered random pick. `None` when nothing can be played.
+    #[must_use]
+    pub fn new(
+        corpus: Corpus,
+        filter: Filter,
+        mode: TrialMode,
+        window_words: usize,
+        preferred_id: Option<&str>,
+    ) -> Option<Self> {
+        Self::with_rng(
+            corpus,
+            filter,
+            mode,
+            window_words,
+            preferred_id,
+            SmallRng::seed_from_u64(rand::random()),
+        )
+    }
+
+    /// [`App::new`] with an explicit RNG (deterministic tests).
+    #[must_use]
+    pub fn with_rng(
+        corpus: Corpus,
+        filter: Filter,
+        mode: TrialMode,
+        window_words: usize,
+        preferred_id: Option<&str>,
+        mut rng: SmallRng,
+    ) -> Option<Self> {
+        let entry = preferred_id
+            .and_then(|id| corpus.find(id))
+            .or_else(|| select(&corpus, &filter, &mut rng))?;
+        let trial = trial::build(entry, mode, window_words);
+        let session = Session::new(trial.text.clone());
+        Some(Self {
+            corpus,
+            filter,
+            window_words,
+            mode,
+            trial,
+            session,
+            overlay: Overlay::default(),
+            draft: Draft {
+                window_words,
+                word_count: Slider::off(),
+                avg_word_len: Slider::off(),
+                row: 0,
+            },
+            history: Vec::new(),
+            caps_hint: false,
+            caps_streak: 0,
             should_quit: false,
+            rng,
+        })
+    }
+
+    /// One event-loop tick: expire a started time trial whose clock ran out.
+    pub fn on_tick(&mut self) {
+        if let TrialMode::TimeTrial { secs } = self.mode
+            && self.session.started()
+            && !self.session.is_finished()
+            && self.session.elapsed_secs() >= f64::from(secs)
+        {
+            self.session.finish_now();
         }
     }
 
-    pub fn on_key(&mut self, code: KeyCode) {
+    /// Route a key press. With an overlay open it owns the keyboard.
+    pub fn on_key(&mut self, key: KeyEvent) {
+        match self.overlay {
+            Overlay::None => self.on_practice_key(key.code),
+            Overlay::Help => {
+                if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
+                    self.overlay = Overlay::None;
+                }
+            }
+            Overlay::Filter => self.on_filter_key(key.code),
+        }
+    }
+
+    fn on_practice_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc => self.should_quit = true,
             KeyCode::Backspace => self.session.on_backspace(),
-            KeyCode::Char(c) => self.session.on_char(c),
-            KeyCode::Tab => self.session.restart(),
+            KeyCode::Tab => self.restart_trial(),
+            KeyCode::F(1) => self.overlay = Overlay::Help,
+            KeyCode::F(2) => self.next_text(),
+            KeyCode::F(3) => self.prev_text(),
+            KeyCode::F(4) => self.cycle_mode(),
+            KeyCode::F(5) => self.overlay = Overlay::Filter,
+            KeyCode::Char(c) => self.on_type(c),
             _ => {}
         }
     }
+
+    fn on_type(&mut self, c: char) {
+        if let Some(expected) = self.session.current() {
+            if expected.is_ascii_lowercase() && c.is_ascii_uppercase() {
+                if c.to_ascii_lowercase() == expected {
+                    self.caps_streak += 1;
+                    if self.caps_streak >= CAPS_STREAK {
+                        self.caps_hint = true;
+                    }
+                } else {
+                    self.caps_streak = 0;
+                }
+            } else {
+                self.caps_streak = 0;
+                if c == expected && expected.is_ascii_lowercase() {
+                    self.caps_hint = false;
+                }
+            }
+        }
+        self.session.on_char(c);
+    }
+
+    /// Restart the current run from the first character.
+    fn restart_trial(&mut self) {
+        self.session.restart();
+        self.caps_hint = false;
+        self.caps_streak = 0;
+    }
+
+    /// Rebuild trial + session for the entry with id `id`, if present.
+    fn load_entry(&mut self, id: &str) {
+        let Some(entry) = self.corpus.find(id) else {
+            return;
+        };
+        self.trial = trial::build(entry, self.mode, self.window_words);
+        self.restart_trial();
+    }
+
+    /// F2: remember the current text and pick a new one.
+    fn next_text(&mut self) {
+        let previous = self.trial.text_id.clone();
+        let Some(entry) = select(&self.corpus, &self.filter, &mut self.rng) else {
+            return;
+        };
+        let id = entry.meta.id.clone();
+        self.trial = trial::build(entry, self.mode, self.window_words);
+        if id != previous {
+            self.history.push(previous);
+        }
+        self.restart_trial();
+    }
+
+    /// F3: walk back through the history of played texts.
+    fn prev_text(&mut self) {
+        if let Some(id) = self.history.pop() {
+            self.load_entry(&id);
+        }
+    }
+
+    /// F4: whole -> 30s -> 60s -> 120s -> whole, re-cutting the same text.
+    fn cycle_mode(&mut self) {
+        self.mode = self.mode.next();
+        let id = self.trial.text_id.clone();
+        self.load_entry(&id);
+    }
+
+    /// Filter panel keys: rows move, left/right adjust, enter toggles a
+    /// slider, esc commits and applies.
+    fn on_filter_key(&mut self, code: KeyCode) {
+        let step: i32 = match code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.draft.row = self.draft.row.saturating_sub(1);
+                return;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.draft.row = (self.draft.row + 1).min(4);
+                return;
+            }
+            KeyCode::Enter => {
+                match self.draft.row {
+                    1 | 2 => self.draft.word_count.enabled ^= true,
+                    3 | 4 => self.draft.avg_word_len.enabled ^= true,
+                    _ => {}
+                }
+                return;
+            }
+            KeyCode::Esc => {
+                self.commit_filter();
+                return;
+            }
+            KeyCode::Left | KeyCode::Char('-') => -1,
+            KeyCode::Right | KeyCode::Char('+') => 1,
+            _ => return,
+        };
+        let f = f64::from(step);
+        match self.draft.row {
+            0 => {
+                self.draft.window_words = if step < 0 {
+                    self.draft.window_words.saturating_sub(10).max(10)
+                } else {
+                    (self.draft.window_words + 10).min(400)
+                };
+            }
+            1 => {
+                self.draft.word_count.low =
+                    (self.draft.word_count.low + 10.0 * f).clamp(0.0, 10_000.0);
+            }
+            2 => {
+                self.draft.word_count.high =
+                    (self.draft.word_count.high + 10.0 * f).clamp(0.0, 10_000.0);
+            }
+            3 => {
+                self.draft.avg_word_len.low =
+                    (self.draft.avg_word_len.low + 0.25 * f).clamp(0.5, 12.0);
+            }
+            _ => {
+                self.draft.avg_word_len.high =
+                    (self.draft.avg_word_len.high + 0.25 * f).clamp(0.5, 12.0);
+            }
+        }
+    }
+
+    /// Apply the drafted filters and re-cut the current text.
+    fn commit_filter(&mut self) {
+        self.window_words = self.draft.window_words;
+        self.filter.word_count = self.draft.word_count;
+        self.filter.avg_word_len = self.draft.avg_word_len;
+        self.overlay = Overlay::None;
+        let id = self.trial.text_id.clone();
+        self.load_entry(&id);
+    }
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

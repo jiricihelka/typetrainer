@@ -1,0 +1,11 @@
+{
+  "id": "books/en/alice",
+  "title": "Alice's Adventures in Wonderland (opening)",
+  "author": "Lewis Carroll",
+  "year": 1865,
+  "source": "https://www.gutenberg.org/ebooks/11",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt"]
+}

@@ -11,6 +11,9 @@ name = "typetrainer"
 path = "src/main.rs"
 
 [dependencies]
+clap = { workspace = true }
+include_dir = { workspace = true }
+rand = { workspace = true }
 ratatui = { workspace = true }
 typetrainer-core = { workspace = true }
 

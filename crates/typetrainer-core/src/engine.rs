@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 /// One typing run over a fixed text: cursor, keystroke ledger and rates.
-pub struct Session<'a> {
-    text: &'a str,
+pub struct Session {
+    text: String,
     chars: Vec<char>,
     /// Index of the next expected character; also the cursor position.
     pos: usize,
@@ -16,13 +16,14 @@ pub struct Session<'a> {
     finished_at: Option<Instant>,
 }
 
-impl<'a> Session<'a> {
+impl Session {
     /// A fresh session over `text`.
     #[must_use]
-    pub fn new(text: &'a str) -> Self {
+    pub fn new(text: impl Into<String>) -> Self {
+        let text = text.into();
         Self {
-            text,
             chars: text.chars().collect(),
+            text,
             pos: 0,
             correct_keys: 0,
             incorrect_keys: 0,
@@ -33,13 +34,13 @@ impl<'a> Session<'a> {
 
     /// Reset the session to its initial state (same text).
     pub fn restart(&mut self) {
-        *self = Self::new(self.text);
+        *self = Self::new(self.text.clone());
     }
 
     /// The text being practiced.
     #[must_use]
     pub fn text(&self) -> &str {
-        self.text
+        &self.text
     }
 
     /// Index of the next expected character (cursor position).
@@ -48,10 +49,38 @@ impl<'a> Session<'a> {
         self.pos
     }
 
-    /// Whether the whole text has been typed.
+    /// The character the next keystroke should match (`None` past the end).
+    #[must_use]
+    pub fn current(&self) -> Option<char> {
+        self.chars.get(self.pos).copied()
+    }
+
+    /// Whether the first keystroke has happened (clocks run from it).
+    #[must_use]
+    pub fn started(&self) -> bool {
+        self.started_at.is_some()
+    }
+
+    /// Whether the run is over (text done or externally finished).
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.finished_at.is_some()
+    }
+
+    /// Finished without typing every character — a time trial whose clock
+    /// ran out (or an early `finish_now`).
+    #[must_use]
+    pub fn is_early_finish(&self) -> bool {
+        self.is_finished() && self.pos < self.chars.len()
+    }
+
+    /// End the run now, e.g. when a time-trial clock expires. Keys are not
+    /// accepted afterwards. A no-op before the first keystroke or after a
+    /// finish, so an idle trial never "runs down".
+    pub fn finish_now(&mut self) {
+        if self.started_at.is_some() && self.finished_at.is_none() {
+            self.finished_at = Some(Instant::now());
+        }
     }
 
     /// Register a printed-character keystroke at the cursor: count it as
@@ -106,24 +135,23 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Classic net-WPM over the typed prefix: 5 correct chars = 1 word.
+    /// Net WPM: correct keystrokes only, 5 chars = 1 word.
     #[must_use]
     pub fn wpm(&self) -> f64 {
+        wpm_at(self.correct_keys, self.elapsed_secs())
+    }
+
+    /// Raw WPM: every keystroke that moved the cursor, correctness ignored.
+    #[must_use]
+    pub fn raw_wpm(&self) -> f64 {
         wpm_at(self.pos, self.elapsed_secs())
     }
 
-    /// Final score once finished (0 while typing).
+    /// Final score once finished (0 while typing). Identical to
+    /// [`Session::wpm`] frozen at the finish instant.
     #[must_use]
     pub fn final_wpm(&self) -> f64 {
-        match self.finished_at {
-            Some(end) => {
-                let secs = end
-                    .duration_since(self.started_at.unwrap_or(end))
-                    .as_secs_f64();
-                wpm_at(self.chars.len(), secs)
-            }
-            None => 0.0,
-        }
+        if self.is_finished() { self.wpm() } else { 0.0 }
     }
 }
 

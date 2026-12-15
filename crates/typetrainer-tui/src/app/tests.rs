@@ -1,0 +1,170 @@
+//! Unit tests for [`super::App`].
+
+use typetrainer_core::corpus::RawSource;
+
+use super::*;
+
+/// Small CC0 corpus of `books/en/<name>` fixtures shared with `ui::tests`.
+pub(crate) fn corpus_with(pairs: &[(&str, &str)]) -> Corpus {
+    struct Fixture {
+        name: String,
+        json: String,
+        content: String,
+    }
+    let fixtures: Vec<Fixture> = pairs
+        .iter()
+        .map(|(name, content)| Fixture {
+            name: (*name).to_owned(),
+            json: format!(
+                r#"{{"id":"books/en/{name}","title":"{name}","language":"en",
+                      "category":"books","license":"cc0-1.0"}}"#
+            ),
+            content: (*content).to_owned(),
+        })
+        .collect();
+    let (corpus, errors) = Corpus::from_sources(fixtures.iter().map(|f| RawSource {
+        location: format!("books/en/{}", f.name),
+        category: "books",
+        language: "en",
+        name: &f.name,
+        metadata_json: &f.json,
+        content: &f.content,
+    }));
+    assert!(errors.is_empty(), "fixture rejected: {errors:?}");
+    corpus
+}
+
+fn app() -> App {
+    let corpus = corpus_with(&[
+        ("one", "hello world"),
+        ("two", "aa bb\n\ncc dd"),
+        ("three", "a few more words in this one"),
+    ]);
+    App::with_rng(
+        corpus,
+        Filter::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("corpus has texts")
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    app.on_key(KeyEvent::from(code));
+}
+
+fn type_str(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, KeyCode::Char(c));
+    }
+}
+
+#[test]
+fn starts_on_preferred_id_with_full_text() {
+    let app = app();
+    assert_eq!(app.trial.text_id, "books/en/one");
+    assert_eq!(app.trial.text, "hello world");
+    assert_eq!(app.session.pos(), 0);
+}
+
+#[test]
+fn typing_the_whole_text_finishes_it_fully() {
+    let mut app = app();
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    assert!(!app.session.is_early_finish());
+}
+
+#[test]
+fn tab_restarts_and_clears_caps_hint() {
+    let mut app = app();
+    type_str(&mut app, "HEL");
+    assert!(app.caps_hint, "three shifted misses raise the hint");
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.session.pos(), 0);
+    assert!(!app.caps_hint);
+}
+
+#[test]
+fn caps_hint_clears_on_a_correct_lowercase_key() {
+    let mut app = app();
+    type_str(&mut app, "HEL");
+    assert!(app.caps_hint);
+    press(&mut app, KeyCode::Tab);
+    type_str(&mut app, "h");
+    assert!(!app.caps_hint);
+}
+
+#[test]
+fn next_and_prev_walk_through_history() {
+    let mut app = app();
+    app.filter.include = vec!["books/en/two".to_owned()];
+    press(&mut app, KeyCode::F(2));
+    assert_eq!(app.trial.text_id, "books/en/two");
+    assert_eq!(app.history.last().expect("history entry"), "books/en/one");
+    press(&mut app, KeyCode::F(3));
+    assert_eq!(app.trial.text_id, "books/en/one");
+}
+
+#[test]
+fn mode_cycle_rewindows_the_same_text() {
+    let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        TrialMode::Whole,
+        2,
+        Some("books/en/cut"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("fixture");
+    assert_eq!(app.trial.text, "aa bb\n\ncc dd\n\nee ff", "whole = full");
+    press(&mut app, KeyCode::F(4));
+    assert_eq!(app.mode, TrialMode::TimeTrial { secs: 30 });
+    assert_eq!(app.trial.text, "aa bb", "time trial windows to 2 words");
+    assert_eq!(app.session.pos(), 0, "mode switch restarts the run");
+}
+
+#[test]
+fn zero_second_time_trial_expires_on_next_tick() {
+    let corpus = corpus_with(&[("long", "a b c d e f g h i j k l m n o p q r s t")]);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        TrialMode::TimeTrial { secs: 0 },
+        60,
+        Some("books/en/long"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("fixture");
+    press(&mut app, KeyCode::Char('a'));
+    assert!(!app.session.is_finished(), "only the tick expires it");
+    app.on_tick();
+    assert!(app.session.is_finished());
+    assert!(app.session.is_early_finish());
+}
+
+#[test]
+fn filter_panel_esc_commits_and_closes() {
+    let mut app = app();
+    press(&mut app, KeyCode::F(5));
+    assert_eq!(app.overlay, Overlay::Filter);
+    press(&mut app, KeyCode::Left); // window 60 -> 50
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.window_words, 50);
+    assert!(!app.filter.word_count.enabled, "untouched sliders stay off");
+}
+
+#[test]
+fn esc_quits_only_from_the_practice_screen() {
+    let mut app = app();
+    press(&mut app, KeyCode::F(1));
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.should_quit, "esc closes the help overlay instead");
+    assert_eq!(app.overlay, Overlay::None);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.should_quit);
+}

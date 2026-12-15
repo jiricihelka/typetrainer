@@ -1,0 +1,11 @@
+{
+  "id": "books/en/pride",
+  "title": "Pride and Prejudice (opening)",
+  "author": "Jane Austen",
+  "year": 1813,
+  "source": "https://www.gutenberg.org/ebooks/1342",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["novel", "excerpt"]
+}

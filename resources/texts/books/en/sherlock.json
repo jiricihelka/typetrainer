@@ -1,0 +1,11 @@
+{
+  "id": "books/en/sherlock",
+  "title": "The Adventures of Sherlock Holmes (opening)",
+  "author": "Arthur Conan Doyle",
+  "year": 1891,
+  "source": "https://www.gutenberg.org/ebooks/2097",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "tags": ["short story", "excerpt"]
+}
