@@ -1,0 +1,198 @@
+# Plan: text-corpus
+
+Status: active
+Created: 2026-12-15
+
+## Goal
+
+`typetrainer` selects real, pre-made texts from a structured corpus and turns
+them into typing trials in two modes (whole-text, time trial). Done = a real
+bundled corpus validates, loads from embedded + runtime dirs, is filterable by
+set/text-list plus probabilistic sliders, and produces trials the existing
+engine can run.
+
+## Milestones
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 1 | Corpus format: metadata schema, loader, validation (core) | planned |
+| 2 | Trial model: whole-text / time-trial, paragraph windowing (core) | planned |
+| 3 | Selection: set filter + probabilistic slider weights + sampling (core) | planned |
+| 4 | Bundled corpus (`resources/texts/`), English-first | planned |
+| 5 | TUI: mode/text switching, trial end conditions, caps-lock hint | planned |
+
+## Corpus format
+
+Directory tree: category dir → language dir → pair of files sharing a stem.
+
+```
+resources/texts/
+  books/en/alice.json          alice.txt
+  songs/en/scarborough.json    scarborough.txt
+  recipes/en/pancakes.json     pancakes.txt
+  algorithms/rust/quicksort.json  quicksort.rs
+  encyclopedic-entries/en/bee.json bee.txt
+```
+
+Categories are the five above (open list — a new category is just a new
+dir). Language dir = ISO 639-1 code for prose, programming language name
+(lowercase) for code.
+
+`<stem>.json` is the metadata sidecar; `<stem>.<ext>` is the literal text the
+user types (extension preserved so code keeps its syntax colour).
+
+```json
+{
+  "id": "books/en/alice",
+  "title": "Alice's Adventures in Wonderland",
+  "author": "Lewis Carroll",
+  "year": 1865,
+  "source": "https://gutenberg.org/ebooks/11",
+  "license": "public-domain",
+  "language": "en",
+  "category": "books",
+  "word_count": 26425,
+  "tags": ["novel", "prose"]
+}
+```
+
+Fields `id`, `title`, `language`, `category` required; the rest optional, but
+`source` + `license` are **required for anything non-original** (enforced by
+the validator, not the schema, so CC0 originals may omit them).
+
+Corpus roots resolve in order, later overriding same-`id` entries: built-in
+(embedded at build) → `$TYPETRAINER_TEXTS` → repeated `--texts <dir>`.
+A directory with no usable entries is a warning, not an error; a malformed
+entry is a per-entry error listed at startup and skipped, never a panic.
+
+`word_count` and `avg_word_len` are computed at load from the text, not read
+from JSON, so the sliders always match what the user actually types.
+
+## Trial model
+
+A `Trial` is `(text: String, mode: TrialMode)` with
+
+```rust
+pub enum TrialMode { Whole, TimeTrial { secs: u16 } }
+```
+
+Texts longer than the trial window are cut **only at paragraph boundaries**
+(blank line): a window starts at a paragraph boundary and grows paragraph by
+paragraph until it reaches the target word count, so no trial ends mid-
+sentence. `TrialMode::Whole` runs the whole text regardless of length —
+intended for the short entries; long texts default to a windowed run.
+
+Window targets: 60 words by default, configurable. Long prose (a whole novel)
+therefore yields many short trials instead of one impossible session.
+
+Existing engine contract from `doc/architecture.md` still holds: the clock is
+read only at event boundaries. Time-trial end state is decided by the caller
+passing elapsed time in, so `typetrainer-core` stays clock-free and testable.
+
+## Selection
+
+```rust
+pub struct Filter {
+    pub categories: Vec<Category>,   // absolute; empty = all
+    pub languages: Vec<String>,      // absolute; empty = all
+    pub include: Vec<String>,        // absolute; id prefixes
+    pub exclude: Vec<String>,        // absolute; wins over include
+    pub word_count: Slider,          // probabilistic
+    pub avg_word_len: Slider,        // probabilistic
+}
+
+pub struct Slider { pub low: f64, pub high: f64 }
+```
+
+Absolute predicates first (the user's "text list filter is absolute"). Every
+surviving text then gets a weight: 1.0 inside a slider's range, decaying
+smoothly outside it (linear falloff over a fixed tolerance), weights summed
+and sampled with `rand::seq::TryWeightedIndex`. A corpus where every weight is
+0 falls back to uniform over the surviving set, so selection can never fail
+while any text survives the absolute filters.
+
+Weighted sampling takes a seeded `SmallRng` from the TUI layer so core
+selection is deterministic under test.
+
+## Bundled corpus
+
+English-first: `en/` for all prose categories, plus one `algorithms/rust/`
+entry to prove the code path. Licensing decides what is allowed — see
+`agents/notes/decisions.md`.
+
+- Public-domain prose: Alice, The Adventures of Sherlock Holmes, Pride and
+  Prejudice (Gutenberg), each excerpted to a bounded window so the bundled
+  corpus stays small and the built-in binary does not bloat.
+- CC0 originals written for this repo: one song, one recipe, one encyclopedic
+  entry — `"license": "cc0-1.0"`, no `source` needed.
+- No modern song lyrics or copyrighted fiction. If a milestone-4 entry cannot
+  be proven public domain, it does not ship.
+
+## TUI
+
+Keymap extends the existing one, keeping `Esc`/`Ctrl-C` quit:
+
+- `n` next text (re-runs selection), `b` previous text
+- `t` toggles trial mode (whole → time 30s → 60s → 120s)
+- `r` restarts the current trial, `?` in-app help overlay (policy: user help
+  lives in-app, not in markdown)
+- caps-lock warning in the footer while a run is active
+
+Time-trial ends on the clock; whole-text ends on the last character. Both show
+the existing results overlay.
+
+## Dependencies
+
+All into `[workspace.dependencies]` in the root `Cargo.toml`.
+
+- `serde` + `serde_json` — metadata sidecar parsing. Hand-rolling a JSON
+  parser is not a fair trade; these are already transitive deps of the tree.
+- `rand` — `SeedableRng` + `TryWeightedIndex` for reproducible weighted
+  selection; the standard choice, maintained, small when features are
+  trimmed to `std` + `small_rng` + `thread_rng`.
+- `clap` (derive) — `--texts`, `--id`, `--words`, `--avg-word-len`, `--mode`,
+  `--seconds`. Needed for this feature's filters; mtw uses the same.
+- `include_dir` — embeds `resources/texts/` into the binary for the built-in
+  corpus, which keeps `nix run .#typetrainer` working with no data files on
+  disk. Alternative (build.rs + generated Rust) is more code for no gain.
+
+## Steps
+
+- [ ] 1.1 `metadata.rs` + `corpus.rs` in `typetrainer-core`: types, sidecar
+      parse, root merge, per-entry validation. Verify: unit tests for a good
+      entry, a bad-json entry, a missing-text entry, an override.
+- [ ] 1.2 `trial.rs`: paragraph windowing + `TrialMode`. Verify: tests for
+      short text (no cut), long text (cuts only on blank lines), exact
+      word-count target, code text with no blank lines.
+- [ ] 1.3 `select.rs`: absolute filters, slider weights, weighted sample.
+      Verify: seeded-RNG determinism test, all-zero-weights fallback test.
+- [ ] 1.4 `cargo test --workspace`, `cargo clippy -D warnings` green.
+- [ ] 2.1 `resources/texts/` seed entries + metadata, embedded via
+      `include_dir!`. Verify: `cargo run` starts with a real text selected;
+      a startup validator test asserts every bundled entry parses.
+- [ ] 2.2 Add `resources(/.*)?` to the flake `src` regex (AGENTS.md rule).
+      Verify: `nix build .#typetrainer` succeeds and the binary finds the
+      corpus.
+- [ ] 3.1 CLI wiring in `typetrainer-tui`. Verify: `--id` picks the named
+      text; `--texts` dir overrides a bundled id (test fixture dir).
+- [ ] 3.2 Keymap + footer + caps-lock handling. Verify: `TestBackend` render
+      test on the footer and the help overlay; manual run by the user.
+- [ ] 4.1 `doc/architecture.md` and `doc/README.md` updated for the corpus
+      model. Verify: `nix flake check` (fmt + clippy + build).
+
+## Notes / open questions
+
+- Statistics and the recommendation algorithm are the product's main feature
+  but are deliberately **not** in this plan — they are `run-stats` then
+  `recommender`. This feature only ships the corpus + trial plumbing they will
+  consume, so their data shapes must not be invented here by accident.
+  Consequence: `Trial` carries its `TextId` so later stats can be attributed
+  to a text.
+- Do texts repeat? Milestone 3 samples with replacement. A no-repeat bag
+  (Typre-style) is a small change to `select.rs`; deferred until repetition
+  is actually annoying.
+- Open: should `avg_word_len` weight consider code text, whose "words" are
+  punctuation-dense? Currently code entries just compute the same way and the
+  user filters them out by category if unwanted.
+- Open: whether `--mode time` should start the clock on first keystroke (yes,
+  per current engine contract) or immediately on trial start.

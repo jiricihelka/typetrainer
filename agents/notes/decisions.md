@@ -42,3 +42,25 @@ end-user help lives in-app. Supersedes the init-era `agents/design.md` +
 New deps are proposed and justified during planning (what/why-not-hand-roll/
 size), not gated on per-dep user approval (mdt's stricter rule rejected for
 this project).
+
+## 2026-12-15 — Product core: real-text corpus + statistics + recommender
+
+Owner scope decision (phase-1 conversation): the program practices on a
+structured corpus of pre-made real texts (category/language dirs; `<name>.json`
+metadata sidecar + `<name>.<ext>` content), not generated word lists. Trials:
+whole-text and time trial, cut at paragraph boundaries only. Selection:
+absolute text-list/set filters + probabilistic slider filters (word count,
+avg word length). The main features are the statistics engine and the
+recommendation algorithm, measuring mistakes and speed per word, leading
+3 chars, trailing 1 char — plus per-key as a 4th axis (owner-approved
+addition). Independent switches: record-stats, learn-from-session. Word-list
+generation (monkeytype-style) dropped from the roadmap.
+
+## 2026-12-15 — Seed corpus: public domain + CC0 originals, English-first
+
+Bundled texts: public-domain prose (Gutenberg) + CC0 texts written for the
+repo; no modern lyrics/copyrighted fiction; `source`+`license` mandatory on
+non-original entries (validator-enforced). English content first; the format
+stays multilingual so other languages are content-only additions. Feature
+order from the scope conversation: `text-corpus` → `run-stats` (stats +
+record/learn switches + store) → `recommender` (weakness-driven selection).

@@ -33,4 +33,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes | 1 | 2026-12-15 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
 | `todos/backlog.md` | Open tasks for the project | 0 | — |
+| `plans/text-corpus.md` | ACTIVE PLAN: `feat/text-corpus` — corpus format, trials, filters | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

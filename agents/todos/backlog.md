@@ -2,21 +2,38 @@
 
 Format: `- [ ] item` — check off when done, add date when finished.
 
+## Roadmap (scoped 2026-12-15, see decisions.md)
+
+- [ ] `feat/text-corpus` — corpus format + loader, trials (whole/time,
+  paragraph windows), set + probabilistic slider filters, bundled English
+  corpus — planned in `plans/text-corpus.md`
+- [ ] `feat/run-stats` — per-word / leading-3 / trailing-1 / per-key
+  mistakes+speed stats, record & learn switches, JSON store under XDG
+- [ ] `feat/recommender` — next-text scoring from the stats axes above,
+  blended with filter probabilities
+- [ ] Corpus growth: more categories (books/songs/recipes/algorithms/
+  encyclopedic), more languages (format is ready; content-only work), more
+  code languages under `algorithms/`
+
 ## Product
 
-- [ ] Text selection: multiple built-in texts + picking one (`Tab` cycles
-  today only within a session; needs CLI args / keys)
-- [ ] Timed mode (fixed 30/60 s) vs text-complete mode — decide, then build
-- [ ] Word-list mode (generated drills) and difficulty presets
-- [ ] Persistence of results (JSON under `$XDG_DATA_HOME/typetrainer`)
-- [ ] In-app user help: `?` help overlay / tooltips instead of external
-  user docs (policy set 2026-12-15, see AGENTS.md "Documentation")
-- [ ] Per-key statistics and lessons (home row …)
+- [ ] In-app user help: `?` help overlay grows with each feature (policy:
+  user help lives in-app, see AGENTS.md "Documentation")
+- [ ] No-repeat trial sampling (Typre-style bag) if repetition annoys in
+  practice — see plans/text-corpus.md notes
+- [ ] Themes / config file (TOML) once settings exist worth persisting
+- [ ] Command palette (keyboard-first config, monkeytype-style)
 
 ## Engineering
 
 - [ ] UI tests with `ratatui::backend::TestBackend` (render fixed buffer,
-  assert cells) — none exist yet
+  assert cells) — pattern set in plans/text-corpus.md step 3.2
 - [ ] Add `LICENSE` (repo currently has none) and set `meta.license` in flake
 - [ ] Consider a CI workflow that only runs `nix flake check`
 - [ ] Cross-check other systems occasionally: `nix flake check --all-systems`
+
+## Done
+
+- [x] Timed vs whole-text mode decision → both, as trial modes (2026-12-15)
+- [x] Text selection story → corpus filters (2026-12-15)
+- [x] Word-list generation mode → dropped, real texts only (2026-12-15)
