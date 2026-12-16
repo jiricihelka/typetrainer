@@ -16,9 +16,10 @@ sum, so a text is never excluded — it is only more or less relevant.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | core: `Weight`/`Dial`/`RecoConfig` + shape terms; `Slider` and `Filter`'s range fields deleted; startup sampler scores the config | planned |
-| 2 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | planned |
-| 3 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, commit re-picks, config-screen copy (`f` retitled, `g` dial gone) | planned |
-| 4 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
+| 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | planned |
+| 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | planned |
+| 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, commit re-picks, config-screen copy (`f` retitled, `g` key dropped) | planned |
+| 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
 
 ## Context
 
@@ -86,7 +87,28 @@ are **deleted**; `Filter` keeps only the hard set lists (`categories`,
 and weights survivors by `shape_score` (the model terms are unknown before a
 history exists, so the startup pick is shape-only).
 
-**Metric — `typetrainer-stats::score` (owner of the math).** stats keeps its
+**Slices, always — `typetrainer-core::trial` (owner ruling, 2026-12-16).** "We
+are not filtering in texts but in slices of texts. There should never be a text
+that isn't cut down into slices." Whole mode contributing one whole-text
+candidate is therefore wrong: a 5 000-word text must offer short runs like any
+other, and the length slider then tunes *which* run of it is relevant.
+
+```text
+slice_candidates(text, mode, band_chars, budget_words)
+  Whole      → every paragraph run whose word count fits budget_words
+               (an oversized single paragraph stays whole — never cut mid-paragraph)
+  TimeTrial  → unchanged: runs whose char length fits band_chars
+```
+
+plus `trial::build` applying `paragraph_window` in **both** modes, so an
+explicit `--id` / `p` / mode-cycle load is a window too, not a novel. The
+recommender's budget is `length.target` when that row is on, else the `window`
+row — one notion of "how long a run do I practise", tuned by the slider and
+defaulted by the window row. With the row on, its score prefers the runs that
+fill the budget instead of leaving a text's best paragraphs unpractised.
+
+**Metric — `typetrainer-stats::score` (owner of the math).**
+stats keeps its
 no-dependency-on-core rule: the TUI hands it digested numbers, never
 `RecoConfig`.
 
@@ -144,7 +166,7 @@ Keys: `Tab`/`BackTab` move the cursor (`↑/↓` are taken by the weight);
 `←/→` step the target (`window` ±10, `length` ±10 words, `difficulty` ±0.1;
 inert on the three model rows); `↑/↓` cycle that row's weight through the four
 stops (on the `window` row they step the window, which has no weight);
-`Enter` toggles off ↔ last non-off weight; `Esc` commits, saves and re-cuts.
+`Enter` toggles the row between off and `preference`; `Esc` commits, saves and re-cuts.
 Config-screen copy: `f` reads "recommendation configuration", the `g` row and
 the "drive weaknesses" line go away, replaced by a one-line summary of the
 rows that are on.
@@ -157,7 +179,13 @@ rows that are on.
       `shape_score`, rewrite `select/tests.rs` (`dial_weight_stops`,
       `shape_score_is_quadratic_and_never_zero`, `off_rows_change_nothing`,
       `requirement_miss_outranks_nothing_but_loses_to_a_hit`).
-- [ ] M2: `Candidate.shape`, `Prefs`, `set_prefs`, additive
+- [ ] M2: `slice_candidates` word budget for whole mode + `build` windowing in
+      both modes; rewrite the `trial/tests.rs` whole-mode expectations and its
+      doc examples (multi-paragraph fixtures, incl. one oversized paragraph).
+- [ ] M2: verification `cargo test -p typetrainer-core` plus
+      `whole_mode_never_yields_an_uncut_text` and
+      `budget_picks_paragraph_runs_near_the_target`.
+- [ ] M3: `Candidate.shape`, `Prefs`, `set_prefs`, additive
       `selection_weights`, `Terms`, new `dominant_factor`. Verify
       `cargo test -p typetrainer-stats` (rewrite `cold_start_metric_…`,
       `gain_boost_…`, `dominant_factor_…`; add
@@ -165,19 +193,19 @@ rows that are on.
       `off_rows_reproduce_the_cold_uniform_pick`,
       `each_layer_normalizes_over_its_own_max`,
       `model_rows_off_skip_the_kernel_fit`).
-- [ ] M2: release benches unchanged in budget — `timeout 300 nix develop -c
+- [ ] M3: release benches unchanged in budget — `timeout 300 nix develop -c
       cargo bench -p typetrainer-stats --bench recommender -- <name>
       --exact` (band ≤ 5 ms, full corpus ≤ 50 ms), plus the new
       preference-only path (expect well under the band budget).
-- [ ] M3: `Overlay::Reco`, `Draft { window_words, cfg, row }`, `on_reco_key`,
+- [ ] M4: `Overlay::Reco`, `Draft { window_words, cfg, row }`, `on_reco_key`,
       `commit_config` (re-pick through `pick_candidate` so the new config
       shows its effect at once). Update `app/tests.rs` (overlay key walk,
       `g` dial tests removed).
-- [ ] M3: `ui.rs` panel + summary line + footer hints; `TestBackend` tests for
+- [ ] M4: `ui.rs` panel + summary line + footer hints; `TestBackend` tests for
       row labels, cursor, weight names, why-line label.
-- [ ] M4: `persist::config_path`/`load_config`/`save_config` + tests (missing,
+- [ ] M5: `persist::config_path`/`load_config`/`save_config` + tests (missing,
       corrupt, partial, round-trip), `main.rs` wiring, `app.config_dirty`.
-- [ ] M4: `doc/recommendation-config.md` (the five rows, the math, the weights,
+- [ ] M5: `doc/recommendation-config.md` (the five rows, the math, the weights,
       retuning), `doc/README.md` index, in-app help lines, `practice-stats.md`
       pointer that its slider section is superseded, backlog entry.
 - [ ] Gate: `nix develop -c cargo fmt --all --check`; `clippy --workspace
@@ -185,12 +213,15 @@ rows that are on.
 
 ## Notes / open questions
 
-- **Score, don't re-cut.** The length row moves long texts down; it does not
-  shorten them. `build_slice` ignores `window_words` (only `build` + time mode
-  window via `paragraph_window`), so a 60-word target with a 5 000-word corpus
-  pushes those texts away instead of serving a 60-word window. Making the
-  whole-mode candidates *windowed to the target* is the obvious follow-up and
-  needs `slice_candidates` to take a word budget.
+- **Slice-uniform sampling is the price of always cutting**: with every row off
+  a text offering 40 runs is 40× as likely as one offering a single run. Time
+  mode already worked that way; whole mode now joins it. `novelty` and `cool`
+  damp it in practice — if it still reads as repetition, normalize each text by
+  its candidate count (the `1/n` idea noted in `practice-stats.md`). Measure
+  before changing it.
+- Whole-mode slicing multiplies the candidate count, so the M3 bench is the
+  gate on it: if the full-corpus pick breaks 50 ms, bound the runs kept per
+  text (closest to the budget first) rather than loosening the budget.
 - In time mode the length row measures the **slice** (a paragraph run inside
   the band), not the whole text — deliberate: it is what gets practiced.
 - `requirement = 2.5` is a reasoned number, not a fitted one. After the owner's
