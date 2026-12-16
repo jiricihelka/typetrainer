@@ -32,6 +32,9 @@ be at least intent-to-add'ed (`git add -N`) before nix can see them.
 
 ## Env quirks
 
+- Host PATH has **no `python3`, `rust`, `cc`** — one-off analysis scripts
+  run via `nix shell nixpkgs#python3 -c python3 - <<'EOF'` (owner
+  confirmed 2026-12-16); awk worked too, but nix python is the way.
 - cache.nixos.org occasionally times out on narinfo lookups right after
   network hiccups; fixed-output fetch derivations (nightly tarballs) return
   plain 404 narinfo — that is "build from source", not an outage. Retry.

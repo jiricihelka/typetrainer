@@ -25,7 +25,7 @@ Agreed in the scope phase; keep statuses current through implementation
 | --- | --- | --- |
 | 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | planned |
 | 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | planned |
-| 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-text need → selection metric → sampling probability | planned |
+| 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-slice need → selection metric → sampling probability | planned |
 
 ## Context
 
@@ -52,7 +52,9 @@ Agreed in the scope phase; keep statuses current through implementation
   round 4 — `identify`+`sim` are *the* tuning surface with split cost
   contracts (identify slow/precomputable, sim vectorizable/quadratic),
   keyboard layout + finger assignments as static input with an English
-  default, configurable.
+  default, configurable; round 5 — the candidate unit is a **slice** of
+  a text, and **slices may only be cut at paragraph breaks** (blank
+  lines), never mid-paragraph or mid-word.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -94,9 +96,10 @@ libtest benches — the toolchain is already pinned nightly, so this is
 **zero new dependencies**; `criterion` was considered and rejected
 (dev-dep churn on `Cargo.lock` + `cargoHash` for signal the pinned
 harness gives for free). Required benches, each with an agreed rough
-budget recorded beside it: attribution throughput (keystrokes/s), sim
-table construction, `score_corpus` over 108 texts × 100k synthetic
-events.
+budget recorded beside it: `identify_corpus` (reduction pass over the
+seed corpus), `sim_table_build` (synthetic n_sit 1024), `score_slices`
+(all paragraph-aligned seed slices × 100k synthetic events, the metric
+of record for the no-sharing slice scoring).
 
 ### Data shapes (M1)
 
@@ -110,6 +113,7 @@ One JSONL line per finished trial, schema-tagged:
 
 ```json
 {"v":1,"t":1766000000,"id":"songs/en/annie","mode":"time:60",
+ "start":1810,"len":420,
  "dur_s":58.9,"wpm":41.2,"acc":0.94,
  "keys":[[0.31,4,true],[0.55,5,false,"y"],[0.80,5,true]]}
 ```
@@ -119,6 +123,11 @@ One JSONL line per finished trial, schema-tagged:
   and correct keystrokes carry it implicitly (`typed == text[pos]`).
   Everything below is derivable offline and past trials can be
   re-analyzed under future model versions.
+- `start`/`len`: the **char range of the practiced slice** (round 5),
+  paragraph-aligned by construction; whole-text mode records `(0,
+  text_len)`. `pos` values are always whole-text indices, so attribution
+  simply walks the keys with `start ≤ pos < start + len` and reads
+  contexts from the whole text.
 - `mode`/`wpm`/`acc` are denormalized for cheap display; `keys` is truth.
 - Written by tui on trial finish; a failed write warns (footer line) and
   never interrupts practice. Corrupt/unparsable lines are skipped with one
@@ -287,17 +296,20 @@ pub struct SituationEvent {
 
 Dense interning (`Situation → 0..n_sit` at load) is what the reduction
 buys: `sim` is a flat `n_sit × n_sit` matrix, the event history collapses
-to one net impulse per situation, and per-text statistics are just
-`(SitId, count)` pairs. Both model layers consume this one event stream.
+to one net impulse per situation, and a text is just a `SitId` sequence
+(from which each candidate slice derives its own `(SitId, count)` map).
+Both model layers consume this one event stream.
 Attribution is validated against a `Session` driven by synthetic
 keystrokes (integration test in the stats crate), never hand-written
 keylogs, so engine semantics cannot silently drift from the model.
 
 ### Fit math (M3) — similarity kernel over situations, round 3
 
+The unit of scoring is a **slice σ** (round 5) — a contiguous run of
+paragraphs inside a text; the whole text is just the maximal slice.
 Events collapse to **net impulses per situation**, the precomputed sim
-matrix smears them over similar situations, and the text side sums the
-result **weighted by occurrence count** (owner round 3: a text that
+matrix smears them over similar situations, and the slice side sums the
+result **weighted by occurrence count** (owner round 3: a slice that
 contains `qu` twelve times drills it twelve times — the round-2
 set-sum was wrong):
 
@@ -305,9 +317,9 @@ set-sum was wrong):
 I_w(s') = Σ_{i: sit_i = s'} imp_i · (ok_i ? -κ : +1) · e^(-(T - t_i)/τ)
 W(s)    = Σ_{s'} sim[s][s'] · I_w(s')                    // one matvec
 
-n_s(text) = occurrences of situation s in the text (non-whitespace
-            chars reduced through identify)
-fit_w(text) = Σ_s ω(n_s) · max(0, W(s)) / sqrt(char_len)
+n_s(σ)  = occurrences of situation s within the slice σ (non-whitespace
+          chars reduced through identify)
+fit_w(σ) = Σ_s ω(n_s) · max(0, W(s)) / sqrt(len(σ))
 ω(n) = n^γ                                                // γ default 0.5
 ```
 
@@ -315,16 +327,19 @@ fit_w(text) = Σ_s ω(n_s) · max(0, W(s)) / sqrt(char_len)
   weighting are exactly the round-1 semantics, smeared over similar
   situations by the kernel;
 - **occurrence weight `ω` with diminishing returns**: the 12th `qu` in a
-  text helps, the 40th `the` barely adds. γ is the dial: 0 = round-2 set
+  slice helps, the 40th `the` barely adds. γ is the dial: 0 = round-2 set
   semantics, 1 = raw counts. History-side counts need no dial — the
   impulse sum is already linear in observation count;
-- the **clamp is per text-situation**, so a success on some situation can
-  damp weaknesses near it but can never make a text's fit negative; a
-  text containing nothing similar to any event has fit 0;
-- `√char_len` keeps the score a density (√situation-hits per √character),
-  so long texts win on hit *quality*, not bulk;
-- the text walk computes the `(SitId, count)` map from the text alone, so
-  *never-tried texts are fully scoreable*.
+- the **clamp is per slice-situation**, so a success on some situation
+  can damp weaknesses near it but can never make a slice's fit negative;
+  a slice containing nothing similar to any event has fit 0;
+- `√len(σ)` keeps the score a density — **slices of different lengths
+  become directly comparable**, which matters now that slices themselves
+  are the candidates;
+- situation ids and the W/V fields are global precomputations, so a
+  never-seen slice is fully scoreable — but the `(SitId, count)` multiset
+  is **per slice: overlapping slices share no counting** (round 5,
+  see Cost).
 
 ### Speed fit (M3) — latency layer, same shape
 
@@ -339,7 +354,7 @@ d_i  = max(0, lat_i / R(T) - 1)        // relative slowness of event i
 I_v(s') = Σ_{i correct, sit_i = s'} d_i · e^(-(T - t_i)/τ_v)
 V(s)    = Σ_{s'} sim[s][s'] · I_v(s')                    // same matrix, one matvec
 
-fit_v(text) = Σ_s ω(n_s) · V(s) / sqrt(char_len)          // same ω, same counts
+fit_v(σ) = Σ_s ω(n_s) · V(s) / sqrt(len(σ))              // same ω, same counts
 ```
 
 - **Baseline `R(T)`**: time-decayed weighted median over *correct*
@@ -365,14 +380,14 @@ fit_v(text) = Σ_s ω(n_s) · V(s) / sqrt(char_len)          // same ω, same co
 ### Combined need (M3)
 
 ```
-need(text) = fit_w(text) + speed_gain · fit_v(text)
+need(σ) = fit_w(σ) + speed_gain · fit_v(σ)
 ```
 
 `speed_gain` default 1.0 keeps the layers commensurate (fit_w in
 decayed importance units, fit_v in fractions-of-baseline slowness). The
 stats overlay still shows W / V per situation and fit_w / fit_v / need
-per text, so the layers stay separately inspectable even though
-selection sees only `need`.
+for the top candidate slices, so the layers stay separately inspectable
+even though selection sees only `need`.
 
 `sqrt` length normalization keeps a long text from winning by sheer
 situation count while still preferring it over a short text with
@@ -380,28 +395,48 @@ identical hit density.
 
 ### Selection integration (M3)
 
-New `score.rs` in the stats crate; `select.rs` keeps the sampler (refactored to take
-weights). The pipeline per selection:
+New `score.rs` in the stats crate; `select.rs` keeps the sampler
+(refactored to take weighted candidates). The candidate unit is a
+**slice** (round 5), never a whole text by assumption:
+
+- **Slice = contiguous paragraph run — cutting only at paragraph breaks**
+  (blank lines), never mid-paragraph or mid-word. For the seed corpus
+  that is **3,703 candidates** (108 texts, 668 paragraphs, avg 6.2/text:
+  Σ p(p+1)/2), vs ~1.5×10⁸ for raw char windows — the paragraph rule is
+  a ~40,000× space reduction, and slice edges keep char contexts
+  slice-independent (a paragraph always starts at word/sentence onset).
+- **Length band per mode**: whole mode → the single whole-text slice;
+  time 30/60/120 s → slices capped at roughly `secs × ref_wpm × 5`
+  chars (ref from `R(T)`), the seed corpus band holding 1,090 slices.
+- The metric depends on the char index and the slice's own occurrence
+  counts, so **overlapping slices share no counting** — scoring a slice
+  is an O(len) pass over the text's cached `SitId` sequence. Speed comes
+  from the bounded candidate space (paragraph rule + band), not from
+  sharing.
 
 ```
-metric(text) = filter.weight(text)                  // existing sliders
-             × history(text)                        // recency & novelty
-             × (1 + gain · need(text) / need_max)   // need_max = max over survivors
+metric(σ) = filter.weight(σ.text)                   // existing sliders
+          × history(σ.text)                         // recency & novelty, text-level
+          × (1 + gain · need(σ) / need_max)         // need_max over candidate slices
 ```
 
 - `history(text) = (1 + visits(text))^-0.5 · (1 + novel_boost·[never tried])`
   — visited texts settle, untouched texts get a mild boost; the *recently*
   practiced get an extra penalty `e^(-Δt/τ_rec)` blended around 1
-  (`τ_rec` default 10 min, so a text just typed is unlikely to repeat
-  immediately).
+  (`τ_rec` default 10 min). Slice choice *within* a chosen text is
+  driven by `need`; text-level recency only (slice-level penalties:
+  open question).
 - `gain` = the user dial: `0` = today's behavior, default `1`, high =
-  need-dominant. Cold start (no history): `need ≡ 0`, history factor ≡ 1,
-  selection is bit-identical to `text-corpus` behavior.
-- Survivor list is sorted by metric descending (surfaced in a "why this
-  text" line on results: title, rank, dominant factor), then **sampled
-  with probability ∝ metric** — the sorted list gives determinism for
-  display, the stochastic sampling keeps the corpus varied (owner spec:
-  "the metric then decides probability of each entry").
+  need-dominant. Cold start (no history): `need ≡ 0` and whole mode
+  offers only the whole-text slice ⇒ selection is bit-identical to
+  `text-corpus` behavior; time-trial modes gain off-start slices — a
+  deliberate behavior change, pinned by a test.
+- Candidates are sorted by metric descending (surfaced in a "why this
+  passage" line on results: title, paragraph range, rank, dominant
+  factor), then **sampled with probability ∝ metric** — sorted order
+  gives determinism for display, the stochastic sampling keeps practice
+  varied (owner spec: "the metric then decides probability of each
+  entry").
 
 **Precompute vs hot path (owner round 4).** The cost contracts of the
 knobs are deliberately split:
@@ -409,8 +444,9 @@ knobs are deliberately split:
 *Once per load* — or whenever the cache key
 (`identify-version × sim-version × keyboard-profile`) changes:
 `identify` over all history keystrokes and all 108 corpus texts (a slow
-identify is fine here), the `(SitId, count)` text maps cached per
-(text content hash, cache key), and the sim table built as the Gram
+identify is fine here), the per-text **`SitId` sequences** cached per
+(text content hash, cache key) — slice occurrence maps are *not* cached,
+they are candidate-specific — and the sim table built as the Gram
 product `F · Fᵀ` over fixed-length **f32** feature rows — dense,
 branch-free inner loops LLVM autovectorizes; v1's one-hot features make
 the build an O(nnz) scatter (µs), a feature-rich v2 at n_sit = 1024 is
@@ -418,13 +454,23 @@ the build an O(nnz) scatter (µs), a feature-rich v2 at n_sit = 1024 is
 
 *Per selection* (the hot path, kept tiny): event log → net-impulse
 vectors `I_w`, `I_v` (incremental — only the finished trial's new events
-touch them), `W`, `V` = two dense matvecs over the table, one pass over
-each survivor's `(SitId, count)` map.
+touch them), `W`, `V` = two dense matvecs over the table, then one
+O(len) counting pass per **candidate slice** over the cached `SitId`
+sequences — overlapping slices share no counting, by construction.
+
+Measured seed-corpus budget (2026-12-16): 108 texts · 668 paragraphs ·
+182,868 chars → 3,703 paragraph-aligned slices, 3.6 M char visits per
+all-slice pass (≈ 10–30 ms release); the time-trial band (≤ 400 chars)
+holds 1,090 slices / 245 k visits (≈ 1–2 ms). Exhaustive scoring of the
+band per selection is therefore affordable **today**; a bounded pool of
+K slices per text (strided paragraph starts) is the pre-agreed escape
+hatch when the corpus grows, never a v1 requirement.
 
 Budgets live in **benches**, not prose: `sim_table_build` (n_sit 1024 in
-few ms), `score_corpus` (108 texts × 100k synthetic events in ms),
-`identify_corpus` (full seed corpus pass in tens of ms). Decay cutoff
-(drop events below ~0.1% weight) keeps #events bounded as the log grows.
+few ms), `score_slices` (all seed-corpus slices × 100k synthetic events;
+band ≤ 5 ms, full ≤ 50 ms, release), `identify_corpus` (full seed corpus
+pass in tens of ms). Decay cutoff (drop events below ~0.1% weight) keeps
+#events bounded as the log grows.
 
 Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `gain`, `novel_boost`, `τ_rec`,
 plus the `sim` field weights) live in one `Tunables` struct with the
@@ -440,8 +486,8 @@ doc-defaulted values above; the config screen exposes `gain`
   W / V / latency-vs-baseline columns (ranked by `W + speed_gain·V`),
   recent attempts list.
   Scrollable — fixtures multi-paragraph per the render-test gotcha.
-- Results screen: personal best / session best delta line for the text
-  just typed, plus the "why this text" factor line (M3).
+- Results screen: personal best / session best delta line for the slice
+  just typed, plus the "why this passage" factor line (M3).
 - Footer/help (`?`) documents `s`, `--reset-history`, data file location
   and the `TYPETRAINER_KEYBOARD` override.
 
@@ -488,8 +534,9 @@ Milestone 2 — stats views:
 - [ ] Context records + attribution walk in stats: `(text, keys) →
       Vec<TrialContext>` (incl. `latency` from consecutive keylog
       timestamps), `identify(&StaticContext, &KeyboardProfile)` v1 +
-      dense interning + `importance()` v1, `(SitId, count)` text maps
-      cached per content hash, engine-driven integration test.
+      dense interning + `importance()` v1, per-text `SitId` *sequences*
+      cached per content hash (slice count-maps are per-candidate,
+      never cached), engine-driven integration test.
 - [ ] Aggregations in stats: per-text (attempts, best/avg wpm, last seen),
       per-category rollup, situation ranking at `now` (W/V fields +
       baseline `R(T)`), weekly trend buckets. Clock-free. Verify: unit
@@ -521,22 +568,30 @@ Milestone 3 — weakness recommender:
       baseline situation > fast one; failures add no latency events;
       baseline tracks improvement (recent data outweighs old); near
       contexts inherit slowness; no events → 0.
-- [ ] `score.rs`: `text_situations` (`(SitId, count)` multiset via
-      `identify`, occurrence weight `ω(n) = n^γ`),
-      `fit_w`, `fit_v`, `need`, `history(text)`,
-      `selection_weights(corpus, &Filter, &Tunables, &Attempts, now)`;
-      refactor `select.rs` sampler to accept weights. Verify: cold-start
-      test equals current selection distribution (fixed seed), property
-      tests incl. a text with only near-miss situations scoring nonzero,
-      a repeated weakness situation outweighing a single one, and a text
-      boosted by pure speed deficit (slow but error-free).
+- [ ] `slice_candidates`: paragraph-aligned ranges only (blank-line
+      boundaries), length band per trial mode. `score.rs`: per-slice
+      `(SitId, count)` over the cached `SitId` sequence (`ω(n) = n^γ`),
+      `fit_w(σ)`, `fit_v(σ)`, `need(σ)`, `history(text)`,
+      `selection_weights(candidates, &Filter, &Tunables, &Attempts, now)`;
+      refactor `select.rs` sampler to accept weighted candidates.
+      Verify: cold-start whole-mode test equals current selection
+      (fixed seed); property tests: slice containing a weakness beats a
+      same-text slice without it, near-miss-only slice scores nonzero,
+      repeated situation beats single occurrence, pure speed-deficit
+      slice boosts.
+- [ ] Slice plumbing: `Trial` gains `(start, len)` (paragraph-aligned);
+      engine starts at `start`, whole mode ends at `start + len`; status
+      bar shows the range; the M1 record fields get real values.
+      Verify: TestBackend + engine tests on sliced sessions.
 - [ ] `benches/` in stats: `identify_corpus` (seed corpus pass),
-      `sim_table_build` (synthetic n_sit 1024 features),
-      `score_corpus` (108 texts × 100k synthetic events); agreed budgets
-      in comments. Verify: `cargo bench` runs clean in the dev shell.
+      `sim_table_build` (synthetic n_sit 1024 features), `score_slices`
+      (all 3,703 seed slices × 100k synthetic events); budgets in
+      comments (band ≤ 5 ms, full ≤ 50 ms, release). Verify:
+      `cargo bench` runs clean in the dev shell.
 - [ ] Wire into `App`: model built from loaded log at startup, updated in
       memory after each trial (disk stays the source of truth); config dial
-      for `gain`; "why this text" line on results. Verify: app-level tests
+      for `gain`; "why this passage" line on results (title, paragraph
+      range, rank, dominant factor). Verify: app-level tests
       with injected log + fixed rng seed.
 - [ ] Stats overlay gains the weakness list backed by the live model (same
       numbers the recommender uses). Verify: TestBackend.
@@ -569,6 +624,13 @@ Milestone 3 — weakness recommender:
   data), whether keyboard classes should also enter `identify` (a
   same-finger-reuse situation of its own) or stay pure sim features, and
   per-language layout packs keyed by `meta.language`.
+- **Slice policy debts** (round 5): exact band formula (`secs × ref_wpm
+  × 5` is a placeholder; `R(T)` gives a principled ref speed), whether
+  the pool ever needs the K-cap (seed corpus says no), and whether
+  recency should descend to slice level (don't re-hand a paragraph typed
+  minutes ago inside a still-fitting text) — v1 keeps history factors
+  text-level. Song stanzas with internal blank lines produce many tiny
+  slices; a min-length floor (e.g. 40 chars) may be wanted.
 - **Occurrence weight shape**: `ω = n^γ`, γ 0.5, is a reasoned middle
   between set (γ=0) and raw count (γ=1); alternatives worth a bench +
   feel check once logs exist: saturating `1 - e^(-n/n_sat)`, and whether
