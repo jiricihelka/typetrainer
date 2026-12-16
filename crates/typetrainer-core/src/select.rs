@@ -240,6 +240,29 @@ impl RecoConfig {
     /// ```
     #[must_use]
     pub fn shape_score(&self, words: usize, avg_word_len: f64) -> f64 {
+        let (length, difficulty) = self.shape_terms(words, avg_word_len);
+        1.0 + length + difficulty
+    }
+
+    /// The same score split by row: the `length` and `difficulty` terms
+    /// (each `weight · falloff`, `0` while that row is off), whose sum is
+    /// [`RecoConfig::shape_score`] minus its neutral base. The why-line needs
+    /// them apart to name the criterion that moved a pick.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
+    /// let cfg = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Advice,
+    ///         target: 60.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let (length, difficulty) = cfg.shape_terms(60, 4.0);
+    /// assert_eq!((length, difficulty), (Weight::ADVICE, 0.0));
+    /// ```
+    #[must_use]
+    pub fn shape_terms(&self, words: usize, avg_word_len: f64) -> (f64, f64) {
         let length = Dial {
             target: self.length_target(),
             ..self.length
@@ -248,8 +271,10 @@ impl RecoConfig {
             target: self.difficulty_target(),
             ..self.difficulty
         };
-        1.0 + length.contribution(words as f64, Self::length_span(length.target))
-            + difficulty.contribution(avg_word_len, DIFFICULTY_SPAN)
+        (
+            length.contribution(words as f64, Self::length_span(length.target)),
+            difficulty.contribution(avg_word_len, DIFFICULTY_SPAN),
+        )
     }
 
     /// How long a practice run to offer: the length slider while it is on,

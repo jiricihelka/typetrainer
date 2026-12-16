@@ -2,15 +2,19 @@
 //! final selection metric (plan `practice-stats`, “Selection integration”).
 //!
 //! ```text
-//! need(σ)   = fit_w(σ) + speed_gain·fit_v(σ)
-//! metric(σ) = shape(text) · history(text) · (1 + gain·need/need_max)
+//! need(σ)    = fit_w(σ) + speed_gain·fit_v(σ)   (the stats overlay's ranking)
+//! terms(σ)   = length(σ) + difficulty(σ)
+//!              + w_weak·fit_w(σ)/max fit_w + w_speed·fit_v(σ)/max fit_v
+//!              + w_nov·nov(t)/max nov,             nov(t) = 1/(1 + visits)
+//! metric(σ)  = cool(t) · (1 + Σ terms(σ))
 //! ```
 //!
-//! `shape` and `gain` arrive from the app as plain numbers — `shape` is
-//! core's `RecoConfig::shape_score` (see `plans/recommendation-config.md`,
-//! whose milestone 3 turns this product into an additive sum of per-row
-//! terms), and `gain` is that plan's `weakness` weight. stats stays free of
-//! core types either way.
+//! Each layer normalizes over its own pool maximum, so a weight means the
+//! same thing whatever the corpus: `w_speed = 1` buys one full base weight of
+//! speed signal, on a corpus of code or of limericks. The terms arrive as
+//! plain numbers — `length`/`difficulty` from core's `RecoConfig::shape_terms`,
+//! the three weights in [`Prefs`] — so stats still never sees a core type.
+//! Nothing excludes: the `1` base and `cool` keep every slice in the running.
 //!
 //! `fit_w`/`fit_v` smear the sparse net impulses ([`Model::impulses`])
 //! over situations similar to the slice's own, weight each by its
@@ -162,6 +166,7 @@ pub struct Kernel {
     v_memo: Vec<f64>,
     seen: Vec<bool>,
     tun: Tunables,
+    prefs: Prefs,
     medoid: medoid::Mode,
     /// Memory-side clusterings (computed eagerly when the gate is on;
     /// `None` = exact fallback: gate off, or ε unreachable).
@@ -204,14 +209,16 @@ impl Kernel {
             v_memo: vec![0.0; n],
             seen: vec![false; n],
             tun,
+            prefs: Prefs::default(),
             medoid,
             mem,
         }
     }
 
-    /// Override the user dial for one scoring run.
-    pub fn set_gain(&mut self, gain: f64) {
-        self.tun.gain = gain;
+    /// How much the model-measured criteria count for one scoring run (the
+    /// configuration screen's `weakness` / `speed` / `novelty` rows).
+    pub fn set_prefs(&mut self, prefs: Prefs) {
+        self.prefs = prefs;
     }
 
     /// Whether the medoid clustering is active for this kernel (`Force`
@@ -225,6 +232,12 @@ impl Kernel {
     #[must_use]
     pub fn tunables(&self) -> Tunables {
         self.tun
+    }
+
+    /// The criterion weights in effect.
+    #[must_use]
+    pub fn prefs(&self) -> Prefs {
+        self.prefs
     }
 
     /// Kernel support sizes `(weakness, speed)` — with the candidate
@@ -391,21 +404,73 @@ fn cluster_side(
     Some((clusters, support.to_vec()))
 }
 
-/// One candidate for selection: a slice of a text plus the slider
-/// weight its text already earned from the absolute filter.
+/// One candidate for selection: a slice of a text plus the two shape
+/// terms its own properties earned (the app's weighted criteria, digested).
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate<'a> {
     /// Corpus text the slice came from.
     pub text_id: &'a str,
-    /// `Filter::weight` of the text (the existing sliders).
-    pub slider: f64,
+    /// `length` criterion's contribution: `weight · falloff(words)` (0 when
+    /// that row is off). Measured on the slice, because the slice is what
+    /// gets practised.
+    pub length: f64,
+    /// `difficulty` criterion's contribution, same shape as [`Self::length`].
+    pub difficulty: f64,
     /// Char range of the slice inside the text.
     pub start: usize,
     /// Slice length in chars.
     pub len: usize,
 }
 
-/// A candidate after fit, history and need-boost are folded in.
+/// What each criterion contributed to one slice's score — the breakdown the
+/// “why this passage” line reads, and the reason the metric is a sum: a
+/// term that is off is exactly `0`, not a multiplier of 1.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Terms {
+    /// Weighted length falloff of the slice.
+    pub length: f64,
+    /// Weighted difficulty falloff of the slice.
+    pub difficulty: f64,
+    /// `w_weak · fit_w / max fit_w`.
+    pub weak: f64,
+    /// `w_speed · fit_v / max fit_v`.
+    pub speed: f64,
+    /// `w_nov · nov / max nov` for the slice's text.
+    pub nov: f64,
+}
+
+impl Terms {
+    /// Sum of the five terms: what multiplies `cool` (after the `1` base).
+    #[must_use]
+    pub fn total(&self) -> f64 {
+        self.length + self.difficulty + self.weak + self.speed + self.nov
+    }
+}
+
+/// How much the three model-measured criteria count, in the same units as
+/// [`Terms`] — the recommendation configuration's `weakness`, `speed` and
+/// `novelty` weights, as plain numbers.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Prefs {
+    /// Weight of the weakness term.
+    pub weak: f64,
+    /// Weight of the speed term.
+    pub speed: f64,
+    /// Weight of the novelty term.
+    pub nov: f64,
+}
+
+impl Prefs {
+    /// Whether either fit-driven row is on. With both off there is nothing
+    /// for the kernel to answer, and [`selection_weights`] skips the fit.
+    #[must_use]
+    pub fn wants_fit(&self) -> bool {
+        self.weak > 0.0 || self.speed > 0.0
+    }
+}
+
+/// A candidate after the model, the criteria and the text's history are
+/// folded in.
 #[derive(Debug, Clone, Copy)]
 pub struct ScoredSlice<'a> {
     /// The candidate itself.
@@ -414,20 +479,26 @@ pub struct ScoredSlice<'a> {
     pub fit_w: f64,
     /// Speed-layer density fit.
     pub fit_v: f64,
-    /// `fit_w + speed_gain·fit_v`.
+    /// `fit_w + speed_gain·fit_v` — the raw need the stats overlay ranks by.
     pub need: f64,
-    /// Text-level history factor.
-    pub history: f64,
-    /// `1 + gain·need/need_max` (the weakness multiplier).
-    pub need_boost: f64,
-    /// The sampling weight: `slider · history · need_boost`.
+    /// Text-level history factor `cool(t)`: settling, novel boost, recency.
+    pub cool: f64,
+    /// Per-criterion contributions (see [`Terms`]).
+    pub terms: Terms,
+    /// The sampling weight: `cool · (1 + terms.total())`.
     pub metric: f64,
 }
 
-/// Score every candidate: per-slice fits through `kernel`, text history,
-/// then the `need_max`-normalized weakness boost (skipped entirely when
-/// `gain` or the max `need` is 0 — cold start then reduces to exactly
-/// `slider × history`).
+/// Score every candidate: the model's fits, the text's history and the
+/// additive per-criterion [`Terms`].
+///
+/// Each model layer normalizes over its own pool maximum, so a weight means
+/// the same strength on any corpus, and the sum hangs on a base of `1`: a
+/// slice no criterion wants still weighs `cool`, nothing is ever starved.
+/// With neither fit-driven row on, the kernel is not asked at all — a
+/// preference-only pick costs no fit. A cold pool (no attempts) gets zero
+/// weakness and zero speed, and a uniform novelty term, so its metric is
+/// `cool · (1 + shape)` exactly as a shape-only sampler would write it.
 #[must_use]
 pub fn selection_weights<'a>(
     cands: &[Candidate<'a>],
@@ -437,54 +508,81 @@ pub fn selection_weights<'a>(
     now: f64,
 ) -> Vec<ScoredSlice<'a>> {
     let tun = kernel.tunables();
+    let prefs = kernel.prefs();
+    let fit_rows = prefs.wants_fit();
     let mut scored: Vec<ScoredSlice> = Vec::with_capacity(cands.len());
     for c in cands {
-        let (fit_w, fit_v) = seqs
-            .get(c.text_id)
-            .map_or((0.0, 0.0), |seq| kernel.fit(seq, c.start, c.len));
-        let need = fit_w + tun.speed_gain * fit_v;
-        let h = history.factor(c.text_id, now, &tun);
+        let (fit_w, fit_v) = if fit_rows {
+            seqs.get(c.text_id)
+                .map_or((0.0, 0.0), |seq| kernel.fit(seq, c.start, c.len))
+        } else {
+            (0.0, 0.0)
+        };
+        let cool = history.factor(c.text_id, now, &tun);
         scored.push(ScoredSlice {
             cand: *c,
             fit_w,
             fit_v,
-            need,
-            history: h,
-            need_boost: 1.0,
-            metric: c.slider * h,
+            need: fit_w + tun.speed_gain * fit_v,
+            cool,
+            terms: Terms {
+                length: c.length,
+                difficulty: c.difficulty,
+                ..Terms::default()
+            },
+            metric: 0.0,
         });
     }
-    let need_max = scored.iter().map(|s| s.need).fold(0.0_f64, f64::max);
-    if need_max > 0.0 && tun.gain > 0.0 {
-        for s in &mut scored {
-            s.need_boost = 1.0 + tun.gain * s.need / need_max;
-            s.metric *= s.need_boost;
+    let max_w = scored.iter().map(|s| s.fit_w).fold(0.0_f64, f64::max);
+    let max_v = scored.iter().map(|s| s.fit_v).fold(0.0_f64, f64::max);
+    // `nov(t) = 1/(1 + visits)`: unseen texts top the scale. A corpus nobody
+    // has tried normalizes to one constant, i.e. no pull at all.
+    let nov_of = |id: &str| 1.0 / (1.0 + f64::from(history.visits(id)));
+    let max_nov = scored
+        .iter()
+        .map(|s| nov_of(s.cand.text_id))
+        .fold(0.0_f64, f64::max);
+    for s in &mut scored {
+        if max_w > 0.0 {
+            s.terms.weak = prefs.weak * s.fit_w / max_w;
         }
+        if max_v > 0.0 {
+            s.terms.speed = prefs.speed * s.fit_v / max_v;
+        }
+        if max_nov > 0.0 {
+            s.terms.nov = prefs.nov * nov_of(s.cand.text_id) / max_nov;
+        }
+        s.metric = s.cool * (1.0 + s.terms.total());
     }
     scored
 }
 
-/// The factor that moved this slice's metric furthest from 1 — the
-/// dominant explanation for the “why this passage” line.
+/// The criterion that did most to make `s` the pick: the row the “why this
+/// passage” line names, out of `length · difficulty · weakness · speed ·
+/// novelty`. Those five compete on their own values; when no criterion is on,
+/// the text's history answers instead (`novelty` for an untried text,
+/// `settling` for one that has been practiced), and a pool nobody and nothing
+/// has preferences about is simply `even`.
 #[must_use]
 pub fn dominant_factor(s: &ScoredSlice) -> &'static str {
-    let nd = (s.need_boost - 1.0).abs();
-    let hd = (s.history - 1.0).abs();
-    let sd = (s.cand.slider - 1.0).abs();
-    let best = nd.max(hd).max(sd);
-    if best < 1e-6 {
-        return "even";
+    let rows = [
+        ("length", s.terms.length),
+        ("difficulty", s.terms.difficulty),
+        ("weakness", s.terms.weak),
+        ("speed", s.terms.speed),
+        ("novelty", s.terms.nov),
+    ];
+    if let Some((name, best)) = rows
+        .into_iter()
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })
+        && best > 0.0
+    {
+        return name;
     }
-    if (best - nd).abs() <= f64::EPSILON {
-        "weaknesses"
-    } else if (best - hd).abs() <= f64::EPSILON {
-        if s.history > 1.0 {
-            "novelty"
-        } else {
-            "settling"
-        }
+    if (s.cool - 1.0).abs() > 1e-6 {
+        if s.cool > 1.0 { "novelty" } else { "settling" }
     } else {
-        "sliders"
+        "even"
     }
 }
 

@@ -196,6 +196,28 @@ fn difficulty_and_length_rows_add_up() {
     let one = cfg.shape_score(60, 9.5);
     assert_eq!(both, 1.0 + 2.0 * Weight::ADVICE, "both rows at full");
     assert!(one < both && one > 1.0, "a missed row only lowers the sum");
+    // The same score split by row is what the why-line reads, so the split
+    // must agree with the sum and name the row that moved.
+    assert_eq!(
+        cfg.shape_terms(60, 5.0),
+        (Weight::ADVICE, Weight::ADVICE),
+        "each row at target contributes its own weight"
+    );
+    let (length, difficulty) = cfg.shape_terms(60, 9.5);
+    assert_eq!(
+        length,
+        Weight::ADVICE,
+        "the row at its target gets its weight"
+    );
+    assert!(
+        difficulty < 1e-9,
+        "a row 4.5 spans away contributes nothing: {difficulty}"
+    );
+    assert_eq!(
+        cfg.shape_score(60, 9.5),
+        1.0 + length + difficulty,
+        "terms sum to the score"
+    );
 }
 
 #[test]

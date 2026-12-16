@@ -16,7 +16,8 @@ use typetrainer_stats::history::Attempt;
 use typetrainer_stats::keyboard::KeyboardProfile;
 use typetrainer_stats::model::{Model, SituationStat};
 use typetrainer_stats::score::{
-    self, Candidate, TextHistory, TextSituations, band_chars, dominant_factor, selection_weights,
+    self, Candidate, Prefs, TextHistory, TextSituations, band_chars, dominant_factor,
+    selection_weights,
 };
 use typetrainer_stats::tunables::Tunables;
 
@@ -94,8 +95,8 @@ pub struct StatsSnapshot {
 /// (shown on the results screen when selection ran through the model).
 #[derive(Debug, Clone)]
 pub struct WhyLine {
-    /// Dominant factor of the winning slice (`weaknesses`, `novelty`,
-    /// `settling`, `sliders`, `even`).
+    /// Criterion that carried the winning slice (`length`, `difficulty`,
+    /// `weakness`, `speed`, `novelty`, `settling`, `even`).
     pub factor: &'static str,
     /// Rank of the chosen slice by metric (1 = strongest).
     pub rank: usize,
@@ -447,10 +448,9 @@ impl App {
     /// The recommender's pick: paragraph-aligned slice candidates of
     /// every surviving text, scored through the live model
     /// (`selection_weights`), sampled with the shared dart sampler.
-    /// The dart flies at the metrics in CORPUS order (a cold model's
-    /// metrics are exactly 2× the legacy slider weights, so a cold pick
-    /// is bit-identical to the old `select`); the metric-descending
-    /// ranking exists only for the why-line display.
+    /// The dart flies at the metrics in candidate (corpus) order, so the
+    /// same seed lands on the same slice; the metric-descending ranking
+    /// exists only for the why-line display.
     fn pick_candidate(&mut self) -> Option<(String, Slice, WhyLine)> {
         let now = self.now as f64;
         let band = match self.mode {
@@ -470,11 +470,12 @@ impl App {
                 // any other. Word count is the slice's own; average word
                 // length stays a property of the text (a slice's vocabulary is
                 // its text's, and per-slice rescanning costs a full corpus pass).
-                let shape = self.config.shape_score(s.words, entry.avg_word_len);
+                let (length, difficulty) = self.config.shape_terms(s.words, entry.avg_word_len);
                 slices.push(s);
                 cands.push(Candidate {
                     text_id: &entry.meta.id,
-                    slider: shape,
+                    length,
+                    difficulty,
                     start: s.start,
                     len: s.len,
                 });
@@ -485,7 +486,11 @@ impl App {
         }
         let history = TextHistory::from_attempts(&self.attempts);
         let mut kernel = score::Kernel::new(&self.model, now);
-        kernel.set_gain(self.config.weakness.weight.value());
+        kernel.set_prefs(Prefs {
+            weak: self.config.weakness.weight.value(),
+            speed: self.config.speed.weight.value(),
+            nov: self.config.novelty.weight.value(),
+        });
         let scored = selection_weights(&cands, &self.seqs, &history, &mut kernel, now);
         let weights: Vec<f64> = scored.iter().map(|s| s.metric).collect();
         let idx = weighted_sample(&weights, &mut self.rng)?;

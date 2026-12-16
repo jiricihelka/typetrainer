@@ -8,8 +8,10 @@ live in `agents/notes/decisions.md`.
 
 Typing practice on **real, pre-made texts** from a structured corpus. A
 trial shows a text; live wpm / raw / accuracy / clock update while typing;
-the results banner shows the score. Texts are picked by filters (absolute
-set filters + probabilistic sliders) — see `text-corpus`.
+the results banner shows the score. Texts are picked by absolute filters
+plus five weighted criteria, and the practice unit is always a **slice** —
+every text is cut into paragraph runs within the run's budget — so no text
+is ever served uncut. See `text-corpus` and `recommendation-config`.
 
 ## Crates
 
@@ -25,10 +27,11 @@ set filters + probabilistic sliders) — see `text-corpus`.
     + `RecoConfig` (five criteria, each a `Dial`: a target and a `Weight`
     stop `off · advice · preference · requirement`), weighted sampling with
     all-zero uniform fallback. Nothing in `RecoConfig` excludes a text:
-    `shape_score` decays quadratically away from its target and is added
-    onto a neutral `1`, and the model-measured rows (`weakness`, `speed`,
-    `novelty`) reach the pick through the stats kernel — today through
-    `gain`, additively from `recommendation-config` milestone 3.
+    `shape_score` (its `shape_terms` are the `length` and `difficulty`
+    contributions) decays quadratically away from each target and is added
+    onto a neutral `1`; the model-measured rows (`weakness`, `speed`,
+    `novelty`) are weights the app hands to the stats kernel, which adds
+    them as further terms of the same sum (`score::Prefs`, `score::Terms`).
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
     `raw_wpm` every keystroke; clock starts on first keystroke and
     `pause`/`resume` freeze it (config screen); `finish_now`/

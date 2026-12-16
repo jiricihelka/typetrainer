@@ -23,7 +23,7 @@ use typetrainer_core::trial::{TrialMode, slice_candidates};
 use typetrainer_stats::history::{Attempt, KeyRecord, ModeTag};
 use typetrainer_stats::keyboard::KeyboardProfile;
 use typetrainer_stats::model::Model;
-use typetrainer_stats::score::{self, Candidate, TextHistory, TextSituations, band_chars};
+use typetrainer_stats::score::{self, Candidate, Prefs, TextHistory, TextSituations, band_chars};
 use typetrainer_stats::sim::{sim, sim_features};
 use typetrainer_stats::tunables::Tunables;
 
@@ -153,7 +153,8 @@ fn candidates(texts: &[(String, String)]) -> Vec<Candidate<'_>> {
                 .into_iter()
                 .map(move |s| Candidate {
                     text_id: id,
-                    slider: 1.0,
+                    length: 0.0,
+                    difficulty: 0.0,
                     start: s.start,
                     len: s.len,
                 })
@@ -214,16 +215,27 @@ fn sim_call(b: &mut Bencher) {
     });
 }
 
-/// One selection pass over ONE text's band slices, exactly what a
-/// per-`n` pick pays — budget: 5 ms.
-#[bench]
-fn score_slices_band(b: &mut Bencher) {
-    let (all, attempts) = fixture(24);
+/// The weights a default configuration drives the kernel with: `weakness` and
+/// `speed` at preference, `novelty` off (a fit-free pick uses
+/// [`Prefs::default`], bench-marked separately).
+fn app_prefs() -> Prefs {
+    Prefs {
+        weak: 1.0,
+        speed: 1.0,
+        nov: 0.0,
+    }
+}
+
+/// One text's band slices, scored with `prefs` in effect — exactly what a
+/// per-`n` pick pays. Setup (model, situations, candidates) is not part of
+/// the measured budget: only the kernel snapshot and the pass are.
+/// Budget: 5 ms.
+fn band_pass(b: &mut Bencher, all: &[(String, String)], attempts: &[Attempt], prefs: Prefs) {
     let texts: Vec<(String, String)> = all.iter().take(1).cloned().collect();
     let profile = KeyboardProfile::default_us();
     let tun = Tunables::default();
     let mut model = Model::train(
-        &attempts,
+        attempts,
         |id| all.iter().find(|(i, _)| i == id).map(|(_, t)| t.as_str()),
         profile,
         tun,
@@ -233,15 +245,31 @@ fn score_slices_band(b: &mut Bencher) {
         .map(|(id, txt)| (id.as_str(), txt.as_str()))
         .collect();
     let seqs = TextSituations::build(pairs.iter().copied(), &mut model);
-    let history = TextHistory::from_attempts(&attempts);
+    let history = TextHistory::from_attempts(attempts);
     let cands = candidates(&texts);
     assert!(!cands.is_empty(), "the text must band into slices");
     b.iter(|| {
         let mut kernel = score::Kernel::new(&model, NOW);
+        kernel.set_prefs(test::black_box(prefs));
         let scored =
             score::selection_weights(test::black_box(&cands), &seqs, &history, &mut kernel, NOW);
         test::black_box(scored.len())
     });
+}
+
+#[bench]
+fn score_slices_band(b: &mut Bencher) {
+    let (all, attempts) = fixture(24);
+    band_pass(b, &all, &attempts, app_prefs());
+}
+
+/// The preference-only path (`recommendation-config` M3): both fit rows off,
+/// so `selection_weights` never asks the kernel — the same band pass with the
+/// model's fit work taken out.
+#[bench]
+fn score_slices_band_shape_only(b: &mut Bencher) {
+    let (all, attempts) = fixture(24);
+    band_pass(b, &all, &attempts, Prefs::default());
 }
 
 /// One selection pass over the WHOLE corpus's candidates — the upper
@@ -265,6 +293,7 @@ fn score_slices_full(b: &mut Bencher) {
     let cands = candidates(&texts);
     b.iter(|| {
         let mut kernel = score::Kernel::new(&model, NOW);
+        kernel.set_prefs(app_prefs());
         let scored =
             score::selection_weights(test::black_box(&cands), &seqs, &history, &mut kernel, NOW);
         test::black_box(scored.len())
@@ -298,7 +327,8 @@ fn score_slices_whole_corpus(b: &mut Bencher) {
                 .into_iter()
                 .map(move |s| Candidate {
                     text_id: id,
-                    slider: 1.0,
+                    length: 0.0,
+                    difficulty: 0.0,
                     start: s.start,
                     len: s.len,
                 })
@@ -307,6 +337,7 @@ fn score_slices_whole_corpus(b: &mut Bencher) {
     eprintln!("whole-mode candidates: {}", cands.len());
     b.iter(|| {
         let mut kernel = score::Kernel::new(&model, NOW);
+        kernel.set_prefs(app_prefs());
         let scored =
             score::selection_weights(test::black_box(&cands), &seqs, &history, &mut kernel, NOW);
         test::black_box(scored.len())

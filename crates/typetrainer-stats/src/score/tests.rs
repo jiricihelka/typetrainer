@@ -211,108 +211,225 @@ fn history_factor_settles_boosts_and_cools() {
     assert_eq!(hot.visits("t"), 2);
 }
 
+/// A slice with the two shape terms the app would hand over for it.
+fn shape(text_id: &'static str, length: f64, difficulty: f64) -> Candidate<'static> {
+    Candidate {
+        text_id,
+        length,
+        difficulty,
+        start: 0,
+        len: 2,
+    }
+}
+
 #[test]
-fn cold_start_metric_is_exactly_slider_times_history() {
+fn cold_pool_adds_the_shape_terms_onto_a_base_of_one() {
     let mut model = Model::new(KeyboardProfile::default_us(), t());
     let seqs = TextSituations::build([("a", "qu"), ("b", "az")], &mut model);
     let mut k = kernel_of(&model);
-    let cands = [
-        Candidate {
-            text_id: "a",
-            slider: 0.8,
-            start: 0,
-            len: 2,
-        },
-        Candidate {
-            text_id: "b",
-            slider: 1.0,
-            start: 0,
-            len: 2,
-        },
-    ];
-    let hist = TextHistory::default();
-    let scored = selection_weights(&cands, &seqs, &hist, &mut k, NOW);
+    k.set_prefs(Prefs {
+        weak: 1.0,
+        speed: 1.0,
+        nov: 1.0,
+    });
+    let cands = [shape("a", 0.8, 0.2), shape("b", 0.0, 0.0)];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
     assert_eq!(scored.len(), 2);
     for s in &scored {
-        assert_eq!(s.need, 0.0, "no events ⇒ no need");
-        assert_eq!(s.need_boost, 1.0, "need_max 0 ⇒ boost skipped");
-        let want = s.cand.slider * (1.0 + t().novel_boost);
-        assert!((s.metric - want).abs() < 1e-12);
+        assert_eq!(s.need, 0.0, "no attempts ⇒ no fit ⇒ no need");
+        assert_eq!(s.terms.weak, 0.0);
+        assert_eq!(s.terms.speed, 0.0);
+        assert!(
+            (s.cool - (1.0 + t().novel_boost)).abs() < 1e-12,
+            "never tried: the full novel boost"
+        );
+        assert!(
+            (s.terms.nov - 1.0).abs() < 1e-12,
+            "a pool nobody has visited normalizes to one constant, so no pull"
+        );
     }
+    assert_eq!(scored[0].metric, 6.0, "2 · (1 + 0.8 + 0.2 + 1)");
+    assert_eq!(scored[1].metric, 4.0, "2 · (1 + 0 + 0 + 1)");
 }
 
 #[test]
-fn gain_boost_reaches_one_plus_gain_at_max_need() {
+fn a_requirement_miss_is_crushing_but_never_zero() {
+    let mut model = Model::new(KeyboardProfile::default_us(), t());
+    let seqs = TextSituations::build([("near", "qu"), ("far", "az")], &mut model);
+    let mut k = kernel_of(&model);
+    // A requirement at its target contributes its whole weight (2.5); a slice
+    // out of reach contributes the 0 its falloff underflowed to.
+    let cands = [shape("near", 2.5, 0.0), shape("far", 0.0, 0.0)];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    let (hit, miss) = (scored[0].metric, scored[1].metric);
+    assert!(hit > miss, "a criterion hit outranks a miss");
+    assert!(
+        miss > 0.0,
+        "a slice missing every criterion is never excluded"
+    );
+    assert!(
+        (hit / miss - 3.5).abs() < 1e-9,
+        "3.5× the chance, not a certainty: soft but crushing"
+    );
+}
+
+#[test]
+fn every_criterion_off_leaves_the_history_sampler() {
     let mut model = qu_fail_model();
     let seqs = TextSituations::build([("log", "qu"), ("clean", "az")], &mut model);
-    let gain = t().gain;
-    let cands = [
-        Candidate {
-            text_id: "log",
-            slider: 1.0,
-            start: 0,
-            len: 2,
-        },
-        Candidate {
-            text_id: "clean",
-            slider: 1.0,
-            start: 0,
-            len: 2,
-        },
-    ];
-    let hist = TextHistory::default();
     let mut k = kernel_of(&model);
-    let scored = selection_weights(&cands, &seqs, &hist, &mut k, NOW);
-    let weak = scored
-        .iter()
-        .find(|s| s.cand.text_id == "log")
-        .expect("log scored");
-    let clean = scored
-        .iter()
-        .find(|s| s.cand.text_id == "clean")
-        .expect("clean scored");
-    assert!(
-        (weak.need_boost - (1.0 + gain)).abs() < 1e-9,
-        "max need → 1+gain"
-    );
-    assert_eq!(clean.need_boost, 1.0, "zero need gets no boost");
-    assert!(weak.metric > clean.metric);
+    k.set_prefs(Prefs::default());
+    let cands = [shape("log", 0.0, 0.0), shape("clean", 0.0, 0.0)];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    for s in &scored {
+        assert_eq!(s.terms.total(), 0.0, "no row on, nothing added");
+        assert!(
+            (s.metric - s.cool).abs() < 1e-12,
+            "the dart is the history sampler it was before criteria existed"
+        );
+    }
+}
 
-    let mut k0 = kernel_of(&model);
-    k0.set_gain(0.0);
-    let zero = selection_weights(&cands, &seqs, &hist, &mut k0, NOW);
+#[test]
+fn each_layer_normalizes_over_its_own_max() {
+    let mut model = qu_fail_model();
+    let seqs = TextSituations::build([("log", "qu"), ("clean", "az")], &mut model);
+    let hist = TextHistory::default();
+    let cands = [shape("log", 0.0, 0.0), shape("clean", 0.0, 0.0)];
+
+    let mut kw = kernel_of(&model);
+    kw.set_prefs(Prefs {
+        weak: 2.5,
+        speed: 1.0,
+        nov: 0.0,
+    });
+    let scored = selection_weights(&cands, &seqs, &hist, &mut kw, NOW);
+    let worst = scored
+        .iter()
+        .max_by(|a, b| a.fit_w.total_cmp(&b.fit_w))
+        .expect("two candidates");
+    assert!(worst.fit_w > 0.0, "the logged miss is the pool's worst");
     assert!(
-        zero.iter().all(|s| (s.need_boost - 1.0).abs() < 1e-12),
-        "gain 0 disables the boost entirely"
+        (worst.terms.weak - 2.5).abs() < 1e-9,
+        "the worst slice gets the weakness row's full weight"
+    );
+    // Each term is its layer's fit over THAT layer's maximum, so the two
+    // layers cannot crowd each other out however different their scales are.
+    let max_w = scored.iter().map(|s| s.fit_w).fold(0.0_f64, f64::max);
+    let max_v = scored.iter().map(|s| s.fit_v).fold(0.0_f64, f64::max);
+    for s in &scored {
+        let want_w = if max_w > 0.0 {
+            2.5 * s.fit_w / max_w
+        } else {
+            0.0
+        };
+        let want_v = if max_v > 0.0 {
+            1.0 * s.fit_v / max_v
+        } else {
+            0.0
+        };
+        assert!((s.terms.weak - want_w).abs() < 1e-12, "weakness over max W");
+        assert!((s.terms.speed - want_v).abs() < 1e-12, "speed over max V");
+    }
+}
+
+#[test]
+fn model_rows_off_never_ask_the_kernel() {
+    let mut model = qu_fail_model();
+    let seqs = TextSituations::build([("log", "qu"), ("clean", "az")], &mut model);
+    let hist = TextHistory::default();
+    let cands = [shape("log", 0.0, 0.0), shape("clean", 0.0, 0.0)];
+
+    let mut on = kernel_of(&model);
+    on.set_prefs(Prefs {
+        weak: 1.0,
+        speed: 0.0,
+        nov: 0.0,
+    });
+    let fitted = selection_weights(&cands, &seqs, &hist, &mut on, NOW);
+    assert!(
+        fitted.iter().any(|s| s.fit_w > 0.0),
+        "the weakness row makes the fit happen"
+    );
+
+    let mut off = kernel_of(&model);
+    off.set_prefs(Prefs {
+        weak: 0.0,
+        speed: 0.0,
+        nov: 1.0,
+    });
+    let skipped = selection_weights(&cands, &seqs, &hist, &mut off, NOW);
+    assert!(
+        skipped.iter().all(|s| s.fit_w == 0.0 && s.fit_v == 0.0),
+        "with both fit rows off the kernel is not asked at all"
+    );
+    assert!(
+        skipped.iter().all(|s| s.need == 0.0),
+        "and nothing is ranked by a need nobody sees"
     );
 }
 
 #[test]
-fn dominant_factor_names_the_moving_piece() {
-    fn c(slider: f64) -> Candidate<'static> {
-        Candidate {
-            text_id: "x",
-            slider,
-            start: 0,
-            len: 1,
-        }
-    }
-    fn s(cand: Candidate<'static>, need_boost: f64, history: f64) -> ScoredSlice<'static> {
+fn dominant_factor_names_the_winning_row() {
+    fn scored(terms: Terms, cool: f64) -> ScoredSlice<'static> {
         ScoredSlice {
-            cand,
+            cand: shape("x", terms.length, terms.difficulty),
             fit_w: 0.0,
             fit_v: 0.0,
-            need: need_boost - 1.0,
-            history,
-            need_boost,
-            metric: cand.slider * history * need_boost,
+            need: 0.0,
+            cool,
+            terms,
+            metric: cool * (1.0 + terms.total()),
         }
     }
-    assert_eq!(dominant_factor(&s(c(1.0), 1.5, 1.0)), "weaknesses");
-    assert_eq!(dominant_factor(&s(c(1.0), 1.0, 2.0)), "novelty");
-    assert_eq!(dominant_factor(&s(c(1.0), 1.0, 0.5)), "settling");
-    assert_eq!(dominant_factor(&s(c(0.2), 1.0, 1.0)), "sliders");
-    assert_eq!(dominant_factor(&s(c(1.0), 1.0, 1.0)), "even");
+    let none = Terms::default();
+    assert_eq!(
+        dominant_factor(&scored(
+            Terms {
+                length: 0.4,
+                difficulty: 0.1,
+                weak: 0.2,
+                ..Terms::default()
+            },
+            1.0
+        )),
+        "length"
+    );
+    assert_eq!(
+        dominant_factor(&scored(
+            Terms {
+                difficulty: 0.9,
+                weak: 0.2,
+                ..none
+            },
+            1.0
+        )),
+        "difficulty"
+    );
+    assert_eq!(
+        dominant_factor(&scored(Terms { weak: 2.5, ..none }, 1.0)),
+        "weakness"
+    );
+    assert_eq!(
+        dominant_factor(&scored(
+            Terms {
+                speed: 1.0,
+                nov: 0.5,
+                ..none
+            },
+            1.0
+        )),
+        "speed"
+    );
+    assert_eq!(
+        dominant_factor(&scored(Terms { nov: 1.0, ..none }, 0.5)),
+        "novelty",
+        "a row wins over the history factor it outranks"
+    );
+    // Nothing on: the text's own history is the only reason it was picked.
+    assert_eq!(dominant_factor(&scored(none, 2.0)), "novelty");
+    assert_eq!(dominant_factor(&scored(none, 0.5)), "settling");
+    assert_eq!(dominant_factor(&scored(none, 1.0)), "even");
 }
 
 #[test]

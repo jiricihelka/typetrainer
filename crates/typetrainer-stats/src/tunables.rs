@@ -1,10 +1,11 @@
 //! Every model dial in one place (plan `practice-stats`).
 //!
 //! The values are *reasoned v1 defaults*, not fitted numbers — the M4
-//! tuning protocol revises them against real history. The recommendation
-//! configuration (`plans/recommendation-config.md`) owns the one dial the
-//! user turns, `gain`, and feeds it in through `Kernel::set_gain`; the rest
-//! live here until a config format covers them too.
+//! tuning protocol revises them against real history. Nothing here is a user
+//! dial any more: everything the user turns lives in the recommendation
+//! configuration (`plans/recommendation-config.md`) and arrives per selection
+//! through `Kernel::set_prefs`. These live here until a config format covers
+//! them too.
 
 /// Seconds in a day (decay constants speak in days).
 pub const DAY: f64 = 86_400.0;
@@ -23,9 +24,6 @@ pub struct Tunables {
     pub kappa: f64,
     /// Weight of the speed fit inside `need = fit_w + speed_gain·fit_v`.
     pub speed_gain: f64,
-    /// The user dial: how strongly `need` bends selection weights — the
-    /// `weakness` criterion's weight (`0` = the model never bends the pick).
-    pub gain: f64,
     /// Extra selection weight for never-tried texts.
     pub novel_boost: f64,
     /// Recency penalty scale `τ_rec` (seconds) for just-practiced texts.
@@ -61,7 +59,6 @@ impl Default for Tunables {
             tau_v: 14.0 * DAY,
             kappa: 0.7,
             speed_gain: 1.0,
-            gain: 1.0,
             novel_boost: 1.0,
             tau_recency: 600.0,
             gamma: 0.5,

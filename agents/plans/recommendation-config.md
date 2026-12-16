@@ -17,7 +17,7 @@ sum, so a text is never excluded — it is only more or less relevant.
 | --- | --- | --- |
 | 1 | core: `Weight`/`Dial`/`RecoConfig` + shape terms; `Slider` and `Filter`'s range fields deleted; startup sampler scores the config | done |
 | 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | done |
-| 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | planned |
+| 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | done |
 | 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, config-screen copy (`f` retitled, `g` key dropped) | done |
 | 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
 
@@ -197,18 +197,23 @@ rows that are on.
       `cold_pick_repeats_from_the_same_seed` (the legacy bit-identical-sampler
       premise is gone: the dart now flies at slices),
       `the_window_row_recuts_the_current_text`.
-- [ ] M3: `Candidate.shape`, `Prefs`, `set_prefs`, additive
-      `selection_weights`, `Terms`, new `dominant_factor`. Verify
-      `cargo test -p typetrainer-stats` (rewrite `cold_start_metric_…`,
-      `gain_boost_…`, `dominant_factor_…`; add
-      `requirement_miss_is_crushing_but_never_zero`,
-      `off_rows_reproduce_the_cold_uniform_pick`,
+- [x] M3: additive, per-term-normalized `selection_weights`; `Candidate` carries
+      `length`/`difficulty` instead of `slider`; `Terms` + `Prefs` +
+      `Kernel::set_prefs` replace `need_boost`/`history`/`set_gain`, and
+      `Tunables::gain` is gone. `dominant_factor` names
+      `length · difficulty · weakness · speed · novelty`, falling back to
+      `settling`/`novelty`/`even` when no row is on. Rewrote `score/tests.rs`
+      (`cold_pool_adds_the_shape_terms_onto_a_base_of_one`,
+      `a_requirement_miss_is_crushing_but_never_zero`,
+      `every_criterion_off_leaves_the_history_sampler`,
       `each_layer_normalizes_over_its_own_max`,
-      `model_rows_off_skip_the_kernel_fit`).
-- [ ] M3: release benches unchanged in budget — `timeout 300 nix develop -c
-      cargo bench -p typetrainer-stats --bench recommender -- <name>
-      --exact` (band ≤ 5 ms, full corpus ≤ 50 ms), plus the new
-      preference-only path (expect well under the band budget).
+      `model_rows_off_never_ask_the_kernel`,
+      `dominant_factor_names_the_winning_row`).
+- [x] M3: release benches in budget (`nix develop -c cargo bench -p
+      typetrainer-stats --bench recommender -- score_slices`, 2026-12-16):
+      band **2.15 ms** of 5, `band_shape_only` **0.34 ms** (the fit-skip path,
+      6× cheaper than the fitted band), full corpus **3.4 ms** of 50, whole
+      corpus (103 × 6 000 chars, 8 843 candidates) **37 ms** of 50.
 - [x] M4: `Overlay::Reco`, `Draft { window_words, cfg, row }`, `on_reco_key`,
       `commit_config` (re-cuts the current text through `load_entry`, so the
       window row shows on screen at once; the criteria take effect at the next
@@ -226,20 +231,15 @@ rows that are on.
 
 ## Notes / open questions
 
-- **Interim state (M1 + M4 landed, M2/M3 not yet)**: the config screen edits and
-  applies all five rows, but only three do anything yet — `length`/`difficulty`
-  weight the pick through `shape_score` (multiplicatively, the old slider's
-  slot) and `weakness` is `Kernel::set_gain`. `speed` and `novelty` show their
-  weights and take effect when M3 makes the metric additive. Nothing is wired
-  to disk until M5, so a configuration lives for one run.
+- **Interim state (M1–M4 landed)**: every row does what it says on screen, and
+  all five reach the metric as terms of one sum. What is missing is M5: nothing
+  is written to disk, so a configuration lives for one run.
 
 - **Measured cost of always cutting (2026-12-16, release bench)**: the built-in
-      corpus (103 texts, 634 paragraphs) offers **944 whole-mode runs** at the
-      60-word budget — about 4 ms per pick at the ~4 µs/candidate the scorer pays.
-      `score_slices_whole_corpus` (103 texts × 6 000 chars, 8 843 candidates) is
-      **37 ms**, inside the 50 ms full-corpus budget with ~25 % headroom; the band
-      bench stays at 2 ms of its 5 ms. So the built-in corpus is comfortable and a
-      ~10× larger `--texts` dir is what would need the per-text run cap below.
+  corpus (103 texts, 634 paragraphs) offers **944 whole-mode runs** at the
+  60-word budget — a few ms per pick at the ~4 µs/candidate the scorer pays
+  (measured: 37 ms for 8 843 candidates). So the built-in corpus is comfortable
+  and a ~10× larger `--texts` dir is what would need the per-text run cap below.
 - **Slice-uniform sampling is the price of always cutting**: with every row off
   a text offering 40 runs is 40× as likely as one offering a single run. Time
   mode already worked that way; whole mode now joins it. `novelty` and `cool`
