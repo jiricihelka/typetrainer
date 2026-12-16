@@ -6,7 +6,10 @@ use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
-use typetrainer_core::select::{Filter, Slider, select, weighted_sample};
+use typetrainer_core::select::{
+    DIFFICULTY_MAX, DIFFICULTY_MIN, DIFFICULTY_STEP, Filter, LENGTH_MAX, LENGTH_MIN, LENGTH_STEP,
+    RecoConfig, select, weighted_sample,
+};
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
 use typetrainer_stats::history::Attempt;
@@ -25,8 +28,8 @@ pub enum Overlay {
     /// No panel open.
     #[default]
     None,
-    /// Probabilistic filter sliders (opened from the config screen).
-    Filter,
+    /// The recommendation configuration screen (`f` from the config screen).
+    Reco,
     /// The attempt-log stats view (`s` from config or the end screen).
     Stats,
 }
@@ -42,17 +45,15 @@ pub enum Screen {
     Config,
 }
 
-/// Editing state behind the filter overlay; committed on `Esc`.
+/// Editing state behind the configuration screen; committed on `Esc`.
 #[derive(Debug, Clone)]
 pub struct Draft {
-    /// Draft window size in words.
+    /// Draft window size in words — row 0, a trial parameter with no weight.
     pub window_words: usize,
-    /// Draft word-count slider.
-    pub word_count: Slider,
-    /// Draft avg-word-length slider.
-    pub avg_word_len: Slider,
-    /// Which row the panel cursor is on (0 window, 1-2 word count,
-    /// 3-4 avg word length).
+    /// The five criteria being tuned.
+    pub cfg: RecoConfig,
+    /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
+    /// [`RecoConfig::rows`] order.
     pub row: usize,
 }
 
@@ -109,6 +110,9 @@ pub struct WhyLine {
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
+    /// What the user wants the next pick to look like (the committed half
+    /// of [`App::draft`]); `f` edits a draft of it.
+    pub config: RecoConfig,
     pub window_words: usize,
     pub mode: TrialMode,
     pub trial: Trial,
@@ -139,9 +143,6 @@ pub struct App {
     /// The cached `SitId` sequence per corpus text (the recommender's
     /// precompute), built with the model by `set_keyboard`.
     pub seqs: TextSituations,
-    /// Strength of the weakness boost when picking the next text
-    /// (`g` cycles 0 → 0.5 → 1 → 2).
-    pub gain: f64,
     /// Why the recommender picked the current trial (`None` for an
     /// explicit `--id`/`p` selection or a cold pick without the model).
     pub why: Option<WhyLine>,
@@ -162,6 +163,7 @@ impl App {
     pub fn new(
         corpus: Corpus,
         filter: Filter,
+        config: RecoConfig,
         mode: TrialMode,
         window_words: usize,
         preferred_id: Option<&str>,
@@ -169,6 +171,7 @@ impl App {
         Self::with_rng(
             corpus,
             filter,
+            config,
             mode,
             window_words,
             preferred_id,
@@ -181,6 +184,7 @@ impl App {
     pub fn with_rng(
         corpus: Corpus,
         filter: Filter,
+        config: RecoConfig,
         mode: TrialMode,
         window_words: usize,
         preferred_id: Option<&str>,
@@ -188,12 +192,13 @@ impl App {
     ) -> Option<Self> {
         let entry = preferred_id
             .and_then(|id| corpus.find(id))
-            .or_else(|| select(&corpus, &filter, &mut rng))?;
+            .or_else(|| select(&corpus, &filter, &config, &mut rng))?;
         let trial = trial::build(entry, mode, window_words);
         let session = Session::new(trial.text.clone());
         Some(Self {
             corpus,
             filter,
+            config,
             window_words,
             mode,
             trial,
@@ -202,8 +207,7 @@ impl App {
             screen: Screen::default(),
             draft: Draft {
                 window_words,
-                word_count: Slider::off(),
-                avg_word_len: Slider::off(),
+                cfg: config,
                 row: 0,
             },
             history: Vec::new(),
@@ -214,7 +218,6 @@ impl App {
             now: 0,
             model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
             seqs: TextSituations::default(),
-            gain: Tunables::default().gain,
             why: None,
             caps_hint: false,
             caps_streak: 0,
@@ -265,7 +268,7 @@ impl App {
     /// otherwise the active screen (`Practice` / `Config`) decides.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
-            Overlay::Filter => self.on_filter_key(key.code),
+            Overlay::Reco => self.on_reco_key(key.code),
             Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key.code),
@@ -300,7 +303,7 @@ impl App {
         }
     }
 
-    /// Config-screen hotkeys: text/mode/restart/filters, resume, quit.
+    /// Config-screen hotkeys: text/mode/restart/configuration, resume, quit.
     fn on_config_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
@@ -309,8 +312,7 @@ impl App {
             KeyCode::Char('p') => self.prev_text(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
-            KeyCode::Char('g') => self.cycle_gain(),
-            KeyCode::Char('f') => self.overlay = Overlay::Filter,
+            KeyCode::Char('f') => self.overlay = Overlay::Reco,
             KeyCode::Char('s') => self.open_stats(),
             _ => {}
         }
@@ -356,20 +358,6 @@ impl App {
         } else {
             None
         }
-    }
-
-    /// `g`: cycle the weakness boost through 0 → 0.5 → 1 → 2 (threshold
-    /// comparisons — the gain only ever holds one of these four values).
-    fn cycle_gain(&mut self) {
-        self.gain = if self.gain < 0.25 {
-            0.5
-        } else if self.gain < 0.75 {
-            1.0
-        } else if self.gain < 1.5 {
-            2.0
-        } else {
-            0.0
-        };
     }
 
     /// Best net WPM ever recorded on `text_id` in the attempt log
@@ -468,7 +456,9 @@ impl App {
             if !self.filter.passes(entry) {
                 continue;
             }
-            let slider = self.filter.weight(entry);
+            let slider = self
+                .config
+                .shape_score(entry.word_count, entry.avg_word_len);
             for s in trial::slice_candidates(&entry.text, self.mode, band) {
                 cands.push(Candidate {
                     text_id: &entry.meta.id,
@@ -483,7 +473,7 @@ impl App {
         }
         let history = TextHistory::from_attempts(&self.attempts);
         let mut kernel = score::Kernel::new(&self.model, now);
-        kernel.set_gain(self.gain);
+        kernel.set_gain(self.config.weakness.weight.value());
         let scored = selection_weights(&cands, &self.seqs, &history, &mut kernel, now);
         let weights: Vec<f64> = scored.iter().map(|s| s.metric).collect();
         let idx = weighted_sample(&weights, &mut self.rng)?;
@@ -538,67 +528,82 @@ impl App {
         self.load_entry(&id);
     }
 
-    /// Filter panel keys: rows move, left/right adjust, enter toggles a
-    /// slider, esc commits and applies.
-    fn on_filter_key(&mut self, code: KeyCode) {
-        let step: i32 = match code {
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.draft.row = self.draft.row.saturating_sub(1);
-                return;
+    /// Configuration screen keys: `Tab`/`Shift-Tab` pick the row, `←`/`→` move
+    /// its slider, `↑`/`↓` set its weight (`off · advice · preference ·
+    /// requirement`), `enter` toggles it, `esc` applies. The window row has no
+    /// weight, so there the arrows step the window instead.
+    fn on_reco_key(&mut self, code: KeyCode) {
+        let rows = self.config.rows().len() + 1;
+        match code {
+            KeyCode::Tab => self.draft.row = (self.draft.row + 1) % rows,
+            KeyCode::BackTab => self.draft.row = (self.draft.row + rows - 1) % rows,
+            KeyCode::Esc => self.commit_config(),
+            KeyCode::Enter => self.toggle_weight(),
+            KeyCode::Up | KeyCode::Down => self.nudge_weight(matches!(code, KeyCode::Up)),
+            KeyCode::Left | KeyCode::Char('-') => self.nudge_value(-1),
+            KeyCode::Right | KeyCode::Char('+') => self.nudge_value(1),
+            _ => {}
+        }
+    }
+
+    /// The criterion the cursor is on (`None` on the window row).
+    fn criterion(&self) -> Option<usize> {
+        self.draft.row.checked_sub(1)
+    }
+
+    /// `enter`: off ↔ preference on the criterion under the cursor.
+    fn toggle_weight(&mut self) {
+        if let Some(idx) = self.criterion()
+            && let Some(weight) = self.draft.cfg.weight_of(idx)
+        {
+            self.draft.cfg.set_weight(idx, weight.toggled());
+        }
+    }
+
+    /// `↑`/`↓`: one stop along the four weight stops; on the window row the
+    /// same keys grow or shrink the trial window.
+    fn nudge_weight(&mut self, up: bool) {
+        match self.criterion() {
+            Some(idx) => {
+                let weight = self.draft.cfg.rows()[idx].1.weight;
+                let next = if up { weight.next() } else { weight.prev() };
+                self.draft.cfg.set_weight(idx, next);
             }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.draft.row = (self.draft.row + 1).min(4);
-                return;
-            }
-            KeyCode::Enter => {
-                match self.draft.row {
-                    1 | 2 => self.draft.word_count.enabled ^= true,
-                    3 | 4 => self.draft.avg_word_len.enabled ^= true,
-                    _ => {}
-                }
-                return;
-            }
-            KeyCode::Esc => {
-                self.commit_filter();
-                return;
-            }
-            KeyCode::Left | KeyCode::Char('-') => -1,
-            KeyCode::Right | KeyCode::Char('+') => 1,
-            _ => return,
-        };
-        let f = f64::from(step);
-        match self.draft.row {
-            0 => {
-                self.draft.window_words = if step < 0 {
-                    self.draft.window_words.saturating_sub(10).max(10)
-                } else {
+            None => {
+                self.draft.window_words = if up {
                     (self.draft.window_words + 10).min(400)
+                } else {
+                    self.draft.window_words.saturating_sub(10).max(10)
                 };
-            }
-            1 => {
-                self.draft.word_count.low =
-                    (self.draft.word_count.low + 10.0 * f).clamp(0.0, 10_000.0);
-            }
-            2 => {
-                self.draft.word_count.high =
-                    (self.draft.word_count.high + 10.0 * f).clamp(0.0, 10_000.0);
-            }
-            3 => {
-                self.draft.avg_word_len.low =
-                    (self.draft.avg_word_len.low + 0.25 * f).clamp(0.5, 12.0);
-            }
-            _ => {
-                self.draft.avg_word_len.high =
-                    (self.draft.avg_word_len.high + 0.25 * f).clamp(0.5, 12.0);
             }
         }
     }
 
-    /// Apply the drafted filters and re-cut the current text.
-    fn commit_filter(&mut self) {
+    /// `←`/`→`: one step of the row's slider. Only the window and the two
+    /// criteria with a target move; the model-driven rows have nothing to aim
+    /// at, only a weight.
+    fn nudge_value(&mut self, step: i32) {
+        let f = f64::from(step);
+        match self.draft.row {
+            0 => self.nudge_weight(step > 0),
+            1 => {
+                self.draft.cfg.length.target =
+                    (self.draft.cfg.length.target + LENGTH_STEP * f).clamp(LENGTH_MIN, LENGTH_MAX);
+            }
+            2 => {
+                self.draft.cfg.difficulty.target = (self.draft.cfg.difficulty.target
+                    + DIFFICULTY_STEP * f)
+                    .clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
+            }
+            _ => {}
+        }
+    }
+
+    /// Apply the drafted configuration and re-cut the current text; the next
+    /// pick (`n`, or `enter` on the end screen) is chosen with it.
+    fn commit_config(&mut self) {
         self.window_words = self.draft.window_words;
-        self.filter.word_count = self.draft.word_count;
-        self.filter.avg_word_len = self.draft.avg_word_len;
+        self.config = self.draft.cfg;
         self.overlay = Overlay::None;
         let id = self.trial.text_id.clone();
         self.load_entry(&id);

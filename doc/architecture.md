@@ -19,8 +19,13 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `trial` — `TrialMode` (`Whole` / `TimeTrial { secs }`),
     `paragraph_window` (cuts only on blank lines), `build`.
   - `select` — `Filter` (absolute categories/languages/include/exclude)
-    + `Slider` (probabilistic linear decay), weighted sampling with
-    all-zero uniform fallback.
+    + `RecoConfig` (five criteria, each a `Dial`: a target and a `Weight`
+    stop `off · advice · preference · requirement`), weighted sampling with
+    all-zero uniform fallback. Nothing in `RecoConfig` excludes a text:
+    `shape_score` decays quadratically away from its target and is added
+    onto a neutral `1`, and the model-measured rows (`weakness`, `speed`,
+    `novelty`) reach the pick through the stats kernel — today through
+    `gain`, additively from `recommendation-config` milestone 3.
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
     `raw_wpm` every keystroke; clock starts on first keystroke and
     `pause`/`resume` freeze it (config screen); `finish_now`/
@@ -87,7 +92,7 @@ typing. The typing screen is deliberately minimal — `type` practice ·
 `bksp` undo within the current word · `Esc` → **config**. The config
 screen (where the session clock pauses) carries the hotkeys: `n` next
 text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
-`r` restart · `f` filter sliders (esc applies) · `enter`/`esc` back to
+`r` restart · `f` recommendation configuration (esc applies) · `enter`/`esc` back to
 typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
 always quits; on the end screen `enter` starts the next text. A word
 seals only when typed perfectly: at its trailing whitespace every key

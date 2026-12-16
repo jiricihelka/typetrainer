@@ -17,10 +17,15 @@ use ratatui::widgets::{
     Axis, Block, BorderType, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
 use typetrainer_core::engine::{Session, Typed};
+use typetrainer_core::select::Weight;
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::aggregate::WeekStat;
 
 use crate::app::{App, Overlay, Screen};
+
+/// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
+/// minus its two border columns): a line this long is shown in full.
+const PANEL_INNER_WIDTH: usize = 64;
 
 pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
@@ -241,9 +246,9 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 fn draw_config(frame: &mut Frame, app: &App) {
     frame.render_widget(Clear, frame.area());
     frame.render_widget(config_panel(app), centered_rect(66, 22, frame.area()));
-    if app.overlay == Overlay::Filter {
+    if app.overlay == Overlay::Reco {
         frame.render_widget(Clear, frame.area());
-        frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
+        frame.render_widget(reco_panel(app), centered_rect(66, 9, frame.area()));
     }
 }
 
@@ -557,9 +562,8 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("n / p", "next / previous text"),
         key("m", "cycle mode: whole / time 30-60-120s"),
         key("r", "restart this run"),
-        key("f", "filter sliders"),
+        key("f", "recommendation configuration"),
         key("s", "stats: trend, weakest spots"),
-        key("g", "cycle weakness drive of the next pick"),
         key("q", "quit"),
         Line::from(""),
         Line::from(Span::styled(
@@ -593,13 +597,22 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         ),
     };
     lines.push(Line::from(Span::styled(store, dim)));
-    // What steers the next pick: the weakness-boost dial and the live
-    // model's size (`g` cycles the drive, the keyboard shapes similarity).
-    // Must stay <= 62 cols so nothing truncates in the 66-wide panel.
+    // What steers the next pick: the weighted criteria (`f` tunes them) and
+    // the live model's size (the keyboard shapes similarity). Two lines, each
+    // <= 62 cols so nothing truncates in the 66-wide panel; with most rows on
+    // the summary drops its "picks by" prefix rather than lose a criterion.
+    let tuned = app.config.summary();
+    let driven = if tuned.is_empty() {
+        "picks by history alone".to_owned()
+    } else if tuned.chars().count() + 11 > PANEL_INNER_WIDTH {
+        tuned
+    } else {
+        format!("picks by {tuned}")
+    };
+    lines.push(Line::from(Span::styled(format!("  {driven}"), dim)));
     lines.push(Line::from(Span::styled(
         format!(
-            "  drive weaknesses ×{:.1} · model {} attempts · keyboard {}",
-            app.gain,
+            "  model {} attempts · keyboard {}",
             app.attempts.len(),
             app.model.profile().name(),
         ),
@@ -778,9 +791,12 @@ fn age_ago(finished_at: i64, now: i64) -> String {
     }
 }
 
-fn filter_panel(app: &App) -> Paragraph<'static> {
+/// The recommendation configuration screen: the trial window plus the five
+/// weighted criteria. Nothing here excludes a text — a weight only decides
+/// how much that criterion pulls the next pick towards its slider.
+fn reco_panel(app: &App) -> Paragraph<'static> {
     let d = &app.draft;
-    let row = |i: usize, label: String| {
+    let row = |i: usize, label: &str, value: String, weight: Option<Weight>| {
         let marker = if d.row == i { "> " } else { "  " };
         let style = if d.row == i {
             Style::default()
@@ -789,27 +805,29 @@ fn filter_panel(app: &App) -> Paragraph<'static> {
         } else {
             Style::default().fg(Color::DarkGray)
         };
-        Line::from(Span::styled(format!("{marker}{label}"), style))
-    };
-    let slider_label = |name: &str, s: typetrainer_core::select::Slider| {
-        let state = if s.enabled { "on " } else { "off" };
-        format!("[{state}] {name}: {:.1} .. {:.1}", s.low, s.high)
-    };
-    let lines = vec![
-        row(0, format!("window size: {} words", d.window_words)),
-        row(1, slider_label("word count low", d.word_count)),
-        row(2, slider_label("word count high", d.word_count)),
-        row(3, slider_label("avg word len low", d.avg_word_len)),
-        row(4, slider_label("avg word len high", d.avg_word_len)),
+        let weight = weight.map_or(String::new(), |w| w.label().to_owned());
         Line::from(Span::styled(
-            "up/down row · left/right adjust · enter toggles · esc applies",
-            Style::default().fg(Color::DarkGray),
-        )),
-    ];
+            format!("{marker}{label:<13}{value:>14}  {weight:<12}"),
+            style,
+        ))
+    };
+    let mut lines = vec![row(0, "window", format!("{} words", d.window_words), None)];
+    for (i, (name, dial)) in d.cfg.rows().into_iter().enumerate() {
+        let value = match i {
+            0 => format!("{:.0} words", d.cfg.length_target()),
+            1 => format!("{:.1} ch/word", d.cfg.difficulty_target()),
+            _ => "measured".to_owned(),
+        };
+        lines.push(row(i + 1, name, value, Some(dial.weight)));
+    }
+    lines.push(Line::from(Span::styled(
+        " tab row · ←/→ slider · ↑/↓ weight · enter toggles · esc applies",
+        Style::default().fg(Color::DarkGray),
+    )));
     Paragraph::new(lines).block(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .title(" filters — probabilistic, nothing is excluded "),
+            .title(" recommendation configuration — nothing is excluded "),
     )
 }
 

@@ -76,6 +76,7 @@ fn main() -> io::Result<()> {
     let Some(mut app) = app::App::new(
         corpus,
         cli.filter(),
+        typetrainer_core::select::RecoConfig::default(),
         cli.trial_mode(),
         cli.window_words,
         cli.id.as_deref(),

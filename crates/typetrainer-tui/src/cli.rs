@@ -55,7 +55,8 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Absolute part of the initial filter; sliders start off in-app.
+    /// Absolute part of the initial filter; the weighted criteria come from
+    /// the saved configuration (or its defaults).
     #[must_use]
     pub fn filter(&self) -> Filter {
         Filter {
@@ -63,7 +64,6 @@ impl Cli {
             languages: self.language.clone(),
             include: Vec::new(),
             exclude: self.exclude.clone(),
-            ..Filter::default()
         }
     }
 

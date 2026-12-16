@@ -23,6 +23,7 @@ fn app_on(text: &str) -> App {
     App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
         typetrainer_core::trial::TrialMode::Whole,
         60,
         Some("books/en/t"),
@@ -334,21 +335,34 @@ fn config_screen_lists_keys_and_legend() {
     let screen = render(&app);
     assert!(screen.contains("next"), "lists next text hotkey:\n{screen}");
     assert!(screen.contains("cycle mode"), "lists mode hotkey");
-    assert!(screen.contains("filter"), "lists filters hotkey");
+    assert!(
+        screen.contains("configuration"),
+        "lists the configuration hotkey"
+    );
     assert!(screen.contains("quit"), "lists quit hotkey");
     assert!(screen.contains("cursor"), "legend explains the cursor");
     assert!(screen.contains("sealed"), "legend explains the word bar");
 }
 
 #[test]
-fn filter_overlay_shows_the_draft_rows() {
+fn reco_overlay_lists_the_window_and_the_five_criteria() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into()); // to config
-    app.on_key(KeyCode::Char('f').into()); // open filters
-    assert_eq!(app.overlay, Overlay::Filter);
+    app.on_key(KeyCode::Char('f').into()); // open the configuration screen
+    assert_eq!(app.overlay, Overlay::Reco);
     let screen = render(&app);
-    assert!(screen.contains("window size: 60 words"));
-    assert!(screen.contains("[off] word count low"));
+    assert!(screen.contains("window"), "{screen}");
+    assert!(screen.contains("length"), "{screen}");
+    assert!(screen.contains("difficulty"), "{screen}");
+    assert!(screen.contains("measured"), "{screen}");
+    assert!(screen.contains("preference"), "{screen}");
+    assert!(screen.contains("off"), "{screen}");
+    assert!(screen.contains("60 words"), "{screen}");
+    assert!(screen.contains("nothing is excluded"), "{screen}");
+    assert!(
+        screen.contains("> window"),
+        "cursor starts on the window row: {screen}"
+    );
 }
 
 #[test]
@@ -559,13 +573,20 @@ fn results_screen_omits_the_why_line_without_a_story() {
 }
 
 #[test]
-fn config_screen_lists_the_drive_and_the_g_key() {
+fn config_screen_shows_the_weighted_criteria() {
     let mut app = app_fixture();
     app.screen = Screen::Config;
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
-    assert!(screen.contains("drive weaknesses ×1.0"), "{screen}");
+    assert!(
+        screen.contains("picks by weakness preference · speed preference"),
+        "{screen}"
+    );
     assert!(screen.contains("keyboard us-qwerty"), "{screen}");
-    assert!(screen.contains("weakness drive"), "g legend: {screen}");
+    assert!(
+        screen.contains("recommendation configuration"),
+        "f legend: {screen}"
+    );
+    assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
 
 #[test]

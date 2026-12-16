@@ -1,6 +1,7 @@
 //! Unit tests for [`super::App`].
 
 use typetrainer_core::corpus::RawSource;
+use typetrainer_core::select::Weight;
 
 use super::*;
 
@@ -43,6 +44,7 @@ fn app() -> App {
     App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::Whole,
         60,
         Some("books/en/one"),
@@ -222,6 +224,7 @@ fn mode_cycle_rewindows_the_same_text() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::Whole,
         2,
         Some("books/en/cut"),
@@ -242,6 +245,7 @@ fn zero_second_time_trial_expires_on_next_tick() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::TimeTrial { secs: 0 },
         60,
         Some("books/en/long"),
@@ -256,21 +260,38 @@ fn zero_second_time_trial_expires_on_next_tick() {
 }
 
 #[test]
-fn filter_panel_esc_commits_and_closes() {
+fn reco_screen_edits_and_commits() {
     let mut app = app();
     press(&mut app, KeyCode::Esc); // to config
     press(&mut app, KeyCode::Char('f'));
-    assert_eq!(app.overlay, Overlay::Filter);
-    press(&mut app, KeyCode::Left); // window 60 -> 50
+    assert_eq!(app.overlay, Overlay::Reco);
+    press(&mut app, KeyCode::Left); // window row: 60 -> 50
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.screen, Screen::Config, "esc leaves you on config");
+    assert_eq!(app.window_words, 50, "the window row committed");
     assert_eq!(
-        app.screen,
-        Screen::Config,
-        "esc from filters stays on config"
+        app.config,
+        RecoConfig::default(),
+        "untouched criteria keep their weights"
     );
-    assert_eq!(app.window_words, 50);
-    assert!(!app.filter.word_count.enabled, "untouched sliders stay off");
+    // Tab onto the length row: its slider moves, its weight climbs, esc applies.
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Tab);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Right); // 60 -> 90 words
+    }
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.draft.window_words, 50, "the window row was left alone");
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        (app.config.length.target - 90.0).abs() < 1e-9,
+        "target {}",
+        app.config.length.target
+    );
+    assert_eq!(app.config.length.weight, Weight::Preference);
+    assert_eq!(app.config.novelty.weight, Weight::Off, "still off");
 }
 
 #[test]
@@ -419,7 +440,7 @@ fn end_screen_offers_stats_but_typing_still_types() {
 #[test]
 fn cold_next_text_matches_the_legacy_sampler() {
     // The recommender's first dart must be bit-identical to the old
-    // `select`: cold metrics are exactly 2x the slider weights (novelty
+    // `select`: cold metrics are exactly 2x the shape weights (novelty
     // factor 2.0, no need-boost) in the same corpus order, and scaling
     // every weight by 2.0 preserves every dart comparison.
     let pairs = [
@@ -430,6 +451,7 @@ fn cold_next_text_matches_the_legacy_sampler() {
     let mut app = App::with_rng(
         corpus_with(&pairs),
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::Whole,
         60,
         Some("books/en/one"),
@@ -438,8 +460,13 @@ fn cold_next_text_matches_the_legacy_sampler() {
     .expect("fixture");
     let legacy_corpus = corpus_with(&pairs);
     let mut legacy_rng = SmallRng::seed_from_u64(7);
-    let expected = select(&legacy_corpus, &Filter::default(), &mut legacy_rng)
-        .expect("whole corpus survives the default filter");
+    let expected = select(
+        &legacy_corpus,
+        &Filter::default(),
+        &RecoConfig::default(),
+        &mut legacy_rng,
+    )
+    .expect("whole corpus survives the default filter");
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('n'));
     assert_eq!(app.trial.text_id, expected.meta.id, "same dart, same pick");
@@ -458,6 +485,7 @@ fn time_mode_pick_lands_on_paragraph_slices() {
     let mut app = App::with_rng(
         corpus_with(&[("two", "aa bb\n\ncc dd")]),
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::TimeTrial { secs: 30 },
         60,
         Some("books/en/two"),
@@ -491,6 +519,7 @@ fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     let mut app = App::with_rng(
         corpus_with(&[("two", "aa bb\n\ncc dd")]),
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::TimeTrial { secs: 30 },
         60,
         Some("books/en/two"),
@@ -508,7 +537,7 @@ fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     app.set_keyboard(KeyboardProfile::default_us());
     assert_eq!(app.seqs.len(), 1, "the text is indexed for scoring");
     press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Char('g')); // gain 1.0 -> 2.0: drive up
+    app.config.weakness.weight = Weight::Requirement; // drive the pick hard
     let mut failing = 0;
     let mut clean = 0;
     for _ in 0..20 {
@@ -541,16 +570,49 @@ fn finished_trial_absorbs_into_the_model() {
 }
 
 #[test]
-fn g_cycles_the_weakness_drive() {
+fn weight_keys_walk_the_four_stops() {
     let mut app = app();
     press(&mut app, KeyCode::Esc);
-    assert!((app.gain - 1.0).abs() < 1e-12, "default drive 1.0");
-    for want in [2.0, 0.0, 0.5, 1.0] {
-        press(&mut app, KeyCode::Char('g'));
-        assert!(
-            (app.gain - want).abs() < 1e-12,
-            "cycle to {want}, got {}",
-            app.gain
-        );
+    press(&mut app, KeyCode::Char('f'));
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab); // window → length → difficulty → weakness
     }
+    let before = app.draft.cfg.weakness;
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.draft.cfg.weakness, before, "a model row has no slider");
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Requirement);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Off,
+        "wraps past the top"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Requirement,
+        "down wraps below off"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Off,
+        "enter toggles off"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference, "and on");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.config.weakness.weight,
+        Weight::Preference,
+        "the draft is what got applied"
+    );
+    assert_eq!(
+        app.config.speed.weight,
+        Weight::Preference,
+        "its neighbour untouched"
+    );
 }

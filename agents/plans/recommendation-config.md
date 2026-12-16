@@ -15,10 +15,10 @@ sum, so a text is never excluded — it is only more or less relevant.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | core: `Weight`/`Dial`/`RecoConfig` + shape terms; `Slider` and `Filter`'s range fields deleted; startup sampler scores the config | planned |
+| 1 | core: `Weight`/`Dial`/`RecoConfig` + shape terms; `Slider` and `Filter`'s range fields deleted; startup sampler scores the config | done |
 | 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | planned |
 | 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | planned |
-| 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, commit re-picks, config-screen copy (`f` retitled, `g` key dropped) | planned |
+| 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, config-screen copy (`f` retitled, `g` key dropped) | done |
 | 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
 
 ## Context
@@ -173,9 +173,9 @@ rows that are on.
 
 ## Steps
 
-- [ ] M1: `Weight` + `Dial` + `RecoConfig` + `shape_score` in core, doc examples
+- [x] M1: `Weight` + `Dial` + `RecoConfig` + `shape_score` in core, doc examples
       on `Weight::value`/`shape_score`. Verify `cargo test -p typetrainer-core`.
-- [ ] M1: delete `Slider`/`Filter::weight`, retarget `select()` to
+- [x] M1: delete `Slider`/`Filter::weight`, retarget `select()` to
       `shape_score`, rewrite `select/tests.rs` (`dial_weight_stops`,
       `shape_score_is_quadratic_and_never_zero`, `off_rows_change_nothing`,
       `requirement_miss_outranks_nothing_but_loses_to_a_hit`).
@@ -197,12 +197,13 @@ rows that are on.
       cargo bench -p typetrainer-stats --bench recommender -- <name>
       --exact` (band ≤ 5 ms, full corpus ≤ 50 ms), plus the new
       preference-only path (expect well under the band budget).
-- [ ] M4: `Overlay::Reco`, `Draft { window_words, cfg, row }`, `on_reco_key`,
-      `commit_config` (re-pick through `pick_candidate` so the new config
-      shows its effect at once). Update `app/tests.rs` (overlay key walk,
-      `g` dial tests removed).
-- [ ] M4: `ui.rs` panel + summary line + footer hints; `TestBackend` tests for
-      row labels, cursor, weight names, why-line label.
+- [x] M4: `Overlay::Reco`, `Draft { window_words, cfg, row }`, `on_reco_key`,
+      `commit_config` (re-cuts the current text through `load_entry`, so the
+      window row shows on screen at once; the criteria take effect at the next
+      pick). Update `app/tests.rs` (overlay key walk, `g` dial tests removed).
+- [x] M4: `ui.rs` panel + summary line + footer hints; `TestBackend` tests for
+      row labels, cursor and weight names (the why-line label test lands with
+      M3, which is what names the rows there).
 - [ ] M5: `persist::config_path`/`load_config`/`save_config` + tests (missing,
       corrupt, partial, round-trip), `main.rs` wiring, `app.config_dirty`.
 - [ ] M5: `doc/recommendation-config.md` (the five rows, the math, the weights,
@@ -212,6 +213,13 @@ rows that are on.
       --all-targets -- -D warnings`; `test --workspace`; `nix flake check`.
 
 ## Notes / open questions
+
+- **Interim state (M1 + M4 landed, M2/M3 not yet)**: the config screen edits and
+  applies all five rows, but only three do anything yet — `length`/`difficulty`
+  weight the pick through `shape_score` (multiplicatively, the old slider's
+  slot) and `weakness` is `Kernel::set_gain`. `speed` and `novelty` show their
+  weights and take effect when M3 makes the metric additive. Nothing is wired
+  to disk until M5, so a configuration lives for one run.
 
 - **Slice-uniform sampling is the price of always cutting**: with every row off
   a text offering 40 runs is 40× as likely as one offering a single run. Time

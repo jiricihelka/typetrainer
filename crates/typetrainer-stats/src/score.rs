@@ -3,8 +3,14 @@
 //!
 //! ```text
 //! need(σ)   = fit_w(σ) + speed_gain·fit_v(σ)
-//! metric(σ) = filter.weight(text) · history(text) · (1 + gain·need/need_max)
+//! metric(σ) = shape(text) · history(text) · (1 + gain·need/need_max)
 //! ```
+//!
+//! `shape` and `gain` arrive from the app as plain numbers — `shape` is
+//! core's `RecoConfig::shape_score` (see `plans/recommendation-config.md`,
+//! whose milestone 3 turns this product into an additive sum of per-row
+//! terms), and `gain` is that plan's `weakness` weight. stats stays free of
+//! core types either way.
 //!
 //! `fit_w`/`fit_v` smear the sparse net impulses ([`Model::impulses`])
 //! over situations similar to the slice's own, weight each by its

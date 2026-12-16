@@ -1,10 +1,13 @@
-//! Unit tests for [`super::select`].
+//! Unit tests for [`super::select`] — the set filters, the weighted criteria
+//! and the sampler.
 
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 
 use super::*;
 use crate::corpus::{Corpus, Metadata, TextEntry};
+
+const E_INV: f64 = 0.367_879_441_171_442_33;
 
 fn entry(id: &str, word_count: usize, avg_word_len: f64) -> TextEntry {
     let (category, rest) = id.split_once('/').expect("test id has 3 parts");
@@ -44,20 +47,47 @@ fn rng() -> SmallRng {
     SmallRng::seed_from_u64(0x5eed)
 }
 
+fn length_row(weight: Weight, target: f64) -> RecoConfig {
+    RecoConfig {
+        length: Dial { weight, target },
+        ..RecoConfig::default()
+    }
+}
+
 #[test]
-fn slider_weight_decays_linearly() {
-    let s = Slider::new(40.0, 80.0); // span 40, tolerance 20
-    assert_eq!(s.weight(40.0), 1.0);
-    assert_eq!(s.weight(80.0), 1.0);
-    assert_eq!(s.weight(90.0), 0.5);
-    assert_eq!(s.weight(30.0), 0.5);
-    assert_eq!(s.weight(100.0), 0.0);
-    assert_eq!(s.weight(20.0), 0.0);
-    // point-like slider: tolerance clamps to 1.0
-    let p = Slider::new(10.0, 10.0);
-    assert_eq!(p.weight(10.5), 0.5);
-    assert_eq!(p.weight(11.0), 0.0);
-    assert_eq!(Slider::off().weight(1e9), 1.0);
+fn weight_stops_are_ordered_and_labelled() {
+    assert_eq!(Weight::Off.value(), 0.0);
+    assert!(Weight::Advice.value() < Weight::Preference.value());
+    assert!(Weight::Preference.value() < Weight::Requirement.value());
+    assert_eq!(Weight::Requirement.label(), "requirement");
+    assert!(!Weight::Off.is_on() && Weight::Advice.is_on());
+    assert_eq!(
+        Weight::Off.next().next().next().next(),
+        Weight::Off,
+        "four stops, so four steps wrap"
+    );
+    assert_eq!(Weight::Off.prev(), Weight::Requirement, "wraps down");
+    assert_eq!(Weight::Requirement.prev().prev().prev(), Weight::Off);
+    assert_eq!(Weight::Off.toggled(), Weight::Preference);
+    assert_eq!(Weight::Requirement.toggled(), Weight::Off);
+}
+
+#[test]
+fn falloff_is_quadratic_and_never_zero() {
+    assert_eq!(falloff(60.0, 60.0, 30.0), 1.0, "on target");
+    let one_span = falloff(90.0, 60.0, 30.0);
+    assert!((one_span - E_INV).abs() < 1e-12, "one span = 1/e");
+    assert_eq!(falloff(30.0, 60.0, 30.0), one_span, "distance is symmetric");
+    assert!(
+        falloff(150.0, 60.0, 30.0) < one_span * one_span,
+        "two spans fall off quadratically (exponent -4 < -1)"
+    );
+    assert!(falloff(150.0, 60.0, 30.0) > 0.0, "three spans still count");
+    assert_eq!(
+        falloff(1e6, 60.0, 30.0),
+        0.0,
+        "f64 underflows out eventually — the base weight in shape_score is what keeps the text"
+    );
 }
 
 #[test]
@@ -107,61 +137,152 @@ fn absolute_filters_are_hard_cuts() {
 }
 
 #[test]
-fn sliders_never_exclude_only_weaken() {
-    let all = corpus_of(&["books/en/short"]);
-    let e = &all.entries()[0]; // 10 words, far from the range below
-    let f = Filter {
-        word_count: Slider::new(1000.0, 2000.0),
-        ..Filter::default()
-    };
-    assert!(f.passes(e), "a far slider still passes absolutely");
-    assert_eq!(f.weight(e), 0.0, "but weighs to zero");
+fn untouched_config_weighs_everything_alike() {
+    let cfg = RecoConfig::default();
+    assert_eq!(cfg.shape_score(5, 2.0), 1.0);
+    assert_eq!(cfg.shape_score(50_000, 9.9), 1.0);
+    assert_eq!(
+        cfg.summary(),
+        "weakness preference · speed preference",
+        "the shape rows are off, the model rows are not"
+    );
+    assert!(!cfg.summary().contains("length") && !cfg.summary().contains("difficulty"));
+    // The default is model-driven, not preference-driven.
+    assert!(cfg.weakness.weight.is_on() && cfg.speed.weight.is_on());
+    assert!(!cfg.novelty.weight.is_on());
 }
 
 #[test]
-fn zero_weight_entries_fall_back_to_uniform() {
-    let all = corpus_of(&["books/en/a", "songs/en/b"]);
-    let f = Filter {
-        word_count: Slider::new(1e6, 2e6), // everything weighs 0
-        ..Filter::default()
+fn shape_score_prefers_the_target_but_never_excludes() {
+    let cfg = length_row(Weight::Preference, 60.0);
+    let on_target = cfg.shape_score(60, 4.0);
+    let near = cfg.shape_score(75, 4.0);
+    let far = cfg.shape_score(4000, 4.0);
+    assert!(on_target > near && near > far, "monotone in the distance");
+    assert_eq!(on_target, 1.0 + Weight::PREFERENCE, "full weight on target");
+    assert_eq!(
+        far, 1.0,
+        "unreachable distance leaves the neutral base weight, never less"
+    );
+
+    let off = length_row(Weight::Off, 60.0);
+    assert_eq!(off.shape_score(4000, 4.0), 1.0, "an off row contributes 0");
+
+    let req = length_row(Weight::Requirement, 60.0);
+    assert!(
+        req.shape_score(4000, 4.0) < cfg.shape_score(60, 4.0),
+        "a requirement miss loses to a hit"
+    );
+    assert!(
+        req.shape_score(100, 4.0) > 1.0,
+        "a reachable miss stays in the running — soft but crushing"
+    );
+}
+
+#[test]
+fn difficulty_and_length_rows_add_up() {
+    let cfg = RecoConfig {
+        length: Dial {
+            weight: Weight::Advice,
+            target: 60.0,
+        },
+        difficulty: Dial {
+            weight: Weight::Advice,
+            target: 5.0,
+        },
+        ..RecoConfig::default()
     };
+    let both = cfg.shape_score(60, 5.0);
+    let one = cfg.shape_score(60, 9.5);
+    assert_eq!(both, 1.0 + 2.0 * Weight::ADVICE, "both rows at full");
+    assert!(one < both && one > 1.0, "a missed row only lowers the sum");
+}
+
+#[test]
+fn slice_budget_follows_the_length_row() {
+    let cfg = RecoConfig::default();
+    assert_eq!(cfg.slice_budget(80), 80, "off: the trial window decides");
+    assert_eq!(cfg.slice_budget(0), 1, "never a zero-word run");
+    let on = length_row(Weight::Requirement, 137.4);
+    assert_eq!(on.slice_budget(80), 137, "on: the slider target decides");
+}
+
+#[test]
+fn rows_are_addressable_for_the_screen() {
+    let mut cfg = RecoConfig::default();
+    assert_eq!(
+        cfg.rows().iter().map(|r| r.0).collect::<Vec<_>>(),
+        ["length", "difficulty", "weakness", "speed", "novelty"]
+    );
+    assert_eq!(cfg.weight_of(2), Some(Weight::Preference));
+    assert_eq!(cfg.weight_of(5), None, "the window row has no weight");
+    assert!(cfg.has_target(0) && cfg.has_target(1));
+    assert!(!cfg.has_target(4), "model rows carry no target");
+
+    cfg.set_weight(4, Weight::Requirement);
+    assert_eq!(cfg.novelty.weight, Weight::Requirement);
+    assert_eq!(cfg.weakness.weight, Weight::Preference, "others untouched");
+    assert_eq!(
+        cfg.summary(),
+        "weakness preference · speed preference · novelty requirement"
+    );
+}
+
+#[test]
+fn selection_survives_a_config_no_text_matches() {
+    let all = corpus_of(&["books/en/a", "songs/en/b"]);
+    let cfg = length_row(Weight::Requirement, 500.0); // both are 10 words
     let mut seen = Vec::new();
     for seed in 0..8u64 {
-        let picked = select(&all, &f, &mut SmallRng::seed_from_u64(seed)).expect("fallback");
+        let picked = select(
+            &all,
+            &Filter::default(),
+            &cfg,
+            &mut SmallRng::seed_from_u64(seed),
+        )
+        .expect("nothing is excluded, only weakened");
         if !seen.contains(&picked.meta.id) {
             seen.push(picked.meta.id.clone());
         }
     }
-    assert_eq!(seen.len(), 2, "uniform fallback reaches both texts");
+    assert_eq!(seen.len(), 2, "equal misses sample uniformly");
 }
 
 #[test]
-fn positive_weight_wins_over_zero_weight() {
+fn selection_prefers_the_text_near_the_target() {
     let corpus = Corpus::for_tests(vec![
-        entry("books/en/far", 10, 3.0),  // weighs 0 against the slider
-        entry("books/en/near", 50, 4.0), // weighs 1.0
+        entry("books/en/far", 4000, 3.0),
+        entry("books/en/near", 60, 3.0),
     ]);
-    let f = Filter {
-        word_count: Slider::new(40.0, 80.0),
-        ..Filter::default()
-    };
-    for seed in 0..8u64 {
-        let picked =
-            select(&corpus, &f, &mut SmallRng::seed_from_u64(seed)).expect("survivors exist");
-        assert_eq!(picked.meta.id, "books/en/near");
-    }
+    let cfg = length_row(Weight::Requirement, 60.0);
+    // Soft, not absolute: the unreachable text keeps the base weight and can
+    // still win a dart — it must just rarely do so.
+    let hits: usize = (0..40u64)
+        .filter(|&seed| {
+            select(
+                &corpus,
+                &Filter::default(),
+                &cfg,
+                &mut SmallRng::seed_from_u64(seed),
+            )
+            .expect("survivors exist")
+            .meta
+            .id == "books/en/near"
+        })
+        .count();
+    assert!(hits >= 28, "on-target text won {hits} of 40 darts");
 }
 
 #[test]
 fn selection_is_deterministic_per_seed() {
     let all = corpus_of(&["books/en/a", "songs/en/b", "books/de/c"]);
-    let f = Filter::default();
-    let first = select(&all, &f, &mut rng())
+    let cfg = RecoConfig::default();
+    let first = select(&all, &Filter::default(), &cfg, &mut rng())
         .expect("survivors exist")
         .meta
         .id
         .clone();
-    let again = select(&all, &f, &mut rng())
+    let again = select(&all, &Filter::default(), &cfg, &mut rng())
         .expect("survivors exist")
         .meta
         .id
@@ -176,7 +297,7 @@ fn empty_survivor_set_selects_nothing() {
         categories: vec!["songs".to_owned()],
         ..Filter::default()
     };
-    assert!(select(&all, &f, &mut rng()).is_none());
+    assert!(select(&all, &f, &RecoConfig::default(), &mut rng()).is_none());
 }
 
 #[test]
@@ -208,4 +329,35 @@ fn weighted_sample_is_deterministic_per_seed() {
     let first = weighted_sample(&[1.0, 2.0, 3.0], &mut rng());
     let again = weighted_sample(&[1.0, 2.0, 3.0], &mut rng());
     assert_eq!(first, again);
+}
+
+#[test]
+fn config_round_trips_through_json_with_defaults() {
+    let cfg = RecoConfig {
+        length: Dial {
+            weight: Weight::Requirement,
+            target: 120.0,
+        },
+        ..RecoConfig::default()
+    };
+    let json = serde_json::to_string(&cfg).expect("serializable");
+    let back: RecoConfig = serde_json::from_str(&json).expect("round trip");
+    assert_eq!(back, cfg);
+
+    // A partial file keeps the defaults it does not mention, and unknown
+    // keys are ignored so an older build still reads a newer file.
+    let part: RecoConfig =
+        serde_json::from_str(r#"{"length":{"weight":"advice"},"future":1}"#).expect("tolerant");
+    assert_eq!(part.length.weight, Weight::Advice);
+    assert_eq!(part.length.target, 0.0, "a row states both of its parts");
+    assert_eq!(
+        part.slice_budget(80),
+        10,
+        "the use site clamps a missing target to LENGTH_MIN"
+    );
+    assert_eq!(part.weakness.weight, Weight::Preference, "defaulted");
+    assert_eq!(
+        serde_json::from_str::<RecoConfig>("{}").expect("empty object"),
+        RecoConfig::default()
+    );
 }
