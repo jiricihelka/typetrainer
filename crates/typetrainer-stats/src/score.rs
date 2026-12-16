@@ -358,6 +358,26 @@ fn cluster_side(
 ) -> Option<(Vec<medoid::Cluster>, Vec<usize>)> {
     let weights: Vec<f64> = support.iter().map(|&j| imp[j].abs()).collect();
     let cap = m_max.min(support.len()).max(1);
+    // One ε-isolation scan for the whole `k` search ([`medoid::pam`]
+    // would repeat it per retry): more than `cap` points without an ε
+    // partner ⇒ no `k ≤ cap` can fit, skip the search entirely. v1's
+    // digraph space hits this — the escape hatch's cost there is one
+    // early-exit scan, not `cap` full PAM runs.
+    if support.len() > cap {
+        let mut lonely = 0;
+        for (ai, &a) in support.iter().enumerate() {
+            if support
+                .iter()
+                .enumerate()
+                .all(|(bi, &b)| bi == ai || medoid::dist(rows, a, b) > eps)
+            {
+                lonely += 1;
+                if lonely > cap {
+                    return None;
+                }
+            }
+        }
+    }
     let mut clusters = (1..=cap).find_map(|k| medoid::pam(support, &weights, k, rows, eps))?;
     for c in &mut clusters {
         c.weight = c.members.iter().map(|&i| imp[support[i]]).sum();
@@ -552,14 +572,44 @@ pub mod medoid {
         // A signed net impulse must not invert the PAM cost: medoids are
         // chosen by |weight|; cluster weights stay signed sums.
         let aw: Vec<f64> = weights.iter().map(|w| w.abs()).collect();
+        // Isolation bail: a point whose nearest partner is farther than ε
+        // can only ever be a singleton cluster, so more than `k` of them
+        // make radius ≤ ε unreachable. In v1's digraph space this is the
+        // common case, and it bails after (k+1)·n distance calls instead
+        // of grinding through BUILD + SWAP per retry of the k search.
+        let n = points.len();
+        let mut lonely = 0;
+        for i in 0..n {
+            if (0..n)
+                .filter(|&j| j != i)
+                .all(|j| dist(rows, points[i], points[j]) > eps)
+            {
+                lonely += 1;
+                if lonely > k {
+                    return None;
+                }
+            }
+        }
+        // Pairwise distances are cached once per call: SWAP evaluates
+        // thousands of trial configurations and would otherwise re-dot
+        // φ rows for every one. `n` is the clustered point count (the
+        // impulse support or one slice's distinct situations), not the
+        // corpus — a few hundred at most.
+        let mut dm = vec![0.0; n * n];
+        for i in 0..n {
+            for j in i + 1..n {
+                let d = dist(rows, points[i], points[j]);
+                dm[i * n + j] = d;
+                dm[j * n + i] = d;
+            }
+        }
+        let d = |a: usize, b: usize| dm[a * n + b];
         // BUILD: weighted 1-medoid, then max-sum additions.
         let mut medoids: Vec<usize> = Vec::with_capacity(k);
         let mut best = usize::MAX;
         let mut best_cost = f64::INFINITY;
-        for i in 0..points.len() {
-            let cost: f64 = (0..points.len())
-                .map(|j| aw[j] * dist(rows, points[i], points[j]))
-                .sum();
+        for i in 0..n {
+            let cost: f64 = (0..n).map(|j| aw[j] * d(i, j)).sum();
             if cost < best_cost {
                 best_cost = cost;
                 best = i;
@@ -568,38 +618,41 @@ pub mod medoid {
         medoids.push(best);
         while medoids.len() < k {
             // Max-sum: the point farthest (weighted) from the medoid set.
-            let next = (0..points.len())
+            let next = (0..n)
                 .filter(|i| !medoids.contains(i))
                 .max_by(|a, b| {
-                    let d = |i: &usize| {
+                    let dd = |i: &usize| {
                         aw[*i]
                             * medoids
                                 .iter()
-                                .map(|m| dist(rows, points[*i], points[*m]))
+                                .map(|m| d(*i, *m))
                                 .fold(f64::INFINITY, f64::min)
                     };
-                    d(a).total_cmp(&d(b))
+                    dd(a).total_cmp(&dd(b))
                 })
                 .unwrap_or(medoids[0]);
             medoids.push(next);
         }
-        // SWAP: greedy improvement until stable.
+        // SWAP: greedy improvement until stable, bounded — this is the
+        // optional escape hatch, and a first-improvement scan over a
+        // cached matrix converges in a few rounds (the exact fallback
+        // keeps a never-converged clustering harmless).
         let total = |medoids: &[usize]| -> f64 {
-            (0..points.len())
+            (0..n)
                 .map(|i| {
                     aw[i]
                         * medoids
                             .iter()
-                            .map(|m| dist(rows, points[i], points[*m]))
+                            .map(|m| d(i, *m))
                             .fold(f64::INFINITY, f64::min)
                 })
                 .sum()
         };
         let mut cur = total(&medoids);
-        loop {
+        for _ in 0..SWAP_ROUNDS_CAP {
             let mut improved = false;
             for slot in 0..medoids.len() {
-                for cand in 0..points.len() {
+                for cand in 0..n {
                     if medoids.contains(&cand) {
                         continue;
                     }
@@ -631,18 +684,18 @@ pub mod medoid {
                 radius: 0.0,
             })
             .collect();
-        for i in 0..points.len() {
+        for (i, &w) in weights.iter().enumerate() {
             let (mut best_c, mut best_d) = (0, f64::INFINITY);
             for (c, medoid_idx) in medoids.iter().enumerate() {
-                let d = dist(rows, points[i], points[*medoid_idx]);
-                if d < best_d {
-                    best_d = d;
+                let dd = d(i, *medoid_idx);
+                if dd < best_d {
+                    best_d = dd;
                     best_c = c;
                 }
             }
             let c = &mut clusters[best_c];
             c.members.push(i);
-            c.weight += weights[i];
+            c.weight += w;
             c.radius = c.radius.max(best_d);
         }
         if clusters.iter().any(|c| c.radius > eps) {
@@ -650,6 +703,10 @@ pub mod medoid {
         }
         Some(clusters)
     }
+
+    /// Bound on SWAP rounds (see [`pam`] — the bounded scan plus the
+    /// exact fallback makes non-convergence harmless).
+    const SWAP_ROUNDS_CAP: usize = 12;
 
     /// Approximated weakness fit from two clusterings:
     /// `Σ_a ω(n_a)·max(0, Σ_b w_b·sim(med_a, med_b)) / √typed`.
