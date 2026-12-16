@@ -21,6 +21,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   milestones done on the branch, awaiting owner review + merge together with
   practice-stats (then the first tuning round on real history); docs:
   `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
+- [ ] Scoped 2026-12-16 from the owner's `todo.md`, all three on
+  `feat/practice-stats` (owner ruling: no further branches), in this order:
+  `plans/ui-modern.md` M1 (VHS screenshots) → `plans/edit-model.md` (free
+  editing, finish gate, keystroke progress, corpus section tags) →
+  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges) →
+  `plans/source-selection.md` (sources tab, per-kind profiles). The rest of
+  that todo file (history tab, text→slice tree tab) stays unscheduled.
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

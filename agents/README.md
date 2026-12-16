@@ -31,7 +31,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/decisions.md` | Log of project decisions (why things are the way they are) | 1 | 2026-12-16 |
 | `notes/agent-tooling.md` | Host/tooling gotchas: edit-tool drops long params, use perl; no python; one-LLM-slot cost model | 0 | — |
 | `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 1 | 2026-12-15 |
-| `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes | 1 | 2026-12-15 |
+| `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes; probing a package needs `legacyPackages` | 2 | 2026-12-16 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
 | `notes/rust-gotchas.md` | pinned-nightly traps: no `FRAC_1_E`, the `App` bool budget, doc examples in a bin crate | 0 | — |
 | `notes/corpus-curation.md` | Gutenberg/Bandcamp recipes, hygiene, typography-pass gotchas | 2 | 2026-12-15 |
@@ -39,4 +39,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `todos/backlog.md` | Open tasks for the project | 0 | — |
 | `plans/recommendation-config.md` | PLAN, 5/5 milestones done on `feat/practice-stats`: the recommendation configuration (5 weighted criteria, additive metric, every text sliced, `recommendation.json`) — awaits owner review/merge | 0 | — |
 | `plans/practice-stats.md` | ACTIVE PLAN: `feat/practice-stats` — M1–M4 done, branch awaits review/merge; reduction-lab decision + tuning protocol in `doc/practice-stats.md` | 0 | — |
+| `plans/ui-modern.md` | PLAN: VHS screenshot pipeline (**lands first**, before any other work here), then theme tokens, tab shell, criteria gauges, whole-app restyle | 0 | — |
+| `plans/edit-model.md` | PLAN, after the screenshots: free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section-tag cleanup | 0 | — |
+| `plans/source-selection.md` | PLAN, last: sources tab (languages/categories) + per-kind prose/code profiles, config file v2 | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

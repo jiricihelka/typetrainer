@@ -44,3 +44,18 @@ first).
   network hiccups; fixed-output fetch derivations (nightly tarballs) return
   plain 404 narinfo — that is "build from source", not an outage. Retry.
 - See `nixfmt.md` for the formatter quirk.
+
+## Checking whether a package exists in the locked nixpkgs
+
+Query `legacyPackages`, not the flake's top level:
+
+```sh
+nix eval --raw --inputs-from . 'nixpkgs#legacyPackages.x86_64-linux.vhs.version'
+```
+
+`nixpkgs#vhs` only probes `packages.<system>`, and nixpkgs' flake exposes few
+top-level packages there — so that path reports "does not provide attribute"
+for packages that are plainly installable. It cost two wrong conclusions here
+(`vhs` and `agg` were both declared unavailable, then found at 2.0.0 and 2.5 in
+the locked input `5845f988`). A genuine removal looks different: `imagemagick6`
+answers "`imagemagick6` was removed because it is outdated".
