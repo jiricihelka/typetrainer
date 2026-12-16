@@ -88,3 +88,45 @@ fn bigram_overrides_replace_the_per_char_default() {
         "pairs without an override keep the defaults"
     );
 }
+
+#[test]
+fn json_loader_overrides_and_defaults_the_name() {
+    let kb = KeyboardProfile::from_json(
+        r#"{ "keys": { "b": "LEFT_INDEX" },
+             "bigrams": { "ty": ["left-index", "left-index"] } }"#,
+    )
+    .expect("valid layout json");
+    assert_eq!(kb.name(), "custom", "name defaults when absent");
+    assert_eq!(
+        kb.key('b').finger,
+        Finger::LeftIndex,
+        "file entry overrides the US table"
+    );
+    assert_eq!(kb.key('b').col, 4, "positions stay physical US grid");
+    assert_eq!(
+        kb.fingers('t', 'y'),
+        (Finger::LeftIndex, Finger::LeftIndex),
+        "bigram override applies"
+    );
+    assert_eq!(
+        kb.key('a').finger,
+        Finger::LeftPinky,
+        "unlisted keys keep their US assignment"
+    );
+}
+
+#[test]
+fn json_loader_rejects_broken_input() {
+    assert!(KeyboardProfile::from_json("{ not json").is_err());
+    let err = KeyboardProfile::from_json(r#"{ "keys": { "b": "thumbkin" } }"#)
+        .expect_err("invented finger must fail");
+    assert!(err.contains("thumbkin"), "error names the offender: {err}");
+    assert!(
+        KeyboardProfile::from_json(r#"{ "keys": { "ab": "thumb" } }"#).is_err(),
+        "multi-char key rejected"
+    );
+    assert!(
+        KeyboardProfile::from_json(r#"{ "bigrams": { "q": ["thumb", "thumb"] } }"#).is_err(),
+        "one-char bigram rejected"
+    );
+}

@@ -278,6 +278,91 @@ impl KeyboardProfile {
         self.bigrams.insert([prev, target], fingers);
         self
     }
+
+    /// Parse a layout description from JSON, layered on top of the
+    /// US-QWERTY default (file entries override; keys absent from the
+    /// file keep their US assignment). Positions always come from the
+    /// physical US grid — the file re-assigns *fingers*, not keys.
+    ///
+    /// ```
+    /// # use typetrainer_stats::keyboard::{Finger, KeyboardProfile};
+    /// let p = KeyboardProfile::from_json(
+    ///     r#"{ "name": "mine",
+    ///          "keys": { "b": "right-index" },
+    ///          "bigrams": { "qu": ["left-pinky", "right-index"] } }"#,
+    /// )
+    /// .expect("valid layout");
+    /// assert_eq!(p.name(), "mine");
+    /// assert_eq!(p.key('b').finger, Finger::RightIndex);
+    /// assert_eq!(p.fingers('q', 'u'), (Finger::LeftPinky, Finger::RightIndex));
+    /// ```
+    pub fn from_json(src: &str) -> Result<Self, String> {
+        let layout: LayoutJson =
+            serde_json::from_str(src).map_err(|e| format!("keyboard layout: {e}"))?;
+        let mut profile = Self::default_us();
+        profile.name = layout.name.unwrap_or_else(|| "custom".to_owned());
+        for (key, finger) in layout.keys {
+            let c = single_char(&key, "keys")?;
+            let finger = parse_finger(&finger)?;
+            let (col, row) = position_of(c);
+            profile.keys.insert(c, KeyInfo { finger, col, row });
+        }
+        for (pair, fingers) in layout.bigrams {
+            let chars: Vec<char> = pair.chars().collect();
+            if chars.len() != 2 {
+                return Err(format!(
+                    "keyboard layout: bigram key {pair:?} needs 2 chars"
+                ));
+            }
+            profile.bigrams.insert(
+                [chars[0], chars[1]],
+                (parse_finger(&fingers[0])?, parse_finger(&fingers[1])?),
+            );
+        }
+        Ok(profile)
+    }
+}
+
+/// Wire shape of [`KeyboardProfile::from_json`].
+#[derive(serde::Deserialize)]
+struct LayoutJson {
+    name: Option<String>,
+    #[serde(default)]
+    keys: HashMap<String, String>,
+    #[serde(default)]
+    bigrams: HashMap<String, [String; 2]>,
+}
+
+/// A JSON object key that must be exactly one character.
+fn single_char(s: &str, ctx: &str) -> Result<char, String> {
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Ok(c),
+        _ => Err(format!("keyboard layout: {ctx} key {s:?} needs 1 char")),
+    }
+}
+
+/// Finger name, case- and separator-insensitive: `left-pinky`,
+/// `LeftPinky`, `LEFT_PINKY` all name [`Finger::LeftPinky`].
+fn parse_finger(s: &str) -> Result<Finger, String> {
+    let norm: String = s
+        .chars()
+        .filter(char::is_ascii_alphabetic)
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    Ok(match norm.as_str() {
+        "leftpinky" => Finger::LeftPinky,
+        "leftring" => Finger::LeftRing,
+        "leftmiddle" => Finger::LeftMiddle,
+        "leftindex" => Finger::LeftIndex,
+        "rightindex" => Finger::RightIndex,
+        "rightmiddle" => Finger::RightMiddle,
+        "rightring" => Finger::RightRing,
+        "rightpinky" => Finger::RightPinky,
+        "thumb" => Finger::Thumb,
+        "unknown" => Finger::Unknown,
+        other => return Err(format!("keyboard layout: unknown finger {other:?}")),
+    })
 }
 
 /// Position of a char on the US grid (shifted chars folded to base).
