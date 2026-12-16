@@ -168,3 +168,17 @@ save tokens — reading whole files and verbose output is free here, while an
 idle server is wasted capacity; parallelize host-side commands instead.
 Rule now also in AGENTS.md "Gotchas" (always loaded).
 
+
+## 2026-12-16 — JSON codecs live with the domain type, not in the TUI
+
+`recommendation.json` is produced and read by `RecoConfig::from_json`/
+`to_json` in `typetrainer-core`, mirroring `KeyboardProfile::from_json` in
+stats; `typetrainer-tui::persist` keeps only the path rules (`resolve_named`,
+shared with the attempt log) and the file I/O. Reason: `serde`/`serde_json`
+are dependencies of core and stats but **not** of the TUI crate, and adding
+them there would touch `Cargo.lock` and force a flake `cargoHash` refresh for
+what is really a formatting concern. Deliberate side effect: the file has one
+shape (`Saved`/`SavedRow`, private to core), so `Dial`/`RecoConfig` dropped
+their `Serialize`/`Deserialize` derives, the three model rows save no
+`target`, and a row the file omits means "the built-in default" *including*
+its target — not a zero that the use site clamps to the axis minimum.
