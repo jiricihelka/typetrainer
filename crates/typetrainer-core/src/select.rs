@@ -144,24 +144,44 @@ pub fn select<'c>(
     if survivors.is_empty() {
         return None;
     }
-    let total: f64 = survivors.iter().map(|entry| filter.weight(entry)).sum();
-    let index = if total > 0.0 {
+    let weights: Vec<f64> = survivors.iter().map(|entry| filter.weight(entry)).collect();
+    let index = weighted_sample(&weights, rng)?;
+    survivors.get(index).copied()
+}
+
+/// Sample an index with probability ∝ `weights[i]`: a dart at the
+/// cumulative sums. Empty input is `None`; a total weight of 0 (or NaN —
+/// never trust broken weights to starve the pool) falls back to uniform.
+///
+/// ```
+/// # use typetrainer_core::select::weighted_sample;
+/// # use rand::{SeedableRng, rngs::SmallRng};
+/// let mut rng = SmallRng::seed_from_u64(1);
+/// assert_eq!(weighted_sample(&[], &mut rng), None);
+/// // A lone positive weight always wins the dart.
+/// assert_eq!(weighted_sample(&[0.0, 3.0], &mut rng), Some(1));
+/// // Zero total falls back to uniform over the index range.
+/// assert!(matches!(weighted_sample(&[0.0, 0.0], &mut rng), Some(0) | Some(1)));
+/// ```
+#[must_use]
+pub fn weighted_sample(weights: &[f64], rng: &mut impl Rng) -> Option<usize> {
+    if weights.is_empty() {
+        return None;
+    }
+    let total: f64 = weights.iter().sum();
+    if total.is_finite() && total > 0.0 {
         // Cumulative scan: throw a dart at `[0, total)`.
         let mut dart = rng.random_range(0.0..total);
-        let mut chosen = survivors.len() - 1;
-        for (i, entry) in survivors.iter().enumerate() {
-            let w = filter.weight(entry);
+        for (i, &w) in weights.iter().enumerate() {
             if dart < w {
-                chosen = i;
-                break;
+                return Some(i);
             }
             dart -= w;
         }
-        chosen
+        Some(weights.len() - 1)
     } else {
-        rng.random_range(0..survivors.len())
-    };
-    survivors.get(index).copied()
+        Some(rng.random_range(0..weights.len()))
+    }
 }
 
 #[cfg(test)]

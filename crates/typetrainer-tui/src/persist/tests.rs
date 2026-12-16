@@ -148,6 +148,7 @@ fn record_adapts_a_driven_session() {
         text_id: "books/en/one".to_owned(),
         title: "one".to_owned(),
         text: "abc".to_owned(),
+        start: 0,
         mode: TrialMode::TimeTrial { secs: 30 },
     };
     let mut session = Session::new("abc");
@@ -169,4 +170,28 @@ fn record_adapts_a_driven_session() {
     assert_eq!(positions, [0, 1, 1, 2]);
     assert_eq!(attempt.keys[1].typed, Some('q'));
     assert!(attempt.keys.iter().all(|k| k.typed.is_none() == k.ok));
+}
+
+#[test]
+fn record_shifts_positions_through_the_slice_start() {
+    // A slice of a longer text typed as "abc" must be recorded against
+    // the FULL text so attribution walks one sequence for all slices (M3).
+    let trial = Trial {
+        text_id: "books/en/one".to_owned(),
+        title: "one".to_owned(),
+        text: "abc".to_owned(),
+        start: 4,
+        mode: TrialMode::Whole,
+    };
+    let mut session = Session::new("abc");
+    session.on_char('a');
+    session.on_char('b');
+    session.on_char('c');
+    let attempt = record(&trial, &session, 7);
+    assert_eq!((attempt.start, attempt.len), (4, 3));
+    assert_eq!(
+        attempt.keys.iter().map(|k| k.pos).collect::<Vec<_>>(),
+        [4, 5, 6],
+        "positions address the full text"
+    );
 }

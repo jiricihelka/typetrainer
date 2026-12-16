@@ -178,3 +178,34 @@ fn empty_survivor_set_selects_nothing() {
     };
     assert!(select(&all, &f, &mut rng()).is_none());
 }
+
+#[test]
+fn weighted_sample_respects_weights_and_edges() {
+    assert_eq!(weighted_sample(&[], &mut rng()), None);
+    // A lone positive weight always wins the dart.
+    for seed in 0..8u64 {
+        assert_eq!(
+            weighted_sample(&[0.0, 5.0, 0.0], &mut SmallRng::seed_from_u64(seed)),
+            Some(1)
+        );
+    }
+    // Zero total (and NaN) falls back to uniform over the range.
+    let mut seen = Vec::new();
+    for seed in 0..16u64 {
+        let i = weighted_sample(&[0.0, 0.0, 0.0], &mut SmallRng::seed_from_u64(seed))
+            .expect("uniform fallback always yields an index");
+        if !seen.contains(&i) {
+            seen.push(i);
+        }
+    }
+    assert_eq!(seen.len(), 3, "uniform fallback reaches every index");
+    let nan = weighted_sample(&[f64::NAN], &mut rng());
+    assert_eq!(nan, Some(0));
+}
+
+#[test]
+fn weighted_sample_is_deterministic_per_seed() {
+    let first = weighted_sample(&[1.0, 2.0, 3.0], &mut rng());
+    let again = weighted_sample(&[1.0, 2.0, 3.0], &mut rng());
+    assert_eq!(first, again);
+}

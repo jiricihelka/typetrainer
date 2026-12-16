@@ -46,6 +46,10 @@ pub struct Trial {
     pub title: String,
     /// The exact text to type (already windowed when applicable).
     pub text: String,
+    /// Char offset of `text` inside the full corpus text. Keystroke
+    /// positions are recorded against the FULL text through this offset,
+    /// so one attribution walk sees every slice of a text alike.
+    pub start: usize,
     /// How the trial ends.
     pub mode: TrialMode,
 }
@@ -64,7 +68,119 @@ pub fn build(entry: &TextEntry, mode: TrialMode, window_words: usize) -> Trial {
     Trial {
         text_id: entry.meta.id.clone(),
         title: entry.meta.title.clone(),
+        start: 0,
         text,
+        mode,
+    }
+}
+
+/// A candidate slice: the char range `start..start+len` inside a text.
+/// Slices are the recommender's candidate unit (plan `practice-stats`,
+/// round 5) and always run paragraph-edge to paragraph-edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slice {
+    /// First char of the slice.
+    pub start: usize,
+    /// Length in chars.
+    pub len: usize,
+}
+
+impl Slice {
+    /// The slice's content: chars `start..start+len` of `text`.
+    #[must_use]
+    pub fn cut(&self, text: &str) -> String {
+        text.chars().skip(self.start).take(self.len).collect()
+    }
+}
+
+/// Paragraph char ranges `(start, len)` of `text`: runs separated by
+/// blank lines (`\n\n`), empty runs skipped. The separators themselves
+/// belong to no paragraph — a slice spanning paragraphs `i..=j` covers
+/// `spans[i].0 .. spans[j].0 + spans[j].1` and thus types over them.
+///
+/// ```
+/// # use typetrainer_core::trial::paragraph_ranges;
+/// assert_eq!(paragraph_ranges("ab\n\ncd"), vec![(0, 2), (4, 2)]);
+/// assert_eq!(paragraph_ranges("solo"), vec![(0, 4)]);
+/// ```
+#[must_use]
+pub fn paragraph_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = 0_usize;
+    for part in text.split("\n\n") {
+        let len = part.chars().count();
+        if len > 0 {
+            spans.push((start, len));
+        }
+        start += len + 2; // the removed "\n\n" separator
+    }
+    spans
+}
+
+/// Number of trailing whitespace chars of `chars` (slice ends never stop
+/// mid-blank-line-run).
+fn trailing_ws(chars: &[char]) -> usize {
+    chars.iter().rev().take_while(|c| c.is_whitespace()).count()
+}
+
+/// Paragraph-aligned candidate slices for `mode` (plan `practice-stats`):
+/// whole mode yields the single whole-text slice; time trials yield every
+/// contiguous paragraph run whose char length fits `band_chars` (a
+/// single oversized paragraph is kept rather than cut mid-paragraph).
+/// Overlapping runs are all present — scoring deduplicates by metric.
+///
+/// ```
+/// # use typetrainer_core::trial::{TrialMode, slice_candidates};
+/// let text = "one\n\ntwo\n\nthree";
+/// let whole = slice_candidates(text, TrialMode::Whole, 0);
+/// assert_eq!(whole.len(), 1);
+/// // paragraphs at chars 0, 5, 10; runs of 1..=3 paragraphs:
+/// let band = slice_candidates(text, TrialMode::TimeTrial { secs: 30 }, 99);
+/// assert!(band.iter().any(|s| s.start == 0 && s.len == 3)); // "one"
+/// assert!(band.iter().any(|s| s.start == 0 && s.len == 8)); // "one\n\ntwo"
+/// // the band cuts two-paragraph runs that overshoot it:
+/// let tight = slice_candidates(text, TrialMode::TimeTrial { secs: 30 }, 6);
+/// assert!(tight.iter().all(|s| s.len == 3 || s.len == 5));
+/// ```
+#[must_use]
+pub fn slice_candidates(text: &str, mode: TrialMode, band_chars: usize) -> Vec<Slice> {
+    let chars: Vec<char> = text.chars().collect();
+    let spans = paragraph_ranges(text);
+    if spans.is_empty() {
+        return Vec::new();
+    }
+    match mode {
+        TrialMode::Whole => vec![Slice {
+            start: spans[0].0,
+            len: chars.len().saturating_sub(spans[0].0),
+        }],
+        TrialMode::TimeTrial { .. } => {
+            let mut out = Vec::new();
+            for (i, &(ps, _)) in spans.iter().enumerate() {
+                for (rel, &(pe, pl)) in spans[i..].iter().enumerate() {
+                    let run = ps..pe + pl;
+                    if run.len() > band_chars && rel > 0 {
+                        break; // longer runs only grow; single oversized stays
+                    }
+                    out.push(Slice {
+                        start: ps,
+                        len: run.len() - trailing_ws(&chars[run]),
+                    });
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Build the run over one candidate `slice` of `entry` under `mode`.
+#[must_use]
+pub fn build_slice(entry: &TextEntry, mode: TrialMode, slice: Slice) -> Trial {
+    Trial {
+        text_id: entry.meta.id.clone(),
+        title: entry.meta.title.clone(),
+        text: slice.cut(&entry.text),
+        start: slice.start,
         mode,
     }
 }

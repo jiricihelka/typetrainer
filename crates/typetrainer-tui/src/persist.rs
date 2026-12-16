@@ -140,32 +140,40 @@ pub const fn mode_tag(mode: TrialMode) -> ModeTag {
 
 /// Adapt a finished engine session to the persisted record.
 ///
-/// `start`/`len` cover the whole practiced text so far; paragraph-slice
-/// ranges arrive with the recommender (plan `practice-stats`, M3).
+/// `start` is the trial's char offset inside the full text, `len` the
+/// practiced slice; key positions are shifted through `trial.start` so
+/// they address the FULL text — one attribution walk then sees events
+/// from any slice alike (plan `practice-stats`, M3).
 #[must_use]
 pub fn record(trial: &Trial, session: &Session, finished_at: i64) -> Attempt {
     Attempt {
         finished_at,
         text_id: trial.text_id.clone(),
         mode: mode_tag(trial.mode),
-        start: 0,
+        start: trial.start,
         len: session.text().chars().count(),
         dur_s: session.elapsed_secs(),
         wpm: session.final_wpm(),
         acc: session.accuracy(),
-        keys: session.keylog().iter().map(key_record).collect(),
+        keys: session
+            .keylog()
+            .iter()
+            .map(|stamp| key_record(stamp, trial.start))
+            .collect(),
     }
 }
 
-/// One engine stamp → one persisted key record.
+/// One engine stamp → one persisted key record, its position shifted by
+/// the trial's slice offset.
 #[must_use]
-pub fn key_record(stamp: &KeyStamp) -> KeyRecord {
+pub fn key_record(stamp: &KeyStamp, offset: usize) -> KeyRecord {
+    let pos = stamp.pos + offset;
     if stamp.correct {
-        KeyRecord::correct(stamp.at_secs, stamp.pos)
+        KeyRecord::correct(stamp.at_secs, pos)
     } else {
         // Engine invariant: a miss always stores what was pressed; the
         // default is an unreachable safety net, never a silent wrong.
-        KeyRecord::wrong(stamp.at_secs, stamp.pos, stamp.typed.unwrap_or_default())
+        KeyRecord::wrong(stamp.at_secs, pos, stamp.typed.unwrap_or_default())
     }
 }
 
