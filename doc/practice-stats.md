@@ -57,6 +57,12 @@ seeds (precision 1.0, coverage 0.85–0.90). Rejected, with reasons:
   predecessor, so a third context char is a type revision (bump the
   model version — see the protocol below), not a knob.
 
+Ready but unused in v1: the context also carries `index_in_word`
+(0-based, `None` on whitespace), so a word-length aware reduction —
+first/last letter, position from either end, word length as horizon —
+is an `identify` change with no schema change. Try it if real logs show
+weakness concentrated at word starts or endings rather than on letters.
+
 Cost contracts (release benches, `cargo bench -p typetrainer-stats
 --bench recommender`): `identify` 1.7 ms per corpus pass (allowed slow —
 precomputed at startup), `sim` ≈ 76 ns per dot, selection 2.2 ms for one
