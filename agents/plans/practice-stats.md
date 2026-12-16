@@ -56,7 +56,10 @@ Agreed in the scope phase; keep statuses current through implementation
   a text, and **slices may only be cut at paragraph breaks** (blank
   lines), never mid-paragraph or mid-word; round 6 — optional
   **k-medoids** compression of both kernel sides (slice situations,
-  memory weaknesses) for the near-bijective reduction worst case.
+  memory weaknesses) for the near-bijective reduction worst case;
+  round 7 — **no pairwise distance table**: `sim` runs on the fly, a
+  vector dot that is faster than a hash lookup, so the n_sit² memory is
+  never spent.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -99,9 +102,11 @@ libtest benches — the toolchain is already pinned nightly, so this is
 (dev-dep churn on `Cargo.lock` + `cargoHash` for signal the pinned
 harness gives for free). Required benches, each with an agreed rough
 budget recorded beside it: `identify_corpus` (reduction pass over the
-seed corpus), `sim_table_build` (synthetic n_sit 1024), `score_slices`
+seed corpus), `sim_call` (microbench: one similarity dot, target ≤ one
+hash lookup), `score_slices`
 (all paragraph-aligned seed slices × 100k synthetic events, the metric
-of record for the no-sharing slice scoring).
+of record for the no-sharing slice scoring, exact and forced-medoids
+variants).
 
 ### Data shapes (M1)
 
@@ -185,8 +190,8 @@ associated `sim`** (owner round 4); `importance` is secondary, and the
 rest of the model is functionally agnostic about all three. The two main
 knobs carry *deliberately different performance contracts*:
 `identify` may be slow (runs only in the precompute pass), `sim` must be
-very fast and vectorizable (derived n_sit² times when the kernel table
-is built):
+very fast and vectorizable (run quadratically many times in raw slice
+scoring, so it is evaluated on the fly as a dot — never tabulated):
 
 ```rust
 /// MAIN KNOB #1 — REDUCTION: context -> situation. MAY BE SLOW: it runs
@@ -198,11 +203,12 @@ pub fn identify(&StaticContext, &KeyboardProfile) -> Situation;
 /// Weights one outcome event given the full trial context (secondary).
 pub fn importance(&TrialContext, ok: bool) -> f64;
 
-/// MAIN KNOB #2 — similarity between SITUATIONS, in [0, 1], built as a
-/// feature-vector kernel: fixed-length f32 features, similarity = their
-/// weighted dot product. The whole n_sit² table is then a Gram product
-/// F · Fᵀ — plain dense arithmetic, autovectorizable, no strings, no
-/// hashing, no branches in the inner loop.
+/// MAIN KNOB #2 — similarity between SITUATIONS, in [0, 1], a feature
+/// vector kernel: fixed-length f32 features, similarity = their
+/// weighted dot product, evaluated ON THE FLY (round 7 — no n_sit²
+/// table). The dot is branch-free, cache-resident and autovectorizable:
+/// single-digit ns per call, at or below the cost of a hash lookup into
+/// a precomputed table, without ever paying the table's memory.
 pub fn sim_features(&Situation, &KeyboardProfile) -> &[f32]; // fixed len K
 ```
 
@@ -236,12 +242,13 @@ pub fn sim_features(&Situation, &KeyboardProfile) -> &[f32]; // fixed len K
   only **⅓**, nothing shared **0**. Symmetric, bounded, self-sim 1 by
   construction. Failing `…q|u…` transfers at full strength to every
   other `qu`, at ⅔ to any `X|u`, at ⅓ to `q|z` — weakness bleeds along
-  the habits it actually shares. Table build for v1's one-hot features
-  degenerates to an O(nnz) scatter (microseconds); a feature-rich v2 is
-  a true GEMM. The context fields identify collapses (`after`,
-  `before[0]`, `word`, `index`) are invisible to sim unless the new
-  identify puts them back into the situation — the speed-for-fidelity
-  trade stays an open question, not an oversight.
+  the habits it actually shares. The one-hot structure means the "dot"
+  is a handful of compares — the dot-product *specification* is what
+  keeps any richer v2 automatically vectorizable; per-call cost is
+  pinned by the `sim_call` bench. The context fields identify collapses
+  (`after`, `before[0]`, `word`, `index`) are invisible to sim unless
+  the new identify puts them back into the situation — the
+  speed-for-fidelity trade stays an open question, not an oversight.
 - Because all three are pure functions of persisted data *plus the
   keyboard profile*, the whole history re-scores under new versions at
   any time (recompute-on-load).
@@ -259,7 +266,7 @@ main knobs as a static input:
 - **derived features** used in `sim_features`: hand alternation,
   same-finger reuse, key distance — added as extra feature dimensions,
   which is what makes a keyboard-aware similarity *just more features*
-  in the same Gram build, no new machinery.
+  in the same dot, no new machinery.
 
 Rules:
 
@@ -274,7 +281,8 @@ Rules:
   that class as a distinct bucket, so non-English corpus chars degrade
   gracefully instead of crashing.
 - The profile name + content hash joins the **cache key** of every
-  precomputed artifact (situation interning, sim table, text maps):
+  precomputed artifact (situation interning, φ feature rows, text
+  `SitId` sequences):
   switching layout re-derives everything on next start.
 - Per-language defaults keyed by the corpus's `meta.language` are the
   natural follow-up (the language data already exists); this feature
@@ -289,7 +297,7 @@ interns situations to dense indices:
 
 ```rust
 pub struct SituationEvent {
-    pub sit: SitId,           // dense situation index — sim-table coord
+    pub sit: SitId,           // dense situation index — φ-row coord
     pub ok: bool,
     pub imp: f64,             // importance(context, ok)
     pub latency: Option<f64>, // from the trial context
@@ -297,8 +305,9 @@ pub struct SituationEvent {
 ```
 
 Dense interning (`Situation → 0..n_sit` at load) is what the reduction
-buys: `sim` is a flat `n_sit × n_sit` matrix, the event history collapses
-to one net impulse per situation, and a text is just a `SitId` sequence
+buys: each situation's `φ` feature row is stored **once** (linear n_sit
+memory — no pairwise table anywhere), the event history collapses to one
+net impulse per situation, and a text is just a `SitId` sequence
 (from which each candidate slice derives its own `(SitId, count)` map).
 Both model layers consume this one event stream.
 Attribution is validated against a `Session` driven by synthetic
@@ -317,7 +326,8 @@ set-sum was wrong):
 
 ```
 I_w(s') = Σ_{i: sit_i = s'} imp_i · (ok_i ? -κ : +1) · e^(-(T - t_i)/τ)
-W(s)    = Σ_{s'} sim[s][s'] · I_w(s')                    // one matvec
+W(s)    = Σ_{s' : I_w(s') ≠ 0} sim(s, s') · I_w(s')   // over the SPARSE impulse
+                                                      // support, sim on the fly
 
 n_s(σ)  = occurrences of situation s within the slice σ (non-whitespace
           chars reduced through identify)
@@ -354,7 +364,7 @@ R(T) = weighted median of latency of all correct keystrokes,
 d_i  = max(0, lat_i / R(T) - 1)        // relative slowness of event i
 
 I_v(s') = Σ_{i correct, sit_i = s'} d_i · e^(-(T - t_i)/τ_v)
-V(s)    = Σ_{s'} sim[s][s'] · I_v(s')                    // same matrix, one matvec
+V(s)    = Σ_{s' : I_v(s') ≠ 0} sim(s, s') · I_v(s')   // same sparse support
 
 fit_v(σ) = Σ_s ω(n_s) · V(s) / sqrt(len(σ))              // same ω, same counts
 ```
@@ -448,17 +458,27 @@ knobs are deliberately split:
 `identify` over all history keystrokes and all 108 corpus texts (a slow
 identify is fine here), the per-text **`SitId` sequences** cached per
 (text content hash, cache key) — slice occurrence maps are *not* cached,
-they are candidate-specific — and the sim table built as the Gram
-product `F · Fᵀ` over fixed-length **f32** feature rows — dense,
-branch-free inner loops LLVM autovectorizes; v1's one-hot features make
-the build an O(nnz) scatter (µs), a feature-rich v2 at n_sit = 1024 is
-10⁶ mul-adds ≈ ms.
+they are candidate-specific — and one `φ` **f32 feature row per
+interned situation** (linear memory; the n_sit² table is gone by owner
+round 7 — `sim` is a dot over two cache-resident rows, branch-free,
+LLVM-autovectorizable, `sim_call`-bench-pinned ns cost).
 
-*Per selection* (the hot path, kept tiny): event log → net-impulse
-vectors `I_w`, `I_v` (incremental — only the finished trial's new events
-touch them), `W`, `V` = two dense matvecs over the table, then one
-O(len) counting pass per **candidate slice** over the cached `SitId`
-sequences — overlapping slices share no counting, by construction.
+*Per selection* (the hot path, kept tiny): event log → **sparse**
+impulse vectors `I_w`, `I_v` (incremental — only the finished trial's
+new events touch them; the nonzero support is "the situations the user
+actually fails or crawls through", small and shrinking with decay).
+`W`/`V` are then computed lazily **once per distinct situation** across
+all candidates into an `n_sit`-sized f64 scratch array with a
+generation stamp — array indexing, no hashing — each costing
+`|support|` on-the-fly sim dots. Finally the per-candidate O(len)
+counting pass over the cached `SitId` sequences reads those slots —
+overlapping slices share no counting, by construction.
+
+Total sim calls per selection ≈ `distinct situations across candidates
+× impulse support` — for v1's digraph space both factors are hundreds
+even with years of history ⇒ 10⁴–10⁵ dots ⇒ µs-scale; it is only the
+near-bijective situation space that pushes this toward the medoid
+regime below.
 
 Measured seed-corpus budget (2026-12-16): 108 texts · 668 paragraphs ·
 182,868 chars → 3,703 paragraph-aligned slices, 3.6 M char visits per
@@ -471,11 +491,11 @@ hatch when the corpus grows, never a v1 requirement.
 **Optional k-medoids compression (owner round 6).** The exact pipeline
 above relies on `identify` actually reducing. In the worst case the
 reduction approaches a **bijection** (one situation per context — e.g.
-rich trigram+index situations): then n_sit ≈ #contexts, the dense table
-is infeasible, and a raw fit sums *slices × slice-situations ×
-memory-weaknesses* dissimilarities — a triple product that reaches 10⁹+
-easily. The sanctioned answer is clustering **both sides of the kernel**
-around medoids:
+rich trigram+index situations): then n_sit ≈ #contexts, the per-slice
+situation sets are long, and even the memoized exact path pays
+*distinct slice situations × impulse support* on-the-fly dots — 10⁸+
+once history broadens. The sanctioned answer is clustering **both sides
+of the kernel** around medoids:
 
 - **memory side** — the situations with nonzero net impulse (`I_w`/`I_v`)
   cluster into **m medoids**; a cluster carries summed weights
@@ -502,9 +522,11 @@ around medoids:
   likewise for m); if even k_max misses ε, that slice falls back to
   exact O(len) scoring — the approximation is always optional, never
   silently lossy;
-- **mode flag** `off | auto | force`, default `auto`: `off` while
-  n_sit ≤ table-gate (exact is cheaper *and* exact), clustering kicks in
-  above it; `force` exists for benches and approximation-error studies
+- **mode flag** `off | auto | force`, default `auto`: `off` while the
+  per-selection call estimate (candidate distinct situations × impulse
+  support) fits the call budget — exact is both cheaper *and* exact
+  there — clustering engages above it; `force` exists for benches and
+  approximation-error studies
   (the `score_slices` bench gains a near-bijective synthetic-identify
   variant running both modes side by side);
 - v1 (digraphs, n_sit a few hundred) runs the exact path end to end —
@@ -512,15 +534,15 @@ around medoids:
   tuning phase will want, not v1 complexity. It lives in the stats
   crate behind a module boundary (`score::medoid`).
 
-Budgets live in **benches**, not prose: `sim_table_build` (n_sit 1024 in
-few ms), `score_slices` (all seed-corpus slices × 100k synthetic events,
-plus the forced-medoids near-bijective variant; band ≤ 5 ms, full ≤
-50 ms, release), `identify_corpus` (full seed corpus pass in tens of
-ms). Decay cutoff (drop events below ~0.1% weight) keeps #events bounded
-as the log grows.
+Budgets live in **benches**, not prose: `sim_call` (per-dot cost,
+target ≤ a hash lookup), `score_slices` (all seed-corpus slices × 100k
+synthetic events, plus the forced-medoids near-bijective variant; band
+≤ 5 ms, full ≤ 50 ms, release), `identify_corpus` (full seed corpus
+pass in tens of ms). Decay cutoff (drop events below ~0.1% weight)
+keeps #events bounded as the log grows.
 
 Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `gain`, `novel_boost`, `τ_rec`,
-`k_max`/`m_max`/`ε` and the medoid table-gate, plus the `sim` field
+`k_max`/`m_max`/`ε` and the medoid call-budget, plus the `sim` field
 weights) live in one `Tunables` struct with the
 doc-defaulted values above; the config screen exposes `gain`
 (off/low/mid/high) — the rest stay file-untouched constants this feature
@@ -599,14 +621,15 @@ Milestone 3 — weakness recommender:
       `TYPETRAINER_KEYBOARD` JSON loader, `unknown` bucket for unmapped
       chars; tests: known finger/pos, override file, unknown char,
       cache-key change forces rebuild.
-- [ ] `sim` as feature kernel: fixed-len f32 `sim_features`, dense
-      branch-free Gram `F·Fᵀ` table build; tests: symmetric, bounded,
-      self-sim 1, exact values (same digraph 1 · same target other prev
-      ⅔ · same letter other case + same prev ⅔ · same prev only ⅓ ·
-      nothing 0); keyboard feature dims (hand-alternation, same-finger
-      reuse, key distance) added to φ, verified with a synthetic
-      profile.
-- [ ] `WeaknessModel` (net-impulse vec → sim matvec → per-situation
+- [ ] `sim` as feature kernel: fixed-len f32 `sim_features`, on-the-fly
+      dot (no pairwise table, round 7), branch-free and SIMD-friendly;
+      tests: symmetric, bounded, self-sim 1, exact values (same digraph
+      1 · same target other prev ⅔ · same letter other case + same prev
+      ⅔ · same prev only ⅓ · nothing 0); keyboard feature dims
+      (hand-alternation, same-finger reuse, key distance) added to φ,
+      verified with a synthetic profile; `sim_call` bench ≤ hash lookup.
+- [ ] `WeaknessModel` (net-impulse vec → sparse on-the-fly sim dots with
+      per-situational scratch memo → per-situation
       clamp → occurrence-weighted `fit_w`) with property tests: recent>old
       fail; repeat fail compounds; success dampens but doesn't erase; old
       fail → 0; dissimilar history contributes nothing; `ω = n^γ`
@@ -633,13 +656,14 @@ Milestone 3 — weakness recommender:
       Verify: TestBackend + engine tests on sliced sessions.
 - [ ] Optional medoids (`score::medoid`): PAM on `1 − sim`, slice-side
       clusterings cached at load, memory-side incremental medoids,
-      `off | auto | force` gate above the table threshold; tests:
+      `off | auto | force` gate on the pair-call budget; tests:
       exact-vs-approximated fits within ε on synthetic logs, exact
       fallback when ε unreachable, incremental update ≈ full rebuild
       after two finished trials.
 - [ ] `benches/` in stats: `identify_corpus` (seed corpus pass),
-      `sim_table_build` (synthetic n_sit 1024 features), `score_slices`
-      (all 3,703 seed slices × 100k synthetic events); budgets in
+      `sim_call` (one dot, target ≤ hash lookup), `score_slices`
+      (all 3,703 seed slices × 100k synthetic events, exact +
+      forced-medoids variants); budgets in
       comments (band ≤ 5 ms, full ≤ 50 ms, release). Verify:
       `cargo bench` runs clean in the dev shell.
 - [ ] Wire into `App`: model built from loaded log at startup, updated in
