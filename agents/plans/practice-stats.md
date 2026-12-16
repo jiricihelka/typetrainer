@@ -48,7 +48,11 @@ Agreed in the scope phase; keep statuses current through implementation
 - Owner refinements same day: round 2 — similarity kernel, fit as
   situation×event sum; round 3 — similarity lives on the **reduced**
   situations (speed), **occurrence counts** in the fit, and every bit of
-  it in a **separate stats crate** with real tests *and* benchmarks.
+  it in a **separate stats crate** with real tests *and* benchmarks;
+  round 4 — `identify`+`sim` are *the* tuning surface with split cost
+  contracts (identify slow/precomputable, sim vectorizable/quadratic),
+  keyboard layout + finger assignments as static input with an English
+  default, configurable.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -165,24 +169,30 @@ have never been typed.
 
 The algorithm exposes exactly **three tuning functions**, applied in a
 fixed pipeline — `context →identify→ situation →sim→ kernel →fit→ text`
-— and the rest of the model is functionally agnostic about them (owner
-formalizations: round 2, whatever a situation is the model must state
-**how similar two situations are**; round 3, that similarity lives on
-the *situations themselves*, and `context ⇒ situation` is **reductive**
-— many contexts collapse into one situation, and everything downstream
-costs O(#situations), not O(#keystrokes)):
+— and the **main tuning surface is `identify` together with its
+associated `sim`** (owner round 4); `importance` is secondary, and the
+rest of the model is functionally agnostic about all three. The two main
+knobs carry *deliberately different performance contracts*:
+`identify` may be slow (runs only in the precompute pass), `sim` must be
+very fast and vectorizable (derived n_sit² times when the kernel table
+is built):
 
 ```rust
-/// REDUCTION: context -> situation. What it collapses, sim can never
-/// distinguish — identify sets the model's fidelity ceiling.
-pub fn identify(&StaticContext) -> Situation;     // hashable + internable
+/// MAIN KNOB #1 — REDUCTION: context -> situation. MAY BE SLOW: it runs
+/// once per keystroke-context and once per corpus char, both only in the
+/// load-time precompute pass (cache key: identify-version +
+/// keyboard-profile). What it collapses, sim can never distinguish.
+pub fn identify(&StaticContext, &KeyboardProfile) -> Situation;
 
-/// Weights one outcome event given the full trial context.
+/// Weights one outcome event given the full trial context (secondary).
 pub fn importance(&TrialContext, ok: bool) -> f64;
 
-/// Similarity of two SITUATIONS, in [0, 1]: 1 = same, 0 = unrelated.
-/// (Equivalently a distance 1 - sim; the model only ever uses sim.)
-pub fn sim(&Situation, &Situation) -> f64; // v1 symmetric
+/// MAIN KNOB #2 — similarity between SITUATIONS, in [0, 1], built as a
+/// feature-vector kernel: fixed-length f32 features, similarity = their
+/// weighted dot product. The whole n_sit² table is then a Gram product
+/// F · Fᵀ — plain dense arithmetic, autovectorizable, no strings, no
+/// hashing, no branches in the inner loop.
+pub fn sim_features(&Situation, &KeyboardProfile) -> &[f32]; // fixed len K
 ```
 
 - `identify` is where the model compresses: distinct situations are
@@ -190,34 +200,76 @@ pub fn sim(&Situation, &Situation) -> f64; // v1 symmetric
   digraphs, a few hundred), so the sim matrix, event aggregation and
   per-text counts are all fixed-size cheap structures. It also serves
   as the display identity of the weakest-situations stats list.
-  **v1**: `(prev1 lowercased or ∅, target case-sensitive)` — the
-  digraph model. Raising granularity (trigrams, word state) is an
-  `identify`+`sim` pair revision; history re-scores on load.
+  **v1**: key = `(prev1 lowercased or ∅, target case-sensitive)` — the
+  digraph model; the keyboard profile is accepted but used only for
+  feature extraction in `sim`. Since identify may be slow, the natural
+  v2 territory opens up: reduce whole situations into *keyboard classes*
+  (e.g. all same-finger-reuse transitions into one "awkward" situation)
+  — a revision of this one function + its sim features. Raising
+  granularity (trigrams, word state) is likewise an `identify`+`sim`
+  pair revision; history re-scores on load.
 - `importance` multiplies each outcome impulse in the weakness sum.
   **v1**: 1.0 everywhere, except a failure with `since_error <= 3` counts
   2.0 — an error while already stumbling is the strongest weakness signal.
   (Whitespace keystrokes never enter the model at all.)
-- `sim` decides how much one situation's history rubs off on another,
-  and because its domain is the *situation set*, the entire pairwise
-  kernel is a **dense table computed once** (nSit² f64 — a few hundred
-  KB worst case) rather than a per-call function of contexts. **v1**
-  over digraph situations, target-dominant:
+- `sim` v1 expressed as exactly such a feature vector — three scaled
+  one-hot blocks:
 
   ```
-  sim(A, B) = ( 2·tc(A.target, B.target) + eqp(A.prev, B.prev) ) / 3
-  tc  = 1 same char · 0.5 same letter, different case · 0 else
-  eqp = both ∅ ⇒ 1 · one ∅ ⇒ 0 · else prev chars equal (already lower)
+  φ(s) = [ √⅓·onehot(lower(target)) ∥ √⅓·onehot(target) ∥ √⅓·onehot(prev ∪ {∅}) ]
+  sim(A, B) = ⟨φ(A), φ(B)⟩
   ```
 
-  Symmetric, bounded, self-sim 1. Failing `…q|u…` transfers at full
-  strength to every other `qu`, at ⅔ to same-target situations (any
-  `X|u`), at ⅓ to same-prev (`q|z`) — weakness bleeds along the habits
-  it actually shares. The context fields identify collapses (`after`,
-  `before[0]`, `word`, `index`) are invisible to sim by construction;
-  the speed-for-fidelity trade is an open question, not an oversight.
-- Because all three are pure functions of persisted data, the whole
-  history can be re-scored under new versions at any time
-  (recompute-on-load).
+  which reproduces the intended transfer exactly: same digraph **1**,
+  same target other prev (or same letter, other case) **⅔**, same prev
+  only **⅓**, nothing shared **0**. Symmetric, bounded, self-sim 1 by
+  construction. Failing `…q|u…` transfers at full strength to every
+  other `qu`, at ⅔ to any `X|u`, at ⅓ to `q|z` — weakness bleeds along
+  the habits it actually shares. Table build for v1's one-hot features
+  degenerates to an O(nnz) scatter (microseconds); a feature-rich v2 is
+  a true GEMM. The context fields identify collapses (`after`,
+  `before[0]`, `word`, `index`) are invisible to sim unless the new
+  identify puts them back into the situation — the speed-for-fidelity
+  trade stays an open question, not an oversight.
+- Because all three are pure functions of persisted data *plus the
+  keyboard profile*, the whole history re-scores under new versions at
+  any time (recompute-on-load).
+
+#### `KeyboardProfile` — static keyboard input (owner round 4)
+
+A data description of how the user's keyboard is typed, feeding **both**
+main knobs as a static input:
+
+- **per char**: key position (col, row), hand, and the touch-typing
+  finger assigned to it;
+- **per bigram (optional override)**: "what fingers for what key
+  combination" — combos whose real fingering deviates from the
+  per-char defaults;
+- **derived features** used in `sim_features`: hand alternation,
+  same-finger reuse, key distance — added as extra feature dimensions,
+  which is what makes a keyboard-aware similarity *just more features*
+  in the same Gram build, no new machinery.
+
+Rules:
+
+- **Default**: US-QWERTY touch-typing table (home row `asdfjkl;`,
+  standard finger assignment) as const data in the stats crate — zero
+  configuration for English.
+- **Configurable**: `TYPETRAINER_KEYBOARD=/path/profile.json` —
+  `{ "name": "dvorak-jir", "keys": { "a": { "finger": "left-pinky",
+  "pos": [0,1] }, … }, "bigrams": { "gh": "right-index-right-middle" } }`,
+  parsed with the existing serde_json (no new dependency). A char with
+  no entry lands in an `unknown` finger/position class — sim treats
+  that class as a distinct bucket, so non-English corpus chars degrade
+  gracefully instead of crashing.
+- The profile name + content hash joins the **cache key** of every
+  precomputed artifact (situation interning, sim table, text maps):
+  switching layout re-derives everything on next start.
+- Per-language defaults keyed by the corpus's `meta.language` are the
+  natural follow-up (the language data already exists); this feature
+  ships the default + the env override.
+- The profile never touches `importance` — that function is about
+  run-time behaviour, not the board.
 
 Attribution: `fn events(text: &str, keys: &[Key]) -> Vec<SituationEvent>`
 walks the keylog via `pos` — backspace-safe by construction — builds each
@@ -351,19 +403,28 @@ metric(text) = filter.weight(text)                  // existing sliders
   display, the stochastic sampling keeps the corpus varied (owner spec:
   "the metric then decides probability of each entry").
 
-**Cost of the kernel.** The situation reduction turns selection into a
-tiny fixed pipeline, run once per trial (not per keystroke):
+**Precompute vs hot path (owner round 4).** The cost contracts of the
+knobs are deliberately split:
 
-1. event log → net-impulse vectors `I_w`, `I_v` — O(#events), computed
-   incrementally at load and after each finished trial;
-2. `W`, `V` = two dense matvecs over the precomputed `n_sit²` sim matrix
-   — n_sit is a few hundred for English digraphs, so ~10⁵ mul-adds;
-3. every survivor text → one pass over its `(SitId, count)` map.
+*Once per load* — or whenever the cache key
+(`identify-version × sim-version × keyboard-profile`) changes:
+`identify` over all history keystrokes and all 108 corpus texts (a slow
+identify is fine here), the `(SitId, count)` text maps cached per
+(text content hash, cache key), and the sim table built as the Gram
+product `F · Fᵀ` over fixed-length **f32** feature rows — dense,
+branch-free inner loops LLVM autovectorizes; v1's one-hot features make
+the build an O(nnz) scatter (µs), a feature-rich v2 at n_sit = 1024 is
+10⁶ mul-adds ≈ ms.
 
-The whole 108-text rescoring is microseconds on step 3 and milliseconds
-worst-case end-to-end — a budget pinned by the `score_corpus` **bench**,
-not by this prose (see Crate placement). Decay cutoff (drop events below
-~0.1% weight) keeps #events bounded as the log grows.
+*Per selection* (the hot path, kept tiny): event log → net-impulse
+vectors `I_w`, `I_v` (incremental — only the finished trial's new events
+touch them), `W`, `V` = two dense matvecs over the table, one pass over
+each survivor's `(SitId, count)` map.
+
+Budgets live in **benches**, not prose: `sim_table_build` (n_sit 1024 in
+few ms), `score_corpus` (108 texts × 100k synthetic events in ms),
+`identify_corpus` (full seed corpus pass in tens of ms). Decay cutoff
+(drop events below ~0.1% weight) keeps #events bounded as the log grows.
 
 Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `gain`, `novel_boost`, `τ_rec`,
 plus the `sim` field weights) live in one `Tunables` struct with the
@@ -381,7 +442,8 @@ doc-defaulted values above; the config screen exposes `gain`
   Scrollable — fixtures multi-paragraph per the render-test gotcha.
 - Results screen: personal best / session best delta line for the text
   just typed, plus the "why this text" factor line (M3).
-- Footer/help (`?`) documents `s`, `--reset-history`, data file location.
+- Footer/help (`?`) documents `s`, `--reset-history`, data file location
+  and the `TYPETRAINER_KEYBOARD` override.
 
 ## Dependencies
 
@@ -425,8 +487,9 @@ Milestone 1 — history store:
 Milestone 2 — stats views:
 - [ ] Context records + attribution walk in stats: `(text, keys) →
       Vec<TrialContext>` (incl. `latency` from consecutive keylog
-      timestamps), `identify()` + dense interning and `importance()` v1,
-      engine-driven integration test.
+      timestamps), `identify(&StaticContext, &KeyboardProfile)` v1 +
+      dense interning + `importance()` v1, `(SitId, count)` text maps
+      cached per content hash, engine-driven integration test.
 - [ ] Aggregations in stats: per-text (attempts, best/avg wpm, last seen),
       per-category rollup, situation ranking at `now` (W/V fields +
       baseline `R(T)`), weekly trend buckets. Clock-free. Verify: unit
@@ -437,10 +500,17 @@ Milestone 2 — stats views:
 - [ ] Results screen personal-best line. Verify: TestBackend.
 
 Milestone 3 — weakness recommender:
-- [ ] `sim()` v1 over **situations** + precomputed dense `n_sit²` matrix;
-      tests: symmetric, bounded [0,1], self-sim 1, exact values (same
-      target+prev 1 · same target only ⅔ · same prev only ⅓ · nothing
-      shared 0), case half-credit on target.
+- [ ] `KeyboardProfile`: default US-QWERTY touch-typing const table,
+      `TYPETRAINER_KEYBOARD` JSON loader, `unknown` bucket for unmapped
+      chars; tests: known finger/pos, override file, unknown char,
+      cache-key change forces rebuild.
+- [ ] `sim` as feature kernel: fixed-len f32 `sim_features`, dense
+      branch-free Gram `F·Fᵀ` table build; tests: symmetric, bounded,
+      self-sim 1, exact values (same digraph 1 · same target other prev
+      ⅔ · same letter other case + same prev ⅔ · same prev only ⅓ ·
+      nothing 0); keyboard feature dims (hand-alternation, same-finger
+      reuse, key distance) added to φ, verified with a synthetic
+      profile.
 - [ ] `WeaknessModel` (net-impulse vec → sim matvec → per-situation
       clamp → occurrence-weighted `fit_w`) with property tests: recent>old
       fail; repeat fail compounds; success dampens but doesn't erase; old
@@ -460,7 +530,8 @@ Milestone 3 — weakness recommender:
       tests incl. a text with only near-miss situations scoring nonzero,
       a repeated weakness situation outweighing a single one, and a text
       boosted by pure speed deficit (slow but error-free).
-- [ ] `benches/` in stats: attribution throughput, sim-table build,
+- [ ] `benches/` in stats: `identify_corpus` (seed corpus pass),
+      `sim_table_build` (synthetic n_sit 1024 features),
       `score_corpus` (108 texts × 100k synthetic events); agreed budgets
       in comments. Verify: `cargo bench` runs clean in the dev shell.
 - [ ] Wire into `App`: model built from loaded log at startup, updated in
@@ -492,10 +563,12 @@ Milestone 3 — weakness recommender:
   fitted; `after`, `before[0]`, `word` and `index` are **unreachable**
   because identify v1 collapses them (should failing `the` rub off on
   `their`? only a richer situation can say) — that is the round-3
-  speed-for-fidelity trade, watch it in real logs; a
-  **keyboard-distance** target term (adjacent keys fail alike) is the
-  natural upgrade but needs a per-layout key table, and the corpus is
-  already keyed by language, so the data for "which keyboard" exists.
+  speed-for-fidelity trade, watch it in real logs. Keyboard terms ship
+  as optional φ dimensions (round 4): open is *which* finger table the
+  US default encodes (standard touch-typing method vs measured user
+  data), whether keyboard classes should also enter `identify` (a
+  same-finger-reuse situation of its own) or stay pure sim features, and
+  per-language layout packs keyed by `meta.language`.
 - **Occurrence weight shape**: `ω = n^γ`, γ 0.5, is a reasoned middle
   between set (γ=0) and raw count (γ=1); alternatives worth a bench +
   feel check once logs exist: saturating `1 - e^(-n/n_sat)`, and whether
