@@ -8,10 +8,11 @@ Created: 2026-12-16
 typetrainer remembers every trial on disk, turns that history into a
 statistical **weakness model** (a "situation" = a character typed in a
 context; failed situations weigh, recent ones weigh more, repeated failures
-compound, successes dampen past failures), and lets selection sample texts
-by how well they train the user's current weaknesses — blended with the
-existing filter/slider weights. A stats overlay and enriched results screen
-expose the history.
+compound, successes dampen past failures) **and a speed model** over the
+same situations (how much slower than the user's own baseline they get
+typed), and lets selection sample texts by how well they train the user's
+current needs — blended with the existing filter/slider weights. A stats
+overlay and enriched results screen expose the history.
 
 ## Milestones
 
@@ -22,7 +23,7 @@ Agreed in the scope phase; keep statuses current through implementation
 | --- | --- | --- |
 | 1 | History store: attempt log persisted to the XDG data dir, crash-tolerant, clock-free core types | planned |
 | 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | planned |
-| 3 | Weakness recommender: recency-decayed weakness model → per-text weakness factor → selection metric → sampling probability | planned |
+| 3 | Weakness recommender: recency-decayed deficit model (correctness **and speed** layers) → per-text need factor → selection metric → sampling probability | planned |
 
 ## Context
 
@@ -105,19 +106,27 @@ pub struct TrialContext {
     pub after: Option<char>,       // the one char after the target
     pub since_error: u8,     // keystrokes since the last failed keystroke,
                              // capped; u8::MAX (255) = none (yet)
+    pub latency: Option<f64>,// seconds since the previous logged
+                             // keystroke; None at trial start (no previous)
     pub word: String,        // the word being typed (full word in the text
                              // containing `index`)
     pub index: usize,        // char index in the written text
 }
 
-/// The pure-text part: `TrialContext` minus `typed` and `since_error`.
+/// The pure-text part: `TrialContext` minus the run-time measurements
+/// (`typed`, `since_error`, `latency`).
 pub struct StaticContext { /* target, before, after, word, index */ }
 ```
 
 All fields are reconstructible offline from `(text, keys)` by the
 attribution walk (typed chars come from failure entries; `since_error` is
-recounted from the keylog; word/index from the text), so persisting the
-full trial context is unnecessary — the log stays minimal.
+recounted from the keylog; `latency` is the delta of consecutive keylog
+timestamps; word/index from the text), so persisting the full trial
+context is unnecessary — the log stays minimal. Latency in particular
+costs **zero storage**: the keylog timestamps already carry it. The split
+between the two records is exactly text-derived vs run-time-derived,
+which is what keeps `StaticContext` computable for *candidate* texts that
+have never been typed.
 
 The algorithm exposes exactly **two tuning functions**, and the rest of the
 model is functionally agnostic about them:
@@ -143,14 +152,25 @@ pub fn importance(&TrialContext, ok: bool) -> f64;
 - Because both are pure functions of persisted data, the whole history can
   be re-scored under new versions at any time (recompute-on-load).
 
-Attribution: `fn events(text: &str, keys: &[Key]) -> Vec<(SituationKey,
-bool, f64)>` walks the keylog via `pos` — backspace-safe by construction —
-builds each `TrialContext`, and applies the two functions. Validated
+Attribution: `fn events(text: &str, keys: &[Key]) -> Vec<SituationEvent>`
+walks the keylog via `pos` — backspace-safe by construction — builds each
+`TrialContext` and applies `identify`/`importance`:
+
+```rust
+pub struct SituationEvent {
+    pub key: SituationKey,
+    pub ok: bool,
+    pub imp: f64,             // importance(context, ok)
+    pub latency: Option<f64>, // from the trial context
+}
+```
+
+Both model layers consume this one event stream. Attribution is validated
 against a `Session` driven by synthetic keystrokes (integration test in
 core), never hand-written keylogs, so engine semantics cannot silently
 drift from the model.
 
-### Weakness math (M3)
+### Weakness math (M3) — correctness layer
 
 For situation `s` at query time `T`, over its attributed events
 `(t_i, ok_i, imp_i)` (impulses weighted by `importance`):
@@ -167,16 +187,59 @@ W(s) = max(0, Σ_i imp_i · e^(-(T - t_i)/τ) · (ok_i ? -κ : +1))
   correctly, the importance of past failures decreases"),
 - W < 0 is clamped to 0: a clean situation simply isn't a weakness.
 
-Per-text weakness factor: map the text's own static contexts through
-`identify` to its situation set `S(text)` (deduplicated), then
+### Speed math (M3) — latency layer
+
+The same events carry `latency`, so each situation also has a latency
+sample set. Slowness is always **relative to the user's own baseline**,
+never an absolute ms target:
 
 ```
-w(text) = Σ_{s ∈ S(text)} W(s) / sqrt(char_len(text))
+R(T)  = weighted median of latency of all correct keystrokes,
+        weights e^(-(T - t_i)/τ_v)          // the user's reference speed
+d_i   = max(0, lat_i / R(T) - 1)            // relative slowness of event i
+V(s)  = conf(s) · ( Σ_i e^(-(T - t_i)/τ_v) · d_i  /  Σ_i e^(-(T - t_i)/τ_v) )
+conf(s) = n_d(s) / (n_d(s) + n₀),  n_d(s) = Σ_i e^(-(T - t_i)/τ_v)
 ```
+
+- **Baseline `R(T)`**: time-decayed weighted median over *correct*
+  keystroke latencies of the whole log (~15 lines: sort, accumulate
+  weights to half). Median rather than mean because thinking pauses make
+  latency heavy-tailed; the decay keeps the baseline tracking the user's
+  current speed as they improve.
+- **v1: only correct keystrokes contribute latency events.** A failed
+  keystroke and its correction inflate latency, but that damage is already
+  counted by W — V measures how smoothly the situation is typed *when it
+  goes right*. (Open question below.)
+- **V(s) is a decayed mean, not an impulse sum**: slowness is a standing
+  property of a situation, not an accumulating event — being slow twice
+  doesn't make you twice as slow, and one glacial keystroke of a rare
+  situation must not outrank a constantly-slow common one.
+- **Confidence `conf`** is what thin samples buy: n₀ = 3 decayed samples
+  reaches 0.5; a situation seen once slowly gets V halved; unseen → 0.
+- No events → V = 0: never-typed and typed-fast situations are equally
+  non-deficits for this layer (novelty is handled by the history factor).
+- τ_v default 14 days, separate from the correctness τ so each layer can
+  forget at its own pace once real data says they should.
+
+### Combined need (M3)
+
+```
+D(s) = W(s) + speed_gain · V(s)                    // per-situation deficit
+
+d(text) = Σ_{s ∈ S(text)} D(s) / sqrt(char_len(text))
+```
+
+with `S(text)` = the text's situation set: its static contexts mapped
+through `identify` (deduplicated). This is where `identify`'s static
+input pays off — candidate texts score on both layers without any
+run-time state. `speed_gain` default 1.0 keeps the two layers
+commensurate (both are roughly unit-scale: W in impulses, V in fractions
+of baseline slowness × confidence).
 
 `sqrt` length normalization keeps a long text from winning by sheer
 situation count while still preferring it over a short text with identical
-hit density.
+hit density. The stats overlay shows W, V and D per situation, so the two
+layers stay separately inspectable even though selection sees only D.
 
 ### Selection integration (M3)
 
@@ -186,7 +249,7 @@ weights). The pipeline per selection:
 ```
 metric(text) = filter.weight(text)                  // existing sliders
              × history(text)                        // recency & novelty
-             × (1 + gain · w(text) / w_max)         // weakness, w_max = max over survivors
+             × (1 + gain · d(text) / d_max)         // need, d_max = max over survivors
 ```
 
 - `history(text) = (1 + visits(text))^-0.5 · (1 + novel_boost·[never tried])`
@@ -195,7 +258,7 @@ metric(text) = filter.weight(text)                  // existing sliders
   (`τ_rec` default 10 min, so a text just typed is unlikely to repeat
   immediately).
 - `gain` = the user dial: `0` = today's behavior, default `1`, high =
-  weakness-dominant. Cold start (no history): `w ≡ 0`, history factor ≡ 1,
+  need-dominant. Cold start (no history): `D ≡ 0`, history factor ≡ 1,
   selection is bit-identical to `text-corpus` behavior.
 - Survivor list is sorted by metric descending (surfaced in a "why this
   text" line on results: title, rank, dominant factor), then **sampled
@@ -203,18 +266,19 @@ metric(text) = filter.weight(text)                  // existing sliders
   display, the stochastic sampling keeps the corpus varied (owner spec:
   "the metric then decides probability of each entry").
 
-Tunables (`τ`, `κ`, `gain`, `novel_boost`, `τ_rec`) live in one `Tunables`
-struct with the doc-defaulted values above; the config screen exposes
-`gain` (off/low/mid/high) — the rest stay file-untouched constants this
-feature (open question: config file is a separate feature).
+Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `n₀`, `gain`, `novel_boost`,
+`τ_rec`) live in one `Tunables` struct with the doc-defaulted values
+above; the config screen exposes `gain` (off/low/mid/high) — the rest stay
+file-untouched constants this feature (open question: config file is a
+separate feature).
 
 ### UI surfaces (M2, M3)
 
 - `Overlay::Stats` (key `s` from Config; also openable from results):
   overall trend (best/avg WPM by week, braille sparkline), per-category
-  table (attempts, avg WPM, avg acc), weakest-situations list, recent
-  attempts list. Scrollable — fixtures multi-paragraph per the render-test
-  gotcha.
+  table (attempts, avg WPM, avg acc), weakest-situations list ranked by D
+  with W / V / latency-vs-baseline columns, recent attempts list.
+  Scrollable — fixtures multi-paragraph per the render-test gotcha.
 - Results screen: personal best / session best delta line for the text
   just typed, plus the "why this text" factor line (M3).
 - Footer/help (`?`) documents `s`, `--reset-history`, data file location.
@@ -252,11 +316,13 @@ Milestone 1 — history store:
 
 Milestone 2 — stats views:
 - [ ] Context records + attribution walk in core: `(text, keys) →
-      Vec<TrialContext>`, `identify()` v1 (digraph + fallback threshold)
-      and `importance()` v1, engine-driven integration test.
+      Vec<TrialContext>` (incl. `latency` from consecutive keylog
+      timestamps), `identify()` v1 (digraph + fallback threshold) and
+      `importance()` v1, engine-driven integration test.
 - [ ] Aggregations in core: per-text (attempts, best/avg wpm, last seen),
-      per-category rollup, weakest-situation ranking at `now`, weekly
-      trend buckets. Clock-free. Verify: unit tests with synthetic logs.
+      per-category rollup, weakest-situation ranking at `now` (W, V, D +
+      baseline `R(T)`), weekly trend buckets. Clock-free. Verify: unit
+      tests with synthetic logs.
 - [ ] `Overlay::Stats` rendering (trend sparkline, category table, weakest
       situations, recent attempts) + `s` binding + help legend. Verify:
       TestBackend fixtures with scrolled/multi-paragraph content.
@@ -266,11 +332,17 @@ Milestone 3 — weakness recommender:
 - [ ] `WeaknessModel` (impulse accumulation + decay, clamp) with property
       tests: recent>old fail; repeat fail compounds; success dampens but
       doesn't erase; old fail → 0.
-- [ ] `score.rs`: `text_situations`, `w(text)`, `history(text)`,
+- [ ] `SpeedModel` (baseline `R(T)` weighted median, relative slowness,
+      decayed mean × confidence) with property tests: slow-vs-baseline
+      situation > fast one; failures add no latency events; baseline
+      tracks improvement (recent data outweighs old); thin samples shrink
+      V via `conf`; no events → 0.
+- [ ] `score.rs`: `text_situations`, `D(s)`, `d(text)`, `history(text)`,
       `selection_weights(corpus, &Filter, &Tunables, &Attempts, now)`;
       refactor `select.rs` sampler to accept weights. Verify: cold-start
       test equals current selection distribution (fixed seed), weighting
-      property tests.
+      property tests (incl. a text boosted by pure speed deficit — slow
+      but error-free — not only by errors).
 - [ ] Wire into `App`: model built from loaded log at startup, updated in
       memory after each trial (disk stays the source of truth); config dial
       for `gain`; "why this text" line on results. Verify: app-level tests
@@ -299,9 +371,26 @@ Milestone 3 — weakness recommender:
   single-digit MB. No rotation this feature; open question: prune raw
   `keys` of trials older than N days once aggregation is cached (keep
   aggregates, drop raw).
-- Tunable values (τ 14 d, κ 0.7, τ_rec 10 min, novel_boost, sqrt
-  normalization, stumbling-chain ≤3 ⇒ ×2) are reasoned defaults, not
-  fitted — revisit after the owner has real history; every formula lives
-  in one module with tests.
+- **Latency semantics (v1)**: seconds since the previous logged keystroke
+  *within the same trial*; `None` at trial start ⇒ first keystrokes are
+  not speed events. Engine elapsed time already excludes away-pauses, but
+  mid-trial thinking pauses inflate latency — the weighted-median
+  baseline plus relative slowness absorbs moderate outliers; open
+  question: cap `d_i` (e.g. at 2.0) or discard latencies above ~1 s as
+  thinking rather than typing.
+- **Speed events are correct keystrokes only (v1)**: failed-then-corrected
+  latency is already charged to W; alternatives (count the correction
+  discounted, or count nothing at all in stumbling chains) are for the
+  tuning phase.
+- **Whitespace keystrokes stay excluded from both layers (v1)** —
+  inter-word rhythm may be informative once real logs exist; the
+  exclusion currently lives where `identify`/attribution skip them.
+- **`importance` does not weight latency impulses (v1)** — W and V stay
+  independent channels; letting stumbling chains also count against speed
+  would be a third knob, deliberately not taken yet.
+- Tunable values (τ 14 d, τ_v 14 d, κ 0.7, speed_gain 1.0, n₀ 3,
+  τ_rec 10 min, novel_boost, sqrt normalization, stumbling-chain ≤3 ⇒ ×2)
+  are reasoned defaults, not fitted — revisit after the owner has real
+  history; every formula lives in one module with tests.
 - A future config file (persisting dial settings) is explicitly out of
   scope — `gain` resets per run until then.
