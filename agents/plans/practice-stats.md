@@ -54,7 +54,9 @@ Agreed in the scope phase; keep statuses current through implementation
   keyboard layout + finger assignments as static input with an English
   default, configurable; round 5 — the candidate unit is a **slice** of
   a text, and **slices may only be cut at paragraph breaks** (blank
-  lines), never mid-paragraph or mid-word.
+  lines), never mid-paragraph or mid-word; round 6 — optional
+  **k-medoids** compression of both kernel sides (slice situations,
+  memory weaknesses) for the near-bijective reduction worst case.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -466,14 +468,60 @@ band per selection is therefore affordable **today**; a bounded pool of
 K slices per text (strided paragraph starts) is the pre-agreed escape
 hatch when the corpus grows, never a v1 requirement.
 
+**Optional k-medoids compression (owner round 6).** The exact pipeline
+above relies on `identify` actually reducing. In the worst case the
+reduction approaches a **bijection** (one situation per context — e.g.
+rich trigram+index situations): then n_sit ≈ #contexts, the dense table
+is infeasible, and a raw fit sums *slices × slice-situations ×
+memory-weaknesses* dissimilarities — a triple product that reaches 10⁹+
+easily. The sanctioned answer is clustering **both sides of the kernel**
+around medoids:
+
+- **memory side** — the situations with nonzero net impulse (`I_w`/`I_v`)
+  cluster into **m medoids**; a cluster carries summed weights
+  `Σ I_w`, `Σ I_v`. Recomputed incrementally: a finished trial assigns
+  its new situations to the existing medoids; a full PAM restart runs
+  only when drift exceeds ε or m changes;
+- **slice side** — each candidate slice's `(SitId, count)` multiset
+  clusters into **k medoids** carrying occurrence-count weights. Slices
+  are static, so these clusterings are **precomputed at load** (the
+  slow-knob budget), never per selection;
+- the fit then evaluates a `k × m` medoid-pair table per slice
+  (~10² dissimilarity calls) instead of `|S(σ)| × #weaknesses` (~10³ ×
+  10³):
+
+  ```
+  fit_w(σ) ≈ Σ_{a ≤ k} n_a · max(0, Σ_{b ≤ m} w_bʷ · sim(med_a, med_b))
+             / sqrt(len(σ))
+  ```
+
+- **quality control**: k-medoids runs (PAM) on `dist = 1 − sim`; sim
+  versions that want this path normalize φ to unit rows so dist is a
+  metric and the kernel error is bounded by the **cluster radius**. Per
+  slice take the smallest k ≤ k_max whose radius ≤ ε (memory side
+  likewise for m); if even k_max misses ε, that slice falls back to
+  exact O(len) scoring — the approximation is always optional, never
+  silently lossy;
+- **mode flag** `off | auto | force`, default `auto`: `off` while
+  n_sit ≤ table-gate (exact is cheaper *and* exact), clustering kicks in
+  above it; `force` exists for benches and approximation-error studies
+  (the `score_slices` bench gains a near-bijective synthetic-identify
+  variant running both modes side by side);
+- v1 (digraphs, n_sit a few hundred) runs the exact path end to end —
+  this machinery is the pre-built road for the granularity upgrades the
+  tuning phase will want, not v1 complexity. It lives in the stats
+  crate behind a module boundary (`score::medoid`).
+
 Budgets live in **benches**, not prose: `sim_table_build` (n_sit 1024 in
-few ms), `score_slices` (all seed-corpus slices × 100k synthetic events;
-band ≤ 5 ms, full ≤ 50 ms, release), `identify_corpus` (full seed corpus
-pass in tens of ms). Decay cutoff (drop events below ~0.1% weight) keeps
-#events bounded as the log grows.
+few ms), `score_slices` (all seed-corpus slices × 100k synthetic events,
+plus the forced-medoids near-bijective variant; band ≤ 5 ms, full ≤
+50 ms, release), `identify_corpus` (full seed corpus pass in tens of
+ms). Decay cutoff (drop events below ~0.1% weight) keeps #events bounded
+as the log grows.
 
 Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `gain`, `novel_boost`, `τ_rec`,
-plus the `sim` field weights) live in one `Tunables` struct with the
+`k_max`/`m_max`/`ε` and the medoid table-gate, plus the `sim` field
+weights) live in one `Tunables` struct with the
 doc-defaulted values above; the config screen exposes `gain`
 (off/low/mid/high) — the rest stay file-untouched constants this feature
 (open question: config file is a separate feature).
@@ -583,6 +631,12 @@ Milestone 3 — weakness recommender:
       engine starts at `start`, whole mode ends at `start + len`; status
       bar shows the range; the M1 record fields get real values.
       Verify: TestBackend + engine tests on sliced sessions.
+- [ ] Optional medoids (`score::medoid`): PAM on `1 − sim`, slice-side
+      clusterings cached at load, memory-side incremental medoids,
+      `off | auto | force` gate above the table threshold; tests:
+      exact-vs-approximated fits within ε on synthetic logs, exact
+      fallback when ε unreachable, incremental update ≈ full rebuild
+      after two finished trials.
 - [ ] `benches/` in stats: `identify_corpus` (seed corpus pass),
       `sim_table_build` (synthetic n_sit 1024 features), `score_slices`
       (all 3,703 seed slices × 100k synthetic events); budgets in
@@ -631,6 +685,14 @@ Milestone 3 — weakness recommender:
   minutes ago inside a still-fitting text) — v1 keeps history factors
   text-level. Song stanzas with internal blank lines produce many tiny
   slices; a min-length floor (e.g. 40 chars) may be wanted.
+- **Medoid parameters** (round 6): k/m/ε start as k_max = m_max = 16,
+  ε = 0.1 (radius in `1 − sim` units) — all to be calibrated against
+  first real granularity upgrade; slice-side stays full PAM while the
+  load budget allows (online leader clustering only if precompute
+  overruns); memory-side restart trigger (drift vs. every-N-trials) is
+  a tuning-phase call; future `sim` versions that want this path must
+  ship unit-normalized φ so `1 − sim` is metric enough for the radius
+  bound to mean anything.
 - **Occurrence weight shape**: `ω = n^γ`, γ 0.5, is a reasoned middle
   between set (γ=0) and raw count (γ=1); alternatives worth a bench +
   feel check once logs exist: saturating `1 - e^(-n/n_sat)`, and whether
