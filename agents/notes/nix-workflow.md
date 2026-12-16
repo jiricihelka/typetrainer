@@ -45,6 +45,29 @@ first).
   plain 404 narinfo — that is "build from source", not an outage. Retry.
 - See `nixfmt.md` for the formatter quirk.
 
+## `nix flake check` can pass without building anything
+
+It can print
+
+```
+running 0 flake checks...
+all checks passed!
+```
+
+which means every check derivation was **already valid in the store** — the
+`src` filter (a `sourceByRegex` list) decides what those derivations depend on,
+so commits that touch only `agents/`, `doc/`, `tools/` or `flake.nix` itself
+leave `packages`/`checks` byte-identical and nothing re-runs. Force the real
+thing while iterating:
+
+```sh
+nix build --no-link .#checks.x86_64-linux.clippy --rebuild
+nix build --no-link .#devShells.x86_64-linux.default   # dev shells are never in checks
+```
+
+(devShells are not checked at all, so a broken `packages = [ … ]` list there
+only shows up when you build it — e.g. after adding `pkgs.vhs`.)
+
 ## Checking whether a package exists in the locked nixpkgs
 
 Query `legacyPackages`, not the flake's top level:

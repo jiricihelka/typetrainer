@@ -52,9 +52,39 @@ fn seed_char_ok(c: char) -> bool {
     c == '\n' || ('\u{20}'..='\u{7e}').contains(&c)
 }
 
+/// True when a line is *nothing but* a bracketed label: a song section marker
+/// (`[Verse 1]`, `[Chorus 2X]`, `[Chorus:]`, `[Hook]`, `[Repeat]`) or a stage
+/// direction. Such a line is transcription scaffolding, not practice copy —
+/// you would be asked to type a label nobody wrote.
+///
+/// Deliberately a heuristic about *shape*, because the corpus contains code:
+/// a label is short, starts with a capital letter and holds only letters,
+/// digits, spaces, hyphens, apostrophes and dots, with an optional trailing
+/// colon. That keeps a Python line ending a list comprehension on its own
+/// (`[value for value in row]`), a shell test (`[ -f file ]`) and a citation
+/// (`[1] A footnote`) out, which a "starts with `[`, ends with `]`" rule would
+/// not.
+fn section_tag(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(inner) = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .map(str::trim)
+    else {
+        return false;
+    };
+    let label = inner.trim_end_matches(':').trim();
+    (3..=24).contains(&label.len())
+        && label.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && label
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '.' | '\''))
+}
+
 /// The bundled corpus is the product's default content: it must load
 /// without warnings and every text must be sane practice material
-/// (typeable charset, sane length, clean layout, honest metadata).
+/// (typeable charset, sane length, clean layout with no transcription
+/// scaffolding, honest metadata).
 #[test]
 fn seed_corpus_passes_the_lint_gate() {
     const MIN_TEXTS: usize = 30; // recommender needs a pool; currently 108 ship
@@ -91,7 +121,20 @@ fn seed_corpus_passes_the_lint_gate() {
         );
         for line in entry.text.lines() {
             assert!(!line.ends_with(' '), "{id}: trailing space in {line:?}");
+            assert!(
+                !section_tag(line),
+                "{id}: bracketed section tag {line:?} — a label nobody wrote \
+                 is not practice copy, strip the line"
+            );
         }
+        // Paragraph gaps: one blank line is the prose convention, but two is
+        // what PEP 8 and friends ask for between top-level definitions, so the
+        // gate only rejects a *run* of three (the debris stripped scaffolding
+        // leaves behind).
+        assert!(
+            !entry.text.contains("\n\n\n\n"),
+            "{id}: three blank lines in a row — debris from a stripped line?"
+        );
         let trimmed = entry.text.trim();
         assert!(!trimmed.is_empty(), "{id}: empty text");
         assert_eq!(trimmed, entry.text, "{id}: untrimmed edges");
@@ -120,6 +163,37 @@ fn seed_corpus_passes_the_lint_gate() {
                 "{id}: {license:?} entry lacks an author"
             );
         }
+    }
+}
+
+#[test]
+fn section_tags_are_caught_and_prose_is_not() {
+    for label in [
+        "[Verse 1]",
+        "  [Chorus 2X]  ",
+        "[Chorus:]",
+        "[Hook]",
+        "[Repeat]",
+        "[Bridge]",
+    ] {
+        assert!(section_tag(label), "{label:?} is a section label");
+    }
+    for line in [
+        "",
+        "[",
+        "[]",
+        "[1] Reported speech, cited",
+        "The [bracketed] word sits inside the line",
+        "[ -f a_file ]",
+        "[value for value in row]",
+        "[a, b] = pair",
+        "A whole paragraph that happens to end in a bracket ]",
+        "[a rather long bracketed remark that runs on for quite some distance]",
+    ] {
+        assert!(
+            !section_tag(line),
+            "{line:?} must not be treated as a label"
+        );
     }
 }
 

@@ -15,7 +15,7 @@ indices, and the bundled songs stop offering `[Verse 1]` as practice copy.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Corpus: strip section tags from the 7 tagged song texts, add a lint rule so they cannot come back | planned |
+| 1 | Corpus: strip section tags from the 7 tagged song texts, add a lint rule so they cannot come back | done |
 | 2 | Engine: strokes as a stack — backspace unseals across a gap, the fix-now lock is gone, a stray key at a gap is a visible correctable mistake | planned |
 | 3 | Finish gate: a whole run ends only on a clean text; `remaining_mistakes()` accessors; timed clock unchanged | planned |
 | 4 | Progress in keystroke units; word bar becomes pure output; footer says what is left | planned |
@@ -91,17 +91,21 @@ None. No new crates, no flake change, no `Cargo.lock` touch.
 
 ## Steps
 
-- [ ] M1: drop the bracket-tag lines from the 7 files that carry them
-      (`grep -rl '^\[' resources/texts`: big-plans 9, third-eye 7, story-of-me
-      7, start-none 7, mothership 7, sharing-is-caring 6,
-      cops-confiscated-my-lipstick 2), collapsing any blank run the removal
-      opens so no double blank line or leading blank survives; re-check the
-      20..=900 word range in the lint gate.
-- [ ] M1: extend `seed_corpus_passes_the_lint_gate`
-      (`crates/typetrainer-tui/src/loader/tests.rs:59`) with the rule: no line
-      may consist only of a bracketed label (`[Verse 1]`, `[Chorus]`,
-      `[Instrumental]`, …). Verify it bites: the same assertion on a fixture
-      text with such a line must fail.
+- [x] M1: dropped 46 bracket-tag lines from the 7 files that carried them
+      (`big-plans` 9, `mothership` 8, `story-of-me` 7, `third-eye` 7,
+      `start-none` 7, `sharing-is-caring` 6, `cops-confiscated-my-lipstick` 2),
+      collapsed the blank runs they opened, trimmed the edges; every text is
+      still inside the 20..=900 word range (smallest now 152).
+- [x] M1: `section_tag` in `loader/tests.rs`, asserted per entry inside
+      `seed_corpus_passes_the_lint_gate`, plus the blank-run rule. Two findings,
+      both written up in `notes/corpus-scaffolding.md`: the rule has to be about
+      *shape* (≤24 chars, capital start, label-ish charset) because the corpus
+      contains code and a naive bracket test flags `[value for value in row]`;
+      and the gap rule rejects **three** blank lines, not one — PEP 8 puts two
+      between top-level definitions and `algorithms/python/binary-search` failed
+      a prose-shaped rule on the first run.
+- [x] M1: verified the rule bites — `section_tags_are_caught_and_prose_is_not`
+      pins 6 labels in and 10 ordinary lines out.
 - [ ] M2: stroke stack in `Session` + `on_backspace` crossing gaps; unit tests
       for unsealing a word, unsealing a paragraph gap (one keystroke), and
       backspace at 0 being inert.

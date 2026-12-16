@@ -36,6 +36,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/rust-gotchas.md` | pinned-nightly traps: no `FRAC_1_E`, the `App` bool budget, doc examples in a bin crate | 0 | — |
 | `notes/screenshots.md` | the UI-judgement loop: `tools/screenshots.sh` → PNG → `read`; VHS 2.0 traps; tapes as key-map smoke tests | 1 | 2026-12-16 |
 | `notes/corpus-curation.md` | Gutenberg/Bandcamp recipes, hygiene, typography-pass gotchas | 2 | 2026-12-15 |
+| `notes/corpus-scaffolding.md` | Why `[Verse 1]`-style lines are banned, the shape-based lint rule, and why code keeps two blank lines | 0 | — |
 | `notes/text-corpus.md` | MERGED 2026-12-16: text-corpus plan/log — corpus format, trials, filters, 108-text seed | 0 | — |
 | `todos/backlog.md` | Open tasks for the project | 0 | — |
 | `plans/recommendation-config.md` | PLAN, 5/5 milestones done on `feat/practice-stats`: the recommendation configuration (5 weighted criteria, additive metric, every text sliced, `recommendation.json`) — awaits owner review/merge | 0 | — |
