@@ -8,6 +8,9 @@ use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{Filter, Slider, select};
 use typetrainer_core::trial::{self, Trial, TrialMode};
+use typetrainer_stats::history::Attempt;
+
+use crate::persist;
 
 /// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -60,9 +63,18 @@ pub struct App {
     pub draft: Draft,
     /// Ids of previous texts, newest last (`F3` walks back).
     pub history: Vec<String>,
+    /// The persisted attempt log loaded at startup (empty for a fresh
+    /// user); the stats views and recommender consume it.
+    pub attempts: Vec<Attempt>,
+    /// One-line store warning (unreadable log, failed append, …) shown in
+    /// the footer; set once at startup and on write failures.
+    pub warning: Option<String>,
     /// Caps-Lock heuristic state: active warning and current streak.
     pub caps_hint: bool,
     caps_streak: u32,
+    /// Whether the *current* session's attempt was already handed to the
+    /// persistence hook (reset with every new session).
+    history_recorded: bool,
     pub should_quit: bool,
     rng: SmallRng,
 }
@@ -119,8 +131,11 @@ impl App {
                 row: 0,
             },
             history: Vec::new(),
+            attempts: Vec::new(),
+            warning: None,
             caps_hint: false,
             caps_streak: 0,
+            history_recorded: false,
             should_quit: false,
             rng,
         })
@@ -211,6 +226,19 @@ impl App {
         self.session.on_char(c);
     }
 
+    /// The finished trial as a persisted record — **exactly once per
+    /// session**. The event loop calls this after every event and appends
+    /// the returned attempt to the log; `now_unix` comes from the caller
+    /// because the app itself never reads the wall clock.
+    pub fn take_finished_attempt(&mut self, now_unix: i64) -> Option<Attempt> {
+        if self.session.is_finished() && !self.history_recorded {
+            self.history_recorded = true;
+            Some(persist::record(&self.trial, &self.session, now_unix))
+        } else {
+            None
+        }
+    }
+
     /// Rebuild the session from the current trial text (also used when the
     /// trial itself is swapped — `Session::restart` would keep the *old*
     /// trial's text, silently breaking text switching).
@@ -218,6 +246,7 @@ impl App {
         self.session = Session::new(self.trial.text.clone());
         self.caps_hint = false;
         self.caps_streak = 0;
+        self.history_recorded = false;
     }
 
     /// Rebuild trial + session for the entry with id `id`, if present.

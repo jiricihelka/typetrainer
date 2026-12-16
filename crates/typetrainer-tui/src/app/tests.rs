@@ -264,3 +264,56 @@ fn config_filter_stays_within_config() {
     assert_eq!(app.screen, Screen::Config);
     assert!(!app.should_quit);
 }
+
+#[test]
+fn finished_trial_is_recorded_exactly_once() {
+    use typetrainer_stats::history::ModeTag;
+
+    let mut app = app();
+    assert!(
+        app.take_finished_attempt(1000).is_none(),
+        "unfinished session records nothing"
+    );
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+
+    let attempt = app.take_finished_attempt(4242).expect("finish records");
+    assert_eq!(attempt.text_id, "books/en/one");
+    assert_eq!(attempt.mode, ModeTag::Whole);
+    assert_eq!((attempt.start, attempt.len), (0, 11));
+    assert_eq!(attempt.keys.len(), 11, "every keystroke of the clean run");
+    assert_eq!(attempt.finished_at, 4242);
+    assert!(
+        app.take_finished_attempt(4243).is_none(),
+        "one record per session"
+    );
+
+    // The record survives the real codec as exactly one parseable line.
+    let file = std::env::temp_dir().join(format!(
+        "typetrainer-app-record-{}.jsonl",
+        std::process::id()
+    ));
+    crate::persist::append_to(&file, &attempt).expect("append");
+    let text = std::fs::read_to_string(&file).expect("read back");
+    assert_eq!(text.lines().count(), 1, "exactly one line");
+    let (loaded, warning) = crate::persist::load_from(std::path::Path::new(&file));
+    let _ = std::fs::remove_file(&file);
+    assert!(warning.is_none());
+    assert_eq!(loaded, vec![attempt]);
+}
+
+#[test]
+fn restarted_trial_records_again() {
+    let mut app = app();
+    type_str(&mut app, "hello world");
+    assert!(app.take_finished_attempt(1).is_some());
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('r')); // restart the run
+    press(&mut app, KeyCode::Esc); // back to typing
+    assert!(!app.session.is_finished());
+    type_str(&mut app, "hello world");
+    assert!(
+        app.take_finished_attempt(2).is_some(),
+        "a new session is a new attempt"
+    );
+}

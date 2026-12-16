@@ -170,7 +170,7 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 /// reference (help is folded in here). The clock is paused while visible.
 fn draw_config(frame: &mut Frame, app: &App) {
     frame.render_widget(Clear, frame.area());
-    frame.render_widget(config_panel(app), centered_rect(66, 16, frame.area()));
+    frame.render_widget(config_panel(app), centered_rect(66, 18, frame.area()));
     if app.overlay == Overlay::Filter {
         frame.render_widget(Clear, frame.area());
         frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
@@ -499,6 +499,21 @@ fn config_panel(app: &App) -> Paragraph<'static> {
             dim,
         )));
     }
+    // Where the store is and how much it holds (fresh users see 0).
+    let store = match persist_path_note() {
+        Some(path) => format!("  history: {} attempts · {path}", app.attempts.len()),
+        None => format!(
+            "  history: {} attempts (store disabled)",
+            app.attempts.len()
+        ),
+    };
+    lines.push(Line::from(Span::styled(store, dim)));
+    if let Some(warning) = &app.warning {
+        lines.push(Line::from(Span::styled(
+            format!("  {warning}"),
+            Style::default().fg(Color::Yellow),
+        )));
+    }
     Paragraph::new(lines).block(
         Block::bordered()
             .border_type(BorderType::Rounded)
@@ -602,6 +617,12 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
     )
 }
 
+/// The history file location for the config panel, trimmed of the file
+/// name when long (the dir is what users need).
+fn persist_path_note() -> Option<String> {
+    crate::persist::history_path().map(|p| p.display().to_string())
+}
+
 /// Practice footer: minimal, since typing mode has almost no hotkeys —
 /// just the route to config, plus the caps-lock warning when set.
 fn practice_footer(app: &App) -> Paragraph<'static> {
@@ -621,6 +642,12 @@ fn practice_footer(app: &App) -> Paragraph<'static> {
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
+        ));
+    }
+    if let Some(warning) = &app.warning {
+        spans.push(Span::styled(
+            format!("{warning} "),
+            Style::default().fg(Color::Yellow),
         ));
     }
     Paragraph::new(Line::from(spans))

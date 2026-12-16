@@ -1693,6 +1693,7 @@ dependencies = [
  "rand 0.9.5",
  "ratatui",
  "typetrainer-core",
+ "typetrainer-stats",
 ]
 
 [[package]]

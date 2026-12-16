@@ -395,3 +395,27 @@ fn empty_text_renders_without_panicking() {
     let screen: String = lines(&buf).join("\n");
     assert!(screen.contains("practice"), "{screen}");
 }
+
+#[test]
+fn footer_shows_a_pending_store_warning() {
+    let mut app = app_fixture();
+    app.warning = Some("history not saved: disk on fire".to_owned());
+    let screen = render(&app);
+    assert!(
+        screen.contains("history not saved: disk on fire"),
+        "footer must surface the warning"
+    );
+}
+
+#[test]
+fn config_panel_reports_the_history_store() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    let buf = buffer(&app, 100, 30);
+    let screen = lines(&buf).join("\n");
+    assert!(screen.contains("history: 0 attempts"), "{screen}");
+    app.warning = Some("history: 2 lines skipped".to_owned());
+    let buf = buffer(&app, 100, 30);
+    let screen = lines(&buf).join("\n");
+    assert!(screen.contains("history: 2 lines skipped"), "{screen}");
+}

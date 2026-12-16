@@ -3,6 +3,7 @@
 mod app;
 mod cli;
 mod loader;
+mod persist;
 mod ui;
 
 use std::time::Duration;
@@ -14,6 +15,24 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 
 fn main() -> io::Result<()> {
     let cli = cli::Cli::parse();
+    if cli.reset_history {
+        match persist::reset_history()? {
+            persist::ResetOutcome::Removed(path) => {
+                println!("typetrainer: removed history {}", path.display());
+            }
+            persist::ResetOutcome::WasAbsent(path) => {
+                println!(
+                    "typetrainer: no history at {} (nothing to do)",
+                    path.display()
+                );
+            }
+            persist::ResetOutcome::NoDataDir => {
+                eprintln!("typetrainer: no data dir configured ($XDG_DATA_HOME / $HOME unset)");
+                process::exit(2);
+            }
+        }
+        return Ok(());
+    }
     let (corpus, warnings) = loader::load(&cli.texts);
     for warning in &warnings {
         eprintln!("typetrainer: {warning}");
@@ -35,6 +54,9 @@ fn main() -> io::Result<()> {
         }
         process::exit(2);
     };
+    let (attempts, history_warning) = persist::load_history();
+    app.attempts = attempts;
+    app.warning = history_warning;
     // ratatui::run installs raw mode + alternate screen, a terminal-restoring
     // panic hook, and restores the terminal on exit.
     ratatui::run(move |terminal| run(terminal, &mut app))
@@ -57,6 +79,13 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
             app.on_key(key);
         }
         app.on_tick();
+        // Persistence hook: a just-finished trial is appended once; a
+        // failed write only warns in the footer and never interrupts.
+        if let Some(attempt) = app.take_finished_attempt(persist::now_unix())
+            && let Err(err) = persist::append_attempt(&attempt)
+        {
+            app.warning = Some(format!("history not saved: {err}"));
+        }
         if app.should_quit {
             return Ok(());
         }

@@ -43,6 +43,10 @@ pub struct Cli {
     /// Drop these id prefixes (repeatable).
     #[arg(long)]
     pub exclude: Vec<String>,
+    /// Delete the attempt log and exit (deliberate — the TUI has no
+    /// destructive key).
+    #[arg(long)]
+    pub reset_history: bool,
 }
 
 impl Cli {
