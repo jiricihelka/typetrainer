@@ -15,7 +15,7 @@ guessing. Owner scope (2026-12-16): whole app, tokens first; VHS tapes.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Screenshot pipeline: `vhs` in the dev shell, one tape per screen, PNGs under `target/screenshots/`, agent-readable | planned |
+| 1 | Screenshot pipeline: `vhs` in the dev shell, one tape per screen, PNGs under `target/screenshots/`, agent-readable | done |
 | 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | planned |
 | 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | planned |
 | 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | planned |
@@ -68,19 +68,22 @@ commits):
 
 ## Steps
 
-- [ ] M1: add `pkgs.vhs` to the dev shell; `nix develop -c vhs --version`.
-- [ ] M1: `tools/screenshots.sh` — builds the binary once (`cargo build`),
-      makes a temp data dir, runs each tape, writes
-      `target/screenshots/<screen>.png` (and `.gif` for animated ones);
-      `target/` is already ignored.
-- [ ] M1: tapes for the screens that exist today: `home` (practice, untouched),
-      `practice-typing` (mid-word, with a wrong char visible), `config`
-      (the five rows, a row focused), `results` (after a finished run), `help`.
-- [ ] M1: verification = `nix develop -c bash tools/screenshots.sh` lists ≥5
-      PNGs, and `read` on each shows the expected screen (this is the check
-      that the pipeline actually works, not just exits 0).
-- [ ] M1: `tools/README.md` (how to add a tape) + `notes/screenshots.md`
-      (determinism contract, the `legacyPackages` trap, PTY note); pointer
+- [x] M1: add `pkgs.vhs` to the dev shell; `nix develop -c vhs --version`.
+- [x] M1: `tools/screenshots.sh` — builds the binary once (`cargo build -p
+      typetrainer-tui`), wipes and exports `XDG_DATA_HOME=target/screenshots/
+      data` (VHS passes its environment down, so the app's log and criteria
+      file land there and nowhere else), runs each tape; PNGs under
+      `target/screenshots/` which is already ignored.
+- [x] M1: seven tapes — `01-practice` (untouched), `02-typing` (a typo held in
+      the open word), `03-config`, `04-reco` (the five rows, `length` focused
+      and at `preference`), `05-results` (`letters/en/lincoln-bixby` with
+      `--window-words 3`, a slice short enough to actually finish),
+      `06-stats` (empty history), `07-timetrial` (poetry, clock running).
+- [x] M1: verification — the script prints the seven paths and each PNG was
+      read back and shows its screen (that read-back is the check; exit codes
+      prove nothing).
+- [x] M1: `tools/README.md` (contract + the VHS 2.0 syntax traps),
+      `notes/screenshots.md` (the loop, what the agent remembers), pointer
       from `doc/architecture.md`.
 - [ ] M2: `ui/theme.rs` — `Fg`/`Style` constructors named for roles
       (`Surface`, `Muted`, `Text`, `Accent`, `Ok`, `Warn`, `Error`, `Rule`)
@@ -104,12 +107,35 @@ commits):
       --all-targets -- -D warnings`, `test --workspace`; `nix flake check`
       before the plan closes.
 
+## What the first screenshot round showed (M1, 2026-12-16)
+
+Read from `target/screenshots/` — this is the brief for M2–M5, in the order the
+images made it obvious:
+
+1. The recommendation configuration is a small box floating in the middle of a
+   mostly empty frame, and its five "sliders" are the words `off` and
+   `preference`. There is no gauge anywhere: nothing to see, only to read.
+2. Practice is a 30-row border around four lines of text. At any real terminal
+   size the run occupies a tenth of the panel and the rest is void.
+3. Almost nothing is coloured. Correct/wrong are green/red and the rest is one
+   grey, so a screen has no hierarchy — no accent, no surface, no depth.
+4. Long values are cut at the panel edge mid-word with no ellipsis: the text
+   id and the history path on the config screen, the attribution URL on the
+   results screen. Truncation has to be a deliberate, visible act.
+5. On the results screen the braille chart dominates and its legend box sits
+   on top of the plot; the axis reads `792 / 396 / 0`.
+6. Footer hints are lowercase grey prose (`esc config · bksp undo word`), with
+   no key caps — they read as commentary, not as controls.
+
 ## Notes / open questions
 
-- Contrast budget: ratatui gives 16 ANSI colours reliably plus `Rgb` on
-  truecolour terminals. Decision for M2: name the palette in ANSI-16 terms so
-  a terminal with a custom theme still looks intentional, and use `Rgb` only
-  for the chart fill. Open: whether to probe `COLORTERM` and degrade.
+- **Palette: truecolour, with an ANSI-16 fallback** (owner decision
+  2026-12-16). So `ui/theme.rs` owns hex values and resolves each token at
+  startup: `Color::Rgb` when the terminal claims truecolour (`COLORTERM`
+  `truecolor`/`24bit`), otherwise the nearest of the 16 named colours. Two
+  consequences to design for: the fallback table is part of the theme, not an
+  afterthought, and every screenshot round should include one run with
+  `COLORTERM` unset to prove the fallback is still legible.
 - A tab shell touches the `Screen` enum (`app.rs:40`) and every key handler;
   the `Draft`/`commit_config` flow (M5 of `plans/recommendation-config.md`)
   must survive it unchanged — esc still applies and saves.

@@ -130,6 +130,9 @@
               pkgs.pkg-config
               pkgs.git
               pkgs.nixfmt
+              # Terminal screenshots of the TUI (tools/screenshots.sh); a dev
+              # tool only — the package and checks never touch it.
+              pkgs.vhs
             ];
 
             RUST_BACKTRACE = "1";

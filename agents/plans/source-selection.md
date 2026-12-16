@@ -98,11 +98,12 @@ None. `serde`/`serde_json` are already core dependencies; no flake change, no
 
 ## Notes / open questions
 
-- The `Kind` rule is a data question, not a code question. Proposal: `Code`
-  when the category is `algorithms` **or** the language is not `en` **or** the
-  tags contain `code`; `tags` is the escape hatch for `tech-docs` so the rule
-  never has to guess from content. Open with the owner: tag `css-selectors` as
-  code now, or leave it prose because you read it like English?
+- The `Kind` rule is a data question, not a code question. **Decided
+  2026-12-16 (owner): `tech-docs/en/css-selectors` stays prose** — you read it
+  like English. So the rule is exactly: `Code` when the category is
+  `algorithms` **or** the language is not a natural language (`en` today),
+  with `tags` kept as the documented escape hatch for anything ambiguous
+  later. No content sniffing.
 - Only 5 code texts ship. Two profiles are the right shape before the corpus
   grows, but the recommender cannot tell them apart *yet* with any statistics —
   per-kind normalization is arithmetic over the pool, not a learned prior, so

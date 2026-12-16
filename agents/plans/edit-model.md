@@ -47,6 +47,12 @@ What the code does today, and why it has to change:
 - `on_char` auto-finishes once `pos == chars.len()` (`engine.rs:262`, `282`)
   even when the final word's slots are `Typed::Wrong`: the seal-the-word rule
   protects every word *except* the last, which has no trailing gap.
+- `on_practice_key` (`app.rs:296-305`) ends in `_ => {}`, so **`Enter` during a
+  live run is swallowed**: a target with line breaks can only be crossed with
+  the space bar (discovered while writing `tools/tapes/07-timetrial.tape`,
+  which had to type `Space` to get onto the next line). Under "no keystroke is
+  silently refused" that key has to mean something — it seals a gap like any
+  other whitespace, and keeps its `next text` meaning on the end screen.
 - `progress()` is `pos / chars.len()` (`engine.rs:150`) with exactly one
   consumer, the bar at `ui.rs:313`. A gap of 2 newlines is one keystroke but
   3 indices, hence the jump.
@@ -104,6 +110,10 @@ None. No new crates, no flake change, no `Cargo.lock` touch.
       gap; a whitespace key still seals the whole run in one keystroke and
       turns that cell `Correct`. Tests for both orders and for the accuracy
       counters keeping the stray key.
+- [ ] M2: `on_practice_key` forwards `Enter` to the session as the whitespace
+      keystroke it is (it still means *next text* once the run is finished), so
+      a target with line breaks stops needing the space bar. Test: a two-line
+      text traversed with `Enter` alone.
 - [ ] M3: `remaining_mistakes()`, `first_mistake()`; whole mode refuses to
       finish while `remaining_mistakes() > 0`; `finish_now` in a time trial
       requires 0 mistakes (caller's key handler reports why it did nothing);

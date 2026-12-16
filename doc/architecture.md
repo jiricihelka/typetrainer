@@ -112,11 +112,19 @@ real caps state.
 
 Nix flake (toolchain pinned via `rust-toolchain.toml`, vendor hash via
 `Cargo.lock`) — details in `agents/notes/nix-workflow.md`. `resources/` is
-embedded via `include_dir` and whitelisted in the flake `src` regex.
+embedded via `include_dir` and whitelisted in the flake `src` regex; `tools/`
+is the opposite case — developer tooling (the VHS screenshot pipeline,
+`tools/README.md`) that the package deliberately never sees.
 
 ## Open design questions
 
 - No-repeat sampling (Typre-style bag) if repetition annoys.
-- Persisted settings (TOML) and the XDG stats store — next features.
-- Whether `avg_word_len` means anything for code entries (users can
-  filter by category meanwhile).
+- Whether `avg_word_len` means anything for code entries — measured
+  2026-12-16 (code 4.78 chars/word, prose 4.37: nearly the same, so the
+  difference is *what* goes wrong, not how long the words are). Answered by
+  per-kind criteria and a source selector, `agents/plans/source-selection.md`.
+
+Answered since this list was written: persisted settings and the XDG stats
+store shipped as `recommendation.json` and `history.jsonl`
+(`doc/recommendation-config.md`), and filtering by category is a planned tab,
+not a CLI-only affair.
