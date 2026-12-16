@@ -143,8 +143,7 @@ pub fn falloff(value: f64, target: f64, span: f64) -> f64 {
 }
 
 /// One criterion: where it should sit and how much that matters.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Dial {
     /// How much this criterion counts.
     pub weight: Weight,
@@ -179,8 +178,7 @@ impl Dial {
 /// What a relevant text looks like: the five criteria the configuration
 /// screen tunes, four of which start off (the two model-driven ones start
 /// on, so a fresh user still gets a weakness-driven pick).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecoConfig {
     /// Length of the practice run, in words.
     pub length: Dial,
@@ -199,6 +197,10 @@ impl RecoConfig {
     pub const LENGTH_TARGET: f64 = 60.0;
     /// Where the difficulty slider starts.
     pub const DIFFICULTY_TARGET: f64 = 5.0;
+
+    /// Format version written into the saved configuration. Nothing reads it
+    /// yet: unknown keys are ignored, so a newer file still loads.
+    pub const FILE_VERSION: u32 = 1;
 
     /// Falloff width of the length criterion at `target` words.
     #[must_use]
@@ -293,6 +295,51 @@ impl RecoConfig {
         }
     }
 
+    /// Read back a saved configuration. Tolerant by design — every field has
+    /// a default and unknown keys are ignored — so a partial file, a future
+    /// one, or one edited by hand all load: `{"novelty":{"weight":"advice"}}`
+    /// is a complete file whose other four rows are the built-in defaults.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{RecoConfig, Weight};
+    /// let cfg = RecoConfig::from_json(r#"{"novelty":{"weight":"advice"}}"#)
+    ///     .expect("one row is a whole file");
+    /// assert_eq!(cfg.novelty.weight, Weight::Advice);
+    /// assert_eq!(cfg.weakness.weight, Weight::Preference, "unmentioned rows default");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
+    /// the note and practices on the defaults.
+    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str::<Saved>(src).map(Self::from)
+    }
+
+    /// Render the configuration for disk, pretty-printed: the file is meant
+    /// to be read and hand-edited.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
+    /// let cfg = RecoConfig {
+    ///     novelty: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 0.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let text = cfg.to_json().expect("names and numbers");
+    /// assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] if the configuration cannot be written as JSON;
+    /// its fields are enum names and numbers, so in practice it does not fail.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&Saved::from(*self))
+    }
+
     /// `  length preference · weakness preference` for the config screen —
     /// the criteria that are on, empty string when none are.
     #[must_use]
@@ -358,6 +405,93 @@ impl Default for RecoConfig {
                 target: 0.0,
             },
             novelty: Dial::off(0.0),
+        }
+    }
+}
+
+/// One saved criterion: its weight, plus the target for the rows that have
+/// one. The model-measured rows are saved weight-only, so the file never
+/// shows a number the trainer ignores.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SavedRow {
+    weight: Weight,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<f64>,
+}
+
+/// The saved form of [`RecoConfig`]:
+///
+/// ```json
+/// {"v":1,"length":{"weight":"off","target":60},"difficulty":{"weight":"off","target":5},
+///  "weakness":{"weight":"preference"},"speed":{"weight":"preference"},"novelty":{"weight":"off"}}
+/// ```
+///
+/// A separate type rather than the config's own derives, so the model rows can
+/// omit their target and so a missing row means "the built-in default" in one
+/// place: the container's `#[serde(default)]` fills it from
+/// [`RecoConfig::default`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    v: u32,
+    length: SavedRow,
+    difficulty: SavedRow,
+    weakness: SavedRow,
+    speed: SavedRow,
+    novelty: SavedRow,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self::from(RecoConfig::default())
+    }
+}
+
+impl From<RecoConfig> for Saved {
+    fn from(cfg: RecoConfig) -> Self {
+        let shape = |dial: Dial| SavedRow {
+            weight: dial.weight,
+            target: Some(dial.target),
+        };
+        let model = |dial: Dial| SavedRow {
+            weight: dial.weight,
+            target: None,
+        };
+        Self {
+            v: RecoConfig::FILE_VERSION,
+            length: shape(cfg.length),
+            difficulty: shape(cfg.difficulty),
+            weakness: model(cfg.weakness),
+            speed: model(cfg.speed),
+            novelty: model(cfg.novelty),
+        }
+    }
+}
+
+impl From<Saved> for RecoConfig {
+    fn from(saved: Saved) -> Self {
+        let defaults = Self::default();
+        let dial = |row: SavedRow, default: Dial| Dial {
+            weight: row.weight,
+            target: row.target.unwrap_or(default.target),
+        };
+        Self {
+            length: dial(saved.length, defaults.length),
+            difficulty: dial(saved.difficulty, defaults.difficulty),
+            // Nothing to restore there: those rows are measured by the model.
+            weakness: Dial {
+                weight: saved.weakness.weight,
+                ..defaults.weakness
+            },
+            speed: Dial {
+                weight: saved.speed.weight,
+                ..defaults.speed
+            },
+            novelty: Dial {
+                weight: saved.novelty.weight,
+                ..defaults.novelty
+            },
         }
     }
 }

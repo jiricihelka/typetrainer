@@ -562,7 +562,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("n / p", "next / previous text"),
         key("m", "cycle mode: whole / time 30-60-120s"),
         key("r", "restart this run"),
-        key("f", "recommendation configuration"),
+        key("f", "recommendation configuration (saved)"),
         key("s", "stats: trend, weakest spots"),
         key("q", "quit"),
         Line::from(""),

@@ -354,32 +354,65 @@ fn weighted_sample_is_deterministic_per_seed() {
 }
 
 #[test]
-fn config_round_trips_through_json_with_defaults() {
+fn the_config_file_round_trips_and_defaults_tolerantly() {
     let cfg = RecoConfig {
         length: Dial {
             weight: Weight::Requirement,
             target: 120.0,
         },
+        novelty: Dial {
+            weight: Weight::Advice,
+            target: 0.0,
+        },
         ..RecoConfig::default()
     };
-    let json = serde_json::to_string(&cfg).expect("serializable");
-    let back: RecoConfig = serde_json::from_str(&json).expect("round trip");
-    assert_eq!(back, cfg);
+    let text = cfg.to_json().expect("names and numbers");
+    assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
 
-    // A partial file keeps the defaults it does not mention, and unknown
-    // keys are ignored so an older build still reads a newer file.
-    let part: RecoConfig =
-        serde_json::from_str(r#"{"length":{"weight":"advice"},"future":1}"#).expect("tolerant");
+    // What the file does not say means the built-in default — the target
+    // included, so a row turned on by hand without one starts at the default
+    // 60 words rather than the axis minimum. Unknown keys and a newer version
+    // are ignored, so an older build still reads a newer file.
+    let part = RecoConfig::from_json(r#"{"v":9,"length":{"weight":"advice"},"todo":["later"]}"#)
+        .expect("tolerant");
     assert_eq!(part.length.weight, Weight::Advice);
-    assert_eq!(part.length.target, 0.0, "a row states both of its parts");
-    assert_eq!(
-        part.slice_budget(80),
-        10,
-        "the use site clamps a missing target to LENGTH_MIN"
-    );
+    assert_eq!(part.length.target, RecoConfig::LENGTH_TARGET);
+    assert_eq!(part.slice_budget(80), 60, "the row is usable as loaded");
     assert_eq!(part.weakness.weight, Weight::Preference, "defaulted");
     assert_eq!(
-        serde_json::from_str::<RecoConfig>("{}").expect("empty object"),
+        RecoConfig::from_json("{}").expect("empty object"),
         RecoConfig::default()
+    );
+    // Only a file that is not JSON at all is an error.
+    assert!(RecoConfig::from_json("{ not json").is_err());
+}
+
+#[test]
+fn the_model_rows_save_no_target() {
+    let text = RecoConfig {
+        novelty: Dial {
+            weight: Weight::Off,
+            target: 42.0,
+        },
+        ..RecoConfig::default()
+    }
+    .to_json()
+    .expect("json");
+    let novelty = text.split_once("\"novelty\"").expect("the row").1;
+    assert!(
+        !novelty.contains("target"),
+        "the file shows no number the trainer ignores: {text}"
+    );
+    // A target written by hand on such a row is read past and dropped: the
+    // weight arrives, the number that means nothing there does not.
+    let cfg = RecoConfig::from_json(r#"{"weakness":{"weight":"off","target":3.5}}"#)
+        .expect("hand-edited");
+    assert_eq!(
+        cfg.weakness,
+        Dial {
+            weight: Weight::Off,
+            target: 0.0
+        },
+        "no stray target survives a model row"
     );
 }

@@ -31,7 +31,8 @@ pub struct Cli {
     /// Seconds on the time-trial clock.
     #[arg(long, default_value_t = 60)]
     pub seconds: u16,
-    /// Target window size, in words, for time trials.
+    /// Target run length, in words: the ceiling on a slice in either mode
+    /// (and the length criterion while that row is off).
     #[arg(long, default_value_t = 60)]
     pub window_words: usize,
     /// Only these categories (repeatable); default: all.

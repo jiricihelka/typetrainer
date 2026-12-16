@@ -13,6 +13,14 @@ Format: `- [ ] item` — check off when done, add date when finished.
   feed — all four milestones done on the branch, awaiting owner review +
   merge (then: first real-data tuning iteration per
   `doc/practice-stats.md`); plan: `plans/practice-stats.md`
+- [ ] `feat/recommendation-config` (runs on `feat/practice-stats`) — the
+  filter overlay is a **recommendation configuration** now: five weighted
+  criteria (`off · advice · preference · requirement`) added into one metric
+  instead of range filters, every text cut into slices so a run is never an
+  uncut text, and the criteria saved to `recommendation.json` — all five
+  milestones done on the branch, awaiting owner review + merge together with
+  practice-stats (then the first tuning round on real history); docs:
+  `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

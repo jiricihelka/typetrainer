@@ -92,7 +92,18 @@ change and no migration. The loop:
    `identify`/`sim` code path; histories re-score themselves on next
    load. Tunables that do not change the *space* (decay τ, gains,
    `kbd_weight`) need no bump at all.
-5. **Feel-check** after every merge window: does the drive dial (`g`)
-   change picks noticeably, does the why-line read true, do the weakest
-   spots match felt difficulty? A table that wins while the UX lies is
-   wrong — trust the feel, reopen the plan.
+5. **Feel-check** after every merge window: does the `weakness` row of the
+   configuration screen (`f`) change picks noticeably, does the why-line read
+   true, do the weakest spots match felt difficulty? A table that wins while
+   the UX lies is wrong — trust the feel, reopen the plan.
+
+## Superseded since
+
+The user-facing half of the plan — `Slider` ranges over text length and
+difficulty, plus the `g` drive dial — is replaced by
+[`recommendation-config.md`](recommendation-config.md): five weighted
+criteria (`off · advice · preference · requirement`) added onto one metric
+instead of multiplying a slider weight, an additive `weakness`/`speed`/
+`novelty` share of the same sum, and every text cut into slices so the
+criteria score the run you are offered. The `identify`/`sim` reduction above,
+its lab table and this tuning protocol are unaffected.

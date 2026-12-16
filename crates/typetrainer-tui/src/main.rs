@@ -73,10 +73,13 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
+    // The saved criteria, before the first pick, so a returning user starts
+    // with the configuration they left (`recommendation.json`, tolerant load).
+    let (config, config_warning) = persist::load_config();
     let Some(mut app) = app::App::new(
         corpus,
         cli.filter(),
-        typetrainer_core::select::RecoConfig::default(),
+        config,
         cli.trial_mode(),
         cli.window_words,
         cli.id.as_deref(),
@@ -89,7 +92,11 @@ fn main() -> io::Result<()> {
     };
     let (attempts, history_warning) = persist::load_history();
     app.attempts = attempts;
-    app.warning = history_warning;
+    // The footer has one warning slot, so startup problems are joined.
+    app.warning = match (history_warning, config_warning) {
+        (Some(log), Some(cfg)) => Some(format!("{log}; {cfg}")),
+        (one, other) => one.or(other),
+    };
     // Keyboard layout for the recommender ($TYPETRAINER_KEYBOARD or the
     // data-dir file; US-QWERTY fallback), then train the model on the
     // loaded log and index every corpus text.
@@ -104,6 +111,10 @@ fn main() -> io::Result<()> {
 }
 
 fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
+    // The event loop, not the app, remembers which criteria are on disk: the
+    // app stays I/O-free. Only the criteria are saved — the trial window comes
+    // from `--window-words`.
+    let mut saved_config = app.config;
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
 
@@ -126,6 +137,14 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
             && let Err(err) = persist::append_attempt(&attempt)
         {
             app.warning = Some(format!("history not saved: {err}"));
+        }
+        // A configuration the overlay has just applied is written at once, so
+        // a killed process loses nothing; the footer carries any failure.
+        if app.config != saved_config {
+            saved_config = app.config;
+            if let Some(note) = persist::save_config(&app.config) {
+                app.warning = Some(note);
+            }
         }
         if app.should_quit {
             return Ok(());

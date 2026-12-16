@@ -1,5 +1,5 @@
-//! Attempt-log persistence: path resolution, load-at-startup and
-//! append-on-finish.
+//! Attempt-log and configuration persistence: path resolution,
+//! load-at-startup and append-on-finish.
 //!
 //! The env-sensitive resolution and the file-touching functions are split
 //! so every rule is testable without touching the real environment:
@@ -7,7 +7,10 @@
 //! take an explicit path. [`history_path`] reads `$TYPETRAINER_HISTORY`
 //! (dev/test override, mirroring `TYPETRAINER_TEXTS`), else
 //! `$XDG_DATA_HOME/typetrainer/history.jsonl`, else
-//! `$HOME/.local/share/typetrainer/history.jsonl`.
+//! `$HOME/.local/share/typetrainer/history.jsonl`. The saved recommendation
+//! configuration follows the same rules under `$TYPETRAINER_CONFIG` /
+//! `recommendation.json` ([`config_path`]), and the attempt log's directory
+//! is where it lands by default.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -15,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use typetrainer_core::engine::{KeyStamp, Session};
+use typetrainer_core::select::RecoConfig;
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag};
 use typetrainer_stats::keyboard::KeyboardProfile;
@@ -109,6 +113,83 @@ pub fn keyboard_profile_at(path: Option<&Path>) -> (KeyboardProfile, Option<Stri
             )),
         ),
     }
+}
+
+/// Env override for the saved recommendation configuration (tests and dev).
+const ENV_CONFIG: &str = "TYPETRAINER_CONFIG";
+
+/// Where the saved criteria live (`$TYPETRAINER_CONFIG`, else
+/// `recommendation.json` next to the attempt log). `None` = no data dir, so a
+/// tuned configuration lives for one run.
+#[must_use]
+pub fn config_path() -> Option<PathBuf> {
+    resolve_named(
+        |key| std::env::var_os(key),
+        ENV_CONFIG,
+        "recommendation.json",
+    )
+}
+
+/// Load the saved criteria at startup: a configuration plus an optional
+/// one-line note for the footer. An absent file is a fresh user, and a broken
+/// one falls back to the same defaults — a typo in a preference must never
+/// keep the trainer from starting. The format itself (versioned, fully
+/// defaulted) is `RecoConfig::from_json` in core.
+#[must_use]
+pub fn load_config() -> (RecoConfig, Option<String>) {
+    config_at(config_path().as_deref())
+}
+
+/// [`load_config`] from an explicit path (`None` = no file).
+#[must_use]
+pub fn config_at(path: Option<&Path>) -> (RecoConfig, Option<String>) {
+    let Some(path) = path else {
+        return (RecoConfig::default(), None);
+    };
+    match std::fs::read_to_string(path) {
+        Ok(src) => match RecoConfig::from_json(&src) {
+            Ok(config) => (config, None),
+            Err(err) => (
+                RecoConfig::default(),
+                Some(format!(
+                    "{}: {err} — using the default criteria",
+                    path.display()
+                )),
+            ),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (RecoConfig::default(), None),
+        Err(err) => (
+            RecoConfig::default(),
+            Some(format!(
+                "{}: configuration unreadable: {err} — using the default criteria",
+                path.display()
+            )),
+        ),
+    }
+}
+
+/// Write the criteria, as soon as the configuration screen applies a change
+/// (a killed process loses nothing). `None` = written; `Some(note)` is a
+/// footer warning — a configuration that cannot be saved is still in effect
+/// for this run.
+#[must_use]
+pub fn save_config(config: &RecoConfig) -> Option<String> {
+    let Some(path) = config_path() else {
+        return Some("criteria not saved: $XDG_DATA_HOME/$HOME unset".to_owned());
+    };
+    save_config_to(&path, config)
+        .err()
+        .map(|err| format!("{}: criteria not saved: {err}", path.display()))
+}
+
+/// [`save_config`] to an explicit path, creating parent dirs lazily (the
+/// file appears on the first applied configuration).
+pub fn save_config_to(path: &Path, config: &RecoConfig) -> io::Result<()> {
+    let text = config.to_json().map_err(io::Error::other)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, text)
 }
 
 /// Load the log at startup: attempts (file order) plus an optional

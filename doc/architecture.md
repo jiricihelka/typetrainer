@@ -98,7 +98,8 @@ typing. The typing screen is deliberately minimal — `type` practice ·
 `bksp` undo within the current word · `Esc` → **config**. The config
 screen (where the session clock pauses) carries the hotkeys: `n` next
 text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
-`r` restart · `f` recommendation configuration (esc applies) · `enter`/`esc` back to
+`r` restart · `f` recommendation configuration (esc applies and saves) ·
+`enter`/`esc` back to
 typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
 always quits; on the end screen `enter` starts the next text. A word
 seals only when typed perfectly: at its trailing whitespace every key

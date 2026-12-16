@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use typetrainer_core::engine::Session;
+use typetrainer_core::select::{Dial, RecoConfig, Weight};
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord, ModeTag};
 
@@ -14,10 +15,15 @@ struct TempFile(PathBuf);
 
 impl TempFile {
     fn new(tag: &str) -> Self {
+        Self::with_ext(tag, "jsonl")
+    }
+
+    /// Same, with a chosen extension (the configuration file is `.json`).
+    fn with_ext(tag: &str, ext: &str) -> Self {
         static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "typetrainer-persist-{tag}-{}-{n}.jsonl",
+            "typetrainer-persist-{tag}-{}-{n}.{ext}",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&path);
@@ -288,4 +294,113 @@ fn lab_feed_exports_a_temp_history_intact() {
         vec![("books/en/one".to_owned(), "aa bb\n\ncc dd".to_owned())]
     );
     assert_eq!(parsed.attempts, attempts, "records survive bit-exactly");
+}
+
+#[test]
+fn config_path_follows_the_history_rules() {
+    assert_eq!(
+        resolve_named(
+            env(&[
+                ("TYPETRAINER_CONFIG", "/tmp/reco.json"),
+                ("XDG_DATA_HOME", "/tmp/xdg"),
+            ]),
+            ENV_CONFIG,
+            "recommendation.json"
+        ),
+        Some(PathBuf::from("/tmp/reco.json")),
+        "the override wins"
+    );
+    assert_eq!(
+        resolve_named(
+            env(&[("XDG_DATA_HOME", "/tmp/xdg")]),
+            ENV_CONFIG,
+            "recommendation.json"
+        ),
+        Some(PathBuf::from("/tmp/xdg/typetrainer/recommendation.json")),
+        "beside the attempt log"
+    );
+    assert_eq!(
+        resolve_named(
+            env(&[("HOME", "/tmp/home")]),
+            ENV_CONFIG,
+            "recommendation.json"
+        ),
+        Some(PathBuf::from(
+            "/tmp/home/.local/share/typetrainer/recommendation.json"
+        ))
+    );
+    assert_eq!(
+        resolve_named(env(&[]), ENV_CONFIG, "recommendation.json"),
+        None,
+        "no data dir: a configuration lives for one run"
+    );
+}
+
+#[test]
+fn criteria_round_trip_through_the_file() {
+    let file = TempFile::with_ext("cfg", "json");
+    let want = RecoConfig {
+        length: Dial {
+            weight: Weight::Requirement,
+            target: 120.0,
+        },
+        novelty: Dial {
+            weight: Weight::Advice,
+            target: 0.0,
+        },
+        ..RecoConfig::default()
+    };
+    save_config_to(&file.0, &want).expect("write");
+    let (got, note) = config_at(Some(&file.0));
+    assert_eq!(got, want, "weights and targets survive the file");
+    assert_eq!(note, None, "a readable file says nothing");
+    let src = std::fs::read_to_string(&file.0).expect("read");
+    assert!(
+        src.contains("\"v\": 1"),
+        "the file names its version: {src}"
+    );
+    assert!(src.contains('\n'), "pretty-printed for a human: {src}");
+}
+
+#[test]
+fn an_absent_config_is_the_plain_defaults() {
+    let (cfg, note) = config_at(None);
+    assert_eq!(cfg, RecoConfig::default());
+    assert_eq!(note, None, "a fresh user is not a warning");
+    let missing = TempFile::with_ext("cfggone", "json");
+    let (cfg, note) = config_at(Some(&missing.0));
+    assert_eq!(cfg, RecoConfig::default());
+    assert_eq!(note, None, "the file appearing later is normal");
+}
+
+#[test]
+fn a_junk_config_is_defaulted_and_reported() {
+    let file = TempFile::with_ext("cfgjunk", "json");
+    std::fs::write(&file.0, "{ not json").expect("write junk");
+    let (cfg, note) = config_at(Some(&file.0));
+    assert_eq!(
+        cfg,
+        RecoConfig::default(),
+        "a broken preference never blocks the run"
+    );
+    let note = note.expect("the user is told why their rows reset");
+    assert!(note.contains("default criteria"), "{note}");
+    assert!(
+        note.contains(&file.0.display().to_string()),
+        "the note names the file: {note}"
+    );
+}
+
+#[test]
+fn saving_creates_the_data_dir() {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("typetrainer-cfgdir-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("typetrainer").join("recommendation.json");
+    save_config_to(&path, &RecoConfig::default()).expect("the file creates its dir");
+    let (got, note) = config_at(Some(&path));
+    assert_eq!(got, RecoConfig::default());
+    assert_eq!(note, None);
+    std::fs::remove_dir_all(&dir).expect("cleanup");
 }

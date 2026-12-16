@@ -19,7 +19,7 @@ sum, so a text is never excluded — it is only more or less relevant.
 | 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | done |
 | 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | done |
 | 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, config-screen copy (`f` retitled, `g` key dropped) | done |
-| 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
+| 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | done |
 
 ## Context
 
@@ -221,19 +221,45 @@ rows that are on.
 - [x] M4: `ui.rs` panel + summary line + footer hints; `TestBackend` tests for
       row labels, cursor and weight names (the why-line label test lands with
       M3, which is what names the rows there).
-- [ ] M5: `persist::config_path`/`load_config`/`save_config` + tests (missing,
-      corrupt, partial, round-trip), `main.rs` wiring, `app.config_dirty`.
-- [ ] M5: `doc/recommendation-config.md` (the five rows, the math, the weights,
-      retuning), `doc/README.md` index, in-app help lines, `practice-stats.md`
-      pointer that its slider section is superseded, backlog entry.
-- [ ] Gate: `nix develop -c cargo fmt --all --check`; `clippy --workspace
-      --all-targets -- -D warnings`; `test --workspace`; `nix flake check`.
+- [x] M5: the codec lives with the type, not in the TUI: `RecoConfig::from_json`
+      / `RecoConfig::to_json` in core (`Saved`/`SavedRow`, private, so the model
+      rows save no `target` and a missing row means "the built-in default"),
+      mirroring `KeyboardProfile::from_json`. That keeps `serde` out of
+      `typetrainer-tui` — no new dependency, no `Cargo.lock`/`cargoHash` touch —
+      and `Dial`/`RecoConfig` no longer derive `Serialize`/`Deserialize`: the
+      file has one shape. `persist` gained `config_path`/`load_config`/
+      `config_at`/`save_config`/`save_config_to` (path rules shared with the
+      attempt log via `resolve_named`), and `main.rs` loads **before** `App::new`
+      so the startup pick honours the file.
+- [x] M5: no `app.config_dirty` field — `App` already carried three bools and
+      clippy's `struct_excessive_bools` is a lint to fix, not silence. The event
+      loop owns the I/O anyway, so `run()` keeps the config it wrote and saves
+      on the first frame where `app.config` differs (a `Copy` + `PartialEq`
+      struct); same behaviour, less state, and an unchanged file is never
+      rewritten. The `window` row is deliberately not saved: it belongs to
+      `--window-words`.
+- [x] M5: tests — core `the_config_file_round_trips_and_defaults_tolerantly`,
+      `the_model_rows_save_no_target` (plus the two doc examples on the codec);
+      TUI `config_path_follows_the_history_rules`,
+      `criteria_round_trip_through_the_file`, `an_absent_config_is_the_plain_defaults`,
+      `a_junk_config_is_defaulted_and_reported`, `saving_creates_the_data_dir`.
+- [x] M5: `doc/recommendation-config.md` (the five rows, the math, the weights,
+      the file, retuning), `doc/README.md` index, `f` retitled "recommendation
+      configuration (saved)" on the config screen, `practice-stats.md`
+      "Superseded since" section plus its `g`-dial feel-check step rewritten for
+      the `weakness` row, `doc/architecture.md` key map and `select`/`trial`
+      summaries, backlog entry.
+- [x] Gate (2026-12-16): `nix develop -c cargo fmt --all --check`; `clippy --workspace
+      --all-targets -- -D warnings`; `test --workspace` (62 + 85 + 81 + 11 lib tests,
+      10 doc examples); `nix flake check` — all checks passed.
 
 ## Notes / open questions
 
-- **Interim state (M1–M4 landed)**: every row does what it says on screen, and
-  all five reach the metric as terms of one sum. What is missing is M5: nothing
-  is written to disk, so a configuration lives for one run.
+- **Landed (M1–M5)**: every row does what it says on screen, all five reach the
+  metric as terms of one sum, and `esc` writes them to `recommendation.json`,
+  read back before the first pick. Open: the owner's feel-check and the first
+  real-data tuning round (`--stats-lab`) — `requirement = 2.5` and the falloff
+  spans are reasoned numbers until then.
 
 - **Measured cost of always cutting (2026-12-16, release bench)**: the built-in
   corpus (103 texts, 634 paragraphs) offers **944 whole-mode runs** at the
