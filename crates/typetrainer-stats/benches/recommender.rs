@@ -126,7 +126,12 @@ fn attempt(rng: &mut Rng, id: &str, txt: &str, finished_at: i64) -> Attempt {
 
 /// Corpus plus a plausible eight-attempt history (the model inputs).
 fn fixture(n_texts: usize) -> (Vec<(String, String)>, Vec<Attempt>) {
-    let texts = corpus(n_texts, 1_500);
+    fixture_with(n_texts, 1_500)
+}
+
+/// Same, at a chosen text size (a long-text corpus slices into far more runs).
+fn fixture_with(n_texts: usize, chars: usize) -> (Vec<(String, String)>, Vec<Attempt>) {
+    let texts = corpus(n_texts, chars);
     let mut rng = Rng::new();
     let attempts = (0..8)
         .map(|i| {
@@ -144,7 +149,7 @@ fn candidates(texts: &[(String, String)]) -> Vec<Candidate<'_>> {
     texts
         .iter()
         .flat_map(|(id, txt)| {
-            slice_candidates(txt, TrialMode::TimeTrial { secs: 60 }, band)
+            slice_candidates(txt, TrialMode::TimeTrial { secs: 60 }, band, 60)
                 .into_iter()
                 .map(move |s| Candidate {
                     text_id: id,
@@ -258,6 +263,48 @@ fn score_slices_full(b: &mut Bencher) {
     let seqs = TextSituations::build(pairs.iter().copied(), &mut model);
     let history = TextHistory::from_attempts(&attempts);
     let cands = candidates(&texts);
+    b.iter(|| {
+        let mut kernel = score::Kernel::new(&model, NOW);
+        let scored =
+            score::selection_weights(test::black_box(&cands), &seqs, &history, &mut kernel, NOW);
+        test::black_box(scored.len())
+    });
+}
+
+/// The plan `recommendation-config` M2 path: **whole mode cuts every text
+/// into runs too**, so a `Whole` pick scores a candidate list of the same
+/// order as a large user corpus (103 built-in texts ≈ 950 runs at a 60-word
+/// budget). Budget: the same 50 ms as a full-corpus time-trial pick.
+#[bench]
+fn score_slices_whole_corpus(b: &mut Bencher) {
+    let (texts, attempts) = fixture_with(103, 6_000);
+    let profile = KeyboardProfile::default_us();
+    let mut model = Model::train(
+        &attempts,
+        |id| texts.iter().find(|(i, _)| i == id).map(|(_, t)| t.as_str()),
+        profile,
+        Tunables::default(),
+    );
+    let pairs: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(id, txt)| (id.as_str(), txt.as_str()))
+        .collect();
+    let seqs = TextSituations::build(pairs.iter().copied(), &mut model);
+    let history = TextHistory::from_attempts(&attempts);
+    let cands: Vec<Candidate<'_>> = texts
+        .iter()
+        .flat_map(|(id, txt)| {
+            slice_candidates(txt, TrialMode::Whole, usize::MAX, 60)
+                .into_iter()
+                .map(move |s| Candidate {
+                    text_id: id,
+                    slider: 1.0,
+                    start: s.start,
+                    len: s.len,
+                })
+        })
+        .collect();
+    eprintln!("whole-mode candidates: {}", cands.len());
     b.iter(|| {
         let mut kernel = score::Kernel::new(&model, NOW);
         let scored =

@@ -433,9 +433,15 @@ impl App {
         let Some(entry) = self.corpus.find(id) else {
             return;
         };
-        self.trial = trial::build(entry, self.mode, self.window_words);
+        self.trial = trial::build(entry, self.mode, self.slice_budget());
         self.why = None;
         self.restart_trial();
+    }
+
+    /// How long a run to offer: the length criterion while it is on, else the
+    /// trial window (see [`RecoConfig::slice_budget`]).
+    fn slice_budget(&self) -> usize {
+        self.config.slice_budget(self.window_words)
     }
 
     /// The recommender's pick: paragraph-aligned slice candidates of
@@ -451,18 +457,24 @@ impl App {
             TrialMode::Whole => usize::MAX,
             TrialMode::TimeTrial { secs } => band_chars(secs, self.model.baseline(now)),
         };
+        let budget = self.slice_budget();
         let mut cands: Vec<Candidate> = Vec::new();
+        let mut slices: Vec<Slice> = Vec::new();
         for entry in self.corpus.entries() {
             if !self.filter.passes(entry) {
                 continue;
             }
-            let slider = self
-                .config
-                .shape_score(entry.word_count, entry.avg_word_len);
-            for s in trial::slice_candidates(&entry.text, self.mode, band) {
+            for s in trial::slice_candidates(&entry.text, self.mode, band, budget) {
+                // The criteria score the RUN, not the text it came from: in
+                // whole mode a 5 000-word text is a source of short runs like
+                // any other. Word count is the slice's own; average word
+                // length stays a property of the text (a slice's vocabulary is
+                // its text's, and per-slice rescanning costs a full corpus pass).
+                let shape = self.config.shape_score(s.words, entry.avg_word_len);
+                slices.push(s);
                 cands.push(Candidate {
                     text_id: &entry.meta.id,
-                    slider,
+                    slider: shape,
                     start: s.start,
                     len: s.len,
                 });
@@ -478,6 +490,9 @@ impl App {
         let weights: Vec<f64> = scored.iter().map(|s| s.metric).collect();
         let idx = weighted_sample(&weights, &mut self.rng)?;
         let winner = scored[idx];
+        // One ScoredSlice per candidate, in candidate order, so the dart indexes
+        // both vectors with the same number.
+        let slice = slices[idx];
         let why = WhyLine {
             factor: dominant_factor(&scored[idx]),
             rank: 1 + scored.iter().filter(|s| s.metric > winner.metric).count(),
@@ -485,14 +500,7 @@ impl App {
             start: winner.cand.start,
             len: winner.cand.len,
         };
-        Some((
-            winner.cand.text_id.to_owned(),
-            Slice {
-                start: winner.cand.start,
-                len: winner.cand.len,
-            },
-            why,
-        ))
+        Some((winner.cand.text_id.to_owned(), slice, why))
     }
 
     /// `n`: remember the current text and pick a new one — the weakness

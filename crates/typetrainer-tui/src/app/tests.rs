@@ -209,17 +209,15 @@ fn switching_texts_reseats_the_session() {
     app.filter.include = vec!["books/en/two".to_owned()];
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('n'));
-    assert_eq!(
-        app.session.text(),
-        "aa bb\n\ncc dd",
-        "session follows trial"
-    );
+    assert_eq!(app.session.text(), app.trial.text, "session follows trial");
     assert_eq!(app.session.pos(), 0);
     assert_eq!(app.session.typed_text(), "", "the new run starts clean");
 }
 
 #[test]
-fn mode_cycle_rewindows_the_same_text() {
+fn every_mode_windows_the_text_it_loads() {
+    // Owner ruling: the unit of practice is a slice, so no mode serves an
+    // uncut text — whole mode cuts at a paragraph boundary too.
     let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
     let mut app = App::with_rng(
         corpus,
@@ -231,11 +229,12 @@ fn mode_cycle_rewindows_the_same_text() {
         SmallRng::seed_from_u64(1),
     )
     .expect("fixture");
-    assert_eq!(app.trial.text, "aa bb\n\ncc dd\n\nee ff", "whole = full");
+    assert_eq!(app.trial.text, "aa bb", "whole mode cuts to the window");
+    assert_eq!(app.trial.start, 0, "an explicit load starts at the top");
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('m'));
     assert_eq!(app.mode, TrialMode::TimeTrial { secs: 30 });
-    assert_eq!(app.trial.text, "aa bb", "time trial windows to 2 words");
+    assert_eq!(app.trial.text, "aa bb", "time trial windows the same way");
     assert_eq!(app.session.pos(), 0, "mode switch restarts the run");
 }
 
@@ -438,43 +437,55 @@ fn end_screen_offers_stats_but_typing_still_types() {
 }
 
 #[test]
-fn cold_next_text_matches_the_legacy_sampler() {
-    // The recommender's first dart must be bit-identical to the old
-    // `select`: cold metrics are exactly 2x the shape weights (novelty
-    // factor 2.0, no need-boost) in the same corpus order, and scaling
-    // every weight by 2.0 preserves every dart comparison.
+fn cold_pick_repeats_from_the_same_seed() {
+    // The dart flies at the candidate list — every paragraph run of every
+    // surviving text, in corpus order — so the same seed must land on the
+    // same slice of the same text, and explain the pick by that pool.
     let pairs = [
         ("one", "hello world"),
         ("two", "aa bb\n\ncc dd"),
         ("three", "a few more words in this one"),
     ];
-    let mut app = App::with_rng(
-        corpus_with(&pairs),
-        Filter::default(),
-        RecoConfig::default(),
-        TrialMode::Whole,
-        60,
-        Some("books/en/one"),
-        SmallRng::seed_from_u64(7),
-    )
-    .expect("fixture");
-    let legacy_corpus = corpus_with(&pairs);
-    let mut legacy_rng = SmallRng::seed_from_u64(7);
-    let expected = select(
-        &legacy_corpus,
-        &Filter::default(),
-        &RecoConfig::default(),
-        &mut legacy_rng,
-    )
-    .expect("whole corpus survives the default filter");
-    press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Char('n'));
-    assert_eq!(app.trial.text_id, expected.meta.id, "same dart, same pick");
-    assert_eq!(app.trial.start, 0, "whole mode = whole text");
-    assert_eq!(app.session.text(), expected.text, "and uncut");
-    let why = app.why.clone().expect("a recommender pick explains itself");
-    assert_eq!(why.of, 3);
-    assert!((1..=3).contains(&why.rank), "rank within the pool");
+    let fixture = |seed| {
+        App::with_rng(
+            corpus_with(&pairs),
+            Filter::default(),
+            RecoConfig::default(),
+            TrialMode::Whole,
+            60,
+            Some("books/en/one"),
+            SmallRng::seed_from_u64(seed),
+        )
+        .expect("fixture")
+    };
+    for seed in [7u64, 11, 404] {
+        let mut app = fixture(seed);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('n'));
+        let mut again = fixture(seed);
+        press(&mut again, KeyCode::Esc);
+        press(&mut again, KeyCode::Char('n'));
+        assert_eq!(
+            (again.trial.text_id.as_str(), again.trial.start),
+            (app.trial.text_id.as_str(), app.trial.start),
+            "same seed, same slice"
+        );
+        assert!(
+            [
+                "aa bb",
+                "cc dd",
+                "aa bb\n\ncc dd",
+                "hello world",
+                "a few more words in this one"
+            ]
+            .contains(&app.trial.text.as_str()),
+            "a paragraph-edge cut, got {:?}",
+            app.trial.text
+        );
+        let why = app.why.clone().expect("a recommender pick explains itself");
+        assert_eq!(why.of, 5, "one candidate per paragraph run");
+        assert!((1..=5).contains(&why.rank), "rank within the pool");
+    }
 }
 
 #[test]
@@ -566,6 +577,31 @@ fn finished_trial_absorbs_into_the_model() {
     assert!(
         !app.model.events().is_empty(),
         "the finished run grew the live model in memory"
+    );
+}
+
+#[test]
+fn the_window_row_recuts_the_current_text() {
+    let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        2,
+        Some("books/en/cut"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("fixture");
+    assert_eq!(app.trial.text, "aa bb", "cut to the 2-word window");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Up); // window row: 2 → 12 words
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.window_words, 12, "the row committed");
+    assert_eq!(
+        app.trial.text, "aa bb\n\ncc dd\n\nee ff",
+        "applying the configuration re-cuts the run in hand"
     );
 }
 

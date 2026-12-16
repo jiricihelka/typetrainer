@@ -17,7 +17,10 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `corpus` — metadata sidecar types, validation (`build_entry`),
     `Corpus` merge-by-id, computed `word_count`/`avg_word_len`.
   - `trial` — `TrialMode` (`Whole` / `TimeTrial { secs }`),
-    `paragraph_window` (cuts only on blank lines), `build`.
+    `paragraph_window` (cuts only on blank lines), `build` (windows in both modes),
+    `slice_candidates` (every paragraph run within the mode's limit: words in
+    `Whole`, chars in `TimeTrial`; a paragraph is never split, so that is as
+    far as a text is ever cut).
   - `select` — `Filter` (absolute categories/languages/include/exclude)
     + `RecoConfig` (five criteria, each a `Dial`: a target and a `Weight`
     stop `off · advice · preference · requirement`), weighted sampling with

@@ -16,7 +16,7 @@ sum, so a text is never excluded — it is only more or less relevant.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | core: `Weight`/`Dial`/`RecoConfig` + shape terms; `Slider` and `Filter`'s range fields deleted; startup sampler scores the config | done |
-| 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | planned |
+| 2 | core: **every text is cut into slices** — whole mode gains a word budget, `trial::build` windows whole texts too | done |
 | 3 | stats: additive normalized metric in `selection_weights`, per-row term breakdown, `dominant_factor` names the winning row, fit skipped when the model rows are off; budgets re-measured | planned |
 | 4 | tui: the configuration overlay (window + 5 rows), Tab/Enter/←→/↑↓/Esc keys, config-screen copy (`f` retitled, `g` key dropped) | done |
 | 5 | persistence (`recommendation.json` in the data dir, tolerant load) + docs, in-app help, backlog | planned |
@@ -179,12 +179,24 @@ rows that are on.
       `shape_score`, rewrite `select/tests.rs` (`dial_weight_stops`,
       `shape_score_is_quadratic_and_never_zero`, `off_rows_change_nothing`,
       `requirement_miss_outranks_nothing_but_loses_to_a_hit`).
-- [ ] M2: `slice_candidates` word budget for whole mode + `build` windowing in
-      both modes; rewrite the `trial/tests.rs` whole-mode expectations and its
-      doc examples (multi-paragraph fixtures, incl. one oversized paragraph).
-- [ ] M2: verification `cargo test -p typetrainer-core` plus
-      `whole_mode_never_yields_an_uncut_text` and
-      `budget_picks_paragraph_runs_near_the_target`.
+- [x] M2: `slice_candidates(text, mode, band_chars, budget_words)` — whole mode
+      limits by **words**, time mode by chars as before; `Slice` carries its own
+      `words`; `build` windows in both modes; `TrialMode::Whole::label()` is
+      `whole run` (the run is a slice, not the file). Rewrote the `trial/tests.rs`
+      whole-mode expectations and the doc examples (multi-paragraph fixtures, incl.
+      one oversized paragraph): `whole_mode_offers_every_run_fitting_the_budget`,
+      `whole_mode_never_yields_an_uncut_text`,
+      `budget_picks_paragraph_runs_near_the_target`,
+      `whole_mode_keeps_an_oversized_paragraph_whole`,
+      `slice_words_agree_with_the_cut_text`, `whole_mode_windows_to_the_word_budget`.
+- [x] M2: the pick scores the **run**, not the text — `pick_candidate` passes
+      `config.slice_budget(window_words)` and weights each slice by
+      `shape_score(s.words, entry.avg_word_len)` (average word length stays a
+      text property: a slice's vocabulary is its text's, and per-slice rescanning
+      costs a whole corpus pass). TUI: `every_mode_windows_the_text_it_loads`,
+      `cold_pick_repeats_from_the_same_seed` (the legacy bit-identical-sampler
+      premise is gone: the dart now flies at slices),
+      `the_window_row_recuts_the_current_text`.
 - [ ] M3: `Candidate.shape`, `Prefs`, `set_prefs`, additive
       `selection_weights`, `Terms`, new `dominant_factor`. Verify
       `cargo test -p typetrainer-stats` (rewrite `cold_start_metric_…`,
@@ -221,6 +233,13 @@ rows that are on.
   weights and take effect when M3 makes the metric additive. Nothing is wired
   to disk until M5, so a configuration lives for one run.
 
+- **Measured cost of always cutting (2026-12-16, release bench)**: the built-in
+      corpus (103 texts, 634 paragraphs) offers **944 whole-mode runs** at the
+      60-word budget — about 4 ms per pick at the ~4 µs/candidate the scorer pays.
+      `score_slices_whole_corpus` (103 texts × 6 000 chars, 8 843 candidates) is
+      **37 ms**, inside the 50 ms full-corpus budget with ~25 % headroom; the band
+      bench stays at 2 ms of its 5 ms. So the built-in corpus is comfortable and a
+      ~10× larger `--texts` dir is what would need the per-text run cap below.
 - **Slice-uniform sampling is the price of always cutting**: with every row off
   a text offering 40 runs is 40× as likely as one offering a single run. Time
   mode already worked that way; whole mode now joins it. `novelty` and `cool`

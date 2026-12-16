@@ -9,7 +9,7 @@ use typetrainer_core::trial::TrialMode;
 /// Starting trial mode selectable from the CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ModeArg {
-    /// Practice the whole text.
+    /// Practice a whole run (no clock); long texts are cut to the window.
     Whole,
     /// Practice against the clock (`--seconds`).
     Time,
