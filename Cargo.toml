@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/typetrainer-core", "crates/typetrainer-tui"]
+members = ["crates/typetrainer-core", "crates/typetrainer-stats", "crates/typetrainer-tui"]
 
 [workspace.package]
 version = "0.1.0"

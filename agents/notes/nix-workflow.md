@@ -28,7 +28,12 @@ needs just `nix flake check`, not a hash refresh.
 `lib.sourceByRegex` over the flake's *git-tracked* tree: `Cargo.toml`,
 `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `crates/`. New
 top-level dirs or build-relevant root files must be added there. Files must
-be at least intent-to-add'ed (`git add -N`) before nix can see them.
+be at least intent-to-add'ed (`git add -N`) before nix can see them —
+symptom when forgotten (stats-crate scaffold, 2026-12-16): the nix build
+dies with `failed to load manifest for workspace member .../crates/x` while
+dev-shell cargo works fine, because the dirty-tree archive silently drops
+untracked files (`crates(/.*)?` matching is NOT the problem — check staging
+first).
 
 ## Env quirks
 

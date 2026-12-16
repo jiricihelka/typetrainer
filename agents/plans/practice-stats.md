@@ -23,7 +23,7 @@ Agreed in the scope phase; keep statuses current through implementation
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | planned |
+| 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | active |
 | 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | planned |
 | 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-slice need → selection metric → sampling probability | planned |
 | 4 | Reduction design: quality criteria + lab for the `identify`/`sim` pair, candidate scoring on corpus & planted logs, decision log, post-merge tuning protocol | planned |
