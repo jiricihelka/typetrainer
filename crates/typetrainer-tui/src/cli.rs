@@ -47,6 +47,11 @@ pub struct Cli {
     /// destructive key).
     #[arg(long)]
     pub reset_history: bool,
+    /// Write the reduction-lab tuning feed (attempt log + referenced
+    /// text contents) to this file and exit — the export half of the
+    /// post-merge tuning protocol, `doc/practice-stats.md`.
+    #[arg(long = "stats-lab", value_name = "PATH")]
+    pub stats_lab: Option<PathBuf>,
 }
 
 impl Cli {

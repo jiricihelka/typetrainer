@@ -18,6 +18,7 @@ use typetrainer_core::engine::{KeyStamp, Session};
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag};
 use typetrainer_stats::keyboard::KeyboardProfile;
+use typetrainer_stats::reduction_lab;
 
 /// Env override for the history file (tests and dev).
 const ENV_HISTORY: &str = "TYPETRAINER_HISTORY";
@@ -231,6 +232,36 @@ pub fn key_record(stamp: &KeyStamp, offset: usize) -> KeyRecord {
         // default is an unreachable safety net, never a silent wrong.
         KeyRecord::wrong(stamp.at_secs, pos, stamp.typed.unwrap_or_default())
     }
+}
+
+/// Summary of a written tuning feed (what `--stats-lab` prints).
+#[derive(Debug)]
+pub struct LabExport {
+    /// Where the feed was written.
+    pub path: PathBuf,
+    /// Counts and unresolved ids from the encoding pass.
+    pub summary: reduction_lab::FeedSummary,
+}
+
+/// Write the reduction-lab tuning feed (plan `practice-stats`, M4): the
+/// attempt log plus the content of every corpus text it references, so
+/// the lab rerun never depends on the corpus being unchanged. `text_of`
+/// resolves ids (the corpus lookup). Export-and-exit like
+/// `--reset-history` — the tuning protocol lives in `doc/practice-stats.md`.
+pub fn export_lab(
+    path: &Path,
+    attempts: &[Attempt],
+    text_of: impl Fn(&str) -> Option<String>,
+) -> io::Result<LabExport> {
+    let (feed, summary) = reduction_lab::encode_feed(attempts, now_unix(), text_of);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, feed)?;
+    Ok(LabExport {
+        path: path.to_owned(),
+        summary,
+    })
 }
 
 #[cfg(test)]

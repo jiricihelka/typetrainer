@@ -259,3 +259,33 @@ fn keyboard_profile_at_falls_back_broken_and_absent() {
         "absent file is the plain default, no note"
     );
 }
+
+#[test]
+fn lab_feed_exports_a_temp_history_intact() {
+    let hist = TempFile::new("feed-hist");
+    let feed = TempFile::new("feed-out");
+    append_to(&hist.0, &attempt("books/en/one")).expect("append 1");
+    append_to(&hist.0, &attempt("books/en/gone")).expect("append 2");
+    append_to(&hist.0, &attempt("books/en/one")).expect("append 3");
+    let (attempts, warning) = load_from(&hist.0);
+    assert!(warning.is_none(), "clean history: {warning:?}");
+    let texts = [("books/en/one", "aa bb\n\ncc dd")];
+    let export = export_lab(&feed.0, &attempts, |id| {
+        texts
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, t)| (*t).to_owned())
+    })
+    .expect("export");
+    assert_eq!(export.summary.attempts, 3);
+    assert_eq!(export.summary.texts, 1, "each referenced text once");
+    assert_eq!(export.summary.missing, vec!["books/en/gone".to_owned()]);
+    let src = std::fs::read_to_string(&feed.0).expect("read feed");
+    let parsed = reduction_lab::parse_feed(&src);
+    assert!(parsed.exported_at > 0, "the header stamps the clock");
+    assert_eq!(
+        parsed.texts,
+        vec![("books/en/one".to_owned(), "aa bb\n\ncc dd".to_owned())]
+    );
+    assert_eq!(parsed.attempts, attempts, "records survive bit-exactly");
+}

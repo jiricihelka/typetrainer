@@ -52,6 +52,27 @@ fn main() -> io::Result<()> {
         eprintln!("typetrainer: no usable texts found (the built-in corpus should never be empty)");
         process::exit(2);
     }
+    if let Some(path) = &cli.stats_lab {
+        // Tuning-feed export (plan `practice-stats`, M4): log plus the
+        // content of every referenced text, then exit — no terminal.
+        let (attempts, history_warning) = persist::load_history();
+        if let Some(warning) = history_warning {
+            eprintln!("typetrainer: {warning}");
+        }
+        let export = persist::export_lab(path, &attempts, |id| {
+            corpus.find(id).map(|entry| entry.text.clone())
+        })?;
+        println!(
+            "typetrainer: lab feed {} — {} texts, {} attempts",
+            export.path.display(),
+            export.summary.texts,
+            export.summary.attempts
+        );
+        for id in &export.summary.missing {
+            eprintln!("typetrainer: lab feed: text `{id}` is gone, its log lines kept");
+        }
+        return Ok(());
+    }
     let Some(mut app) = app::App::new(
         corpus,
         cli.filter(),
