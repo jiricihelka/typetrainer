@@ -26,6 +26,7 @@ Agreed in the scope phase; keep statuses current through implementation
 | 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | planned |
 | 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | planned |
 | 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-slice need → selection metric → sampling probability | planned |
+| 4 | Reduction design: quality criteria + lab for the `identify`/`sim` pair, candidate scoring on corpus & planted logs, decision log, post-merge tuning protocol | planned |
 
 ## Context
 
@@ -59,7 +60,10 @@ Agreed in the scope phase; keep statuses current through implementation
   memory weaknesses) for the near-bijective reduction worst case;
   round 7 — **no pairwise distance table**: `sim` runs on the fly, a
   vector dot that is faster than a hash lookup, so the n_sit² memory is
-  never spent.
+  never spent; round 8 — the implementation round must explicitly
+  **design** the reduction/similarity pair: milestone 4 is a measurable
+  design lab (planted-weakness recovery, density, size, keyboard
+  coherence, cost), not just their implementation.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -76,10 +80,11 @@ it is the test-heavy and benchmarked half of the feature:
   (string↔record is pure, no file I/O), attribution walk, the three
   tuning functions, situation interning, both model layers, text
   scoring. Dependencies: `serde`/`serde_json` from
-  `[workspace.dependencies]` and **nothing else — not even core**: it
-  takes `&str` texts and its own key-record types, so corpus and engine
-  are not needed to test it. Clock-free: all time enters as `now_secs`
-  parameters.
+  `[workspace.dependencies]` at runtime and **nothing else — not even
+  core**: it takes `&str` texts and its own key-record types, so corpus
+  and engine are not needed to test it (dev-only: workspace `rand` for
+  the M4 synthetic-log generator). Clock-free: all time enters as
+  `now_secs` parameters.
 - `typetrainer-core`: unchanged domain, plus the M1 engine keylog
   fields. It gains no dependency on stats (no cycle risk, core stays
   the pure base).
@@ -561,6 +566,55 @@ doc-defaulted values above; the config screen exposes `gain`
 - Footer/help (`?`) documents `s`, `--reset-history`, data file location
   and the `TYPETRAINER_KEYBOARD` override.
 
+### Reduction design — the tuning lab (M4)
+
+Implementing the pipeline is mechanical; **choosing the reduction is the
+empirical heart of the feature** (owner: round 8 flagged that the
+implementation round lacked it). `identify` decides what deserves its own
+weakness bucket, and it sits on three-way tension the lab quantifies:
+*granularity* (predictive power) vs *density* (each situation must
+accumulate enough observations to mean something) vs *size* (n_sit ≤
+exact-path budget). Without the lab, "v1 = digraph" is just a guess.
+
+**Quality criteria** (all machine-computable, no real history needed):
+
+1. **Planted-weakness recovery** — synthetic logs with known per-
+   situation failure/slow models; measure precision@k of the model's
+   top-need situations against the planted ones (does the reduction
+   *see* the weaknesses it was meant to see?);
+2. **Sample density** — percentiles of observations-per-situation over
+   a modeled usage log (target: median ≥ N, e.g. 30); fraction of
+   corpus keystrokes landing in too-sparse situations;
+3. **Size budget** — n_sit ≤ exact-path gate; situations-per-slice
+   distribution (feeds the medoid call-budget);
+4. **Keyboard coherence** — intra-situation similarity ≥ inter-situation
+   margin; known-hard transitions (same-finger reuse, hand-awkward
+   bigrams) must land in related situations;
+5. **Cost** — `identify_corpus` and `sim_call` budgets hold.
+
+**The lab** lives in the stats crate: a `reduction_lab` test module +
+`examples/reduction_lab.rs` harness — synthetic-log generator (planted
+weaknesses, speed profiles, usage models) × candidate
+`identify`+`sim` **pairs** × the seed corpus, emitting one metrics table
+per candidate. Fast profile runs in `cargo test`; the heavy sweep is
+`#[ignore]`d and run deliberately.
+
+**Candidates to score** (design round, not implementation backlog):
+target-only · digraph (v1 default) · **keyboard-class digraph** (chars
+collapsed toward finger/position classes, identity kept per class) ·
+trigraph · digraph+sim-feature-hybrid. The chosen pair's numbers go to a
+**decision log** in this plan (and `doc/`), rejected alternatives with
+reasons.
+
+**Post-merge tuning protocol** (written to `doc/` in M4): real-history
+validation is deliberately *after* merge — the recompute-on-load
+property makes an `identify`/`sim` version bump free (no schema, no
+migration), so the loop is: owner accumulates sessions → export feed
+(`--stats-lab <path>` dumps log + corpus refs) → rerun the lab with the
+real log mixed into the usage model → plan revision → new function
+versions. M4 ships the loop machinery and the v1 decision; the first
+real-data iteration is the tuning phase proper.
+
 ## Dependencies
 
 **None new, runtime or dev.** serde/serde_json/rand already in
@@ -673,6 +727,26 @@ Milestone 3 — weakness recommender:
       with injected log + fixed rng seed.
 - [ ] Stats overlay gains the weakness list backed by the live model (same
       numbers the recommender uses). Verify: TestBackend.
+
+Milestone 4 — reduction design:
+- [ ] `reduction_lab` in stats: synthetic-log generator (planted
+      per-situation failure/slow models, usage model), metrics per the
+      five criteria; fast profile under `cargo test`, heavy sweep
+      `#[ignore]`d. No new deps (hand-rolled generator, workspace
+      `rand` — its dev-dep edge changes `Cargo.lock` ⇒ `cargoHash`
+      refresh same commit). Verify: `cargo test -p
+      typetrainer-stats reduction_lab`.
+- [ ] Score the candidate `identify`+`sim` pairs (target-only, digraph,
+      keyboard-class digraph, trigraph, hybrid) on seed corpus + planted
+      logs; write the comparison table and the v1 decision (with
+      rejected alternatives) into this plan and `doc/`. Verify: table
+      reproducible via `cargo run -p typetrainer-stats --example
+      reduction_lab`.
+- [ ] Post-merge tuning protocol in `doc/` (version-bump path via
+      recompute-on-load, `--stats-lab <path>` log export from the tui,
+      lab rerun procedure, owner feel-check cadence) + help text entry.
+      Verify: doc builds into `doc/README.md` index; export flag tested
+      against a temp history.
 
 ## Notes / open questions
 
