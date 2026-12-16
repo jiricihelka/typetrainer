@@ -6,12 +6,15 @@ use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
-use typetrainer_core::select::{Filter, Slider, select};
-use typetrainer_core::trial::{self, Trial, TrialMode};
+use typetrainer_core::select::{Filter, Slider, select, weighted_sample};
+use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
 use typetrainer_stats::history::Attempt;
 use typetrainer_stats::keyboard::KeyboardProfile;
 use typetrainer_stats::model::{Model, SituationStat};
+use typetrainer_stats::score::{
+    self, Candidate, TextHistory, TextSituations, band_chars, dominant_factor, selection_weights,
+};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
@@ -86,6 +89,23 @@ pub struct StatsSnapshot {
     pub now: i64,
 }
 
+/// One-line explanation of why the recommender chose the current trial
+/// (shown on the results screen when selection ran through the model).
+#[derive(Debug, Clone)]
+pub struct WhyLine {
+    /// Dominant factor of the winning slice (`weaknesses`, `novelty`,
+    /// `settling`, `sliders`, `even`).
+    pub factor: &'static str,
+    /// Rank of the chosen slice by metric (1 = strongest).
+    pub rank: usize,
+    /// Total candidates that were scored.
+    pub of: usize,
+    /// Char offset of the chosen slice in the full text.
+    pub start: usize,
+    /// Char length of the chosen slice.
+    pub len: usize,
+}
+
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
@@ -112,6 +132,19 @@ pub struct App {
     /// Wall clock at the last tick — the app never reads the clock
     /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
     pub now: i64,
+    /// Live weakness model: trained from the loaded log at startup
+    /// (`set_keyboard`), then grown in memory by every finished trial.
+    /// Disk stays the source of truth; this is its working copy.
+    pub model: Model,
+    /// The cached `SitId` sequence per corpus text (the recommender's
+    /// precompute), built with the model by `set_keyboard`.
+    pub seqs: TextSituations,
+    /// Strength of the weakness boost when picking the next text
+    /// (`g` cycles 0 → 0.5 → 1 → 2).
+    pub gain: f64,
+    /// Why the recommender picked the current trial (`None` for an
+    /// explicit `--id`/`p` selection or a cold pick without the model).
+    pub why: Option<WhyLine>,
     /// Caps-Lock heuristic state: active warning and current streak.
     pub caps_hint: bool,
     caps_streak: u32,
@@ -179,6 +212,10 @@ impl App {
             stats: None,
             stats_scroll: 0,
             now: 0,
+            model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
+            seqs: TextSituations::default(),
+            gain: Tunables::default().gain,
+            why: None,
             caps_hint: false,
             caps_streak: 0,
             history_recorded: false,
@@ -201,6 +238,27 @@ impl App {
         {
             self.session.finish_now();
         }
+    }
+
+    /// (Re)build the recommender state from a keyboard profile: retrain
+    /// the model on the loaded log and index every corpus text's
+    /// situation sequence. Called once at startup after the attempt log
+    /// is loaded; finished trials keep the model alive afterwards
+    /// (`take_finished_attempt` absorbs them).
+    pub fn set_keyboard(&mut self, profile: KeyboardProfile) {
+        self.model = Model::train(
+            &self.attempts,
+            |id| self.corpus.find(id).map(|e| e.text.as_str()),
+            profile,
+            Tunables::default(),
+        );
+        self.seqs = TextSituations::build(
+            self.corpus
+                .entries()
+                .iter()
+                .map(|e| (e.meta.id.as_str(), e.text.as_str())),
+            &mut self.model,
+        );
     }
 
     /// Route a key press. The filter overlay owns the keyboard while open;
@@ -251,6 +309,7 @@ impl App {
             KeyCode::Char('p') => self.prev_text(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
+            KeyCode::Char('g') => self.cycle_gain(),
             KeyCode::Char('f') => self.overlay = Overlay::Filter,
             KeyCode::Char('s') => self.open_stats(),
             _ => {}
@@ -290,10 +349,27 @@ impl App {
             self.history_recorded = true;
             let attempt = persist::record(&self.trial, &self.session, now_unix);
             self.attempts.push(attempt.clone());
+            if let Some(entry) = self.corpus.find(&attempt.text_id) {
+                self.model.absorb(&attempt, &entry.text);
+            }
             Some(attempt)
         } else {
             None
         }
+    }
+
+    /// `g`: cycle the weakness boost through 0 → 0.5 → 1 → 2 (threshold
+    /// comparisons — the gain only ever holds one of these four values).
+    fn cycle_gain(&mut self) {
+        self.gain = if self.gain < 0.25 {
+            0.5
+        } else if self.gain < 0.75 {
+            1.0
+        } else if self.gain < 1.5 {
+            2.0
+        } else {
+            0.0
+        };
     }
 
     /// Best net WPM ever recorded on `text_id` in the attempt log
@@ -366,22 +442,84 @@ impl App {
     }
 
     /// Rebuild trial + session for the entry with id `id`, if present.
+    /// An explicit (user-chosen) load has no recommender story to tell.
     fn load_entry(&mut self, id: &str) {
         let Some(entry) = self.corpus.find(id) else {
             return;
         };
         self.trial = trial::build(entry, self.mode, self.window_words);
+        self.why = None;
         self.restart_trial();
     }
 
-    /// F2: remember the current text and pick a new one.
+    /// The recommender's pick: paragraph-aligned slice candidates of
+    /// every surviving text, scored through the live model
+    /// (`selection_weights`), sampled with the shared dart sampler.
+    /// The dart flies at the metrics in CORPUS order (a cold model's
+    /// metrics are exactly 2× the legacy slider weights, so a cold pick
+    /// is bit-identical to the old `select`); the metric-descending
+    /// ranking exists only for the why-line display.
+    fn pick_candidate(&mut self) -> Option<(String, Slice, WhyLine)> {
+        let now = self.now as f64;
+        let band = match self.mode {
+            TrialMode::Whole => usize::MAX,
+            TrialMode::TimeTrial { secs } => band_chars(secs, self.model.baseline(now)),
+        };
+        let mut cands: Vec<Candidate> = Vec::new();
+        for entry in self.corpus.entries() {
+            if !self.filter.passes(entry) {
+                continue;
+            }
+            let slider = self.filter.weight(entry);
+            for s in trial::slice_candidates(&entry.text, self.mode, band) {
+                cands.push(Candidate {
+                    text_id: &entry.meta.id,
+                    slider,
+                    start: s.start,
+                    len: s.len,
+                });
+            }
+        }
+        if cands.is_empty() {
+            return None;
+        }
+        let history = TextHistory::from_attempts(&self.attempts);
+        let mut kernel = score::Kernel::new(&self.model, now);
+        kernel.set_gain(self.gain);
+        let scored = selection_weights(&cands, &self.seqs, &history, &mut kernel, now);
+        let weights: Vec<f64> = scored.iter().map(|s| s.metric).collect();
+        let idx = weighted_sample(&weights, &mut self.rng)?;
+        let winner = scored[idx];
+        let why = WhyLine {
+            factor: dominant_factor(&scored[idx]),
+            rank: 1 + scored.iter().filter(|s| s.metric > winner.metric).count(),
+            of: scored.len(),
+            start: winner.cand.start,
+            len: winner.cand.len,
+        };
+        Some((
+            winner.cand.text_id.to_owned(),
+            Slice {
+                start: winner.cand.start,
+                len: winner.cand.len,
+            },
+            why,
+        ))
+    }
+
+    /// `n`: remember the current text and pick a new one — the weakness
+    /// recommender's sliced pick (with its why-line), falling back to
+    /// nothing only when no text survives the absolute filters.
     fn next_text(&mut self) {
-        let previous = self.trial.text_id.clone();
-        let Some(entry) = select(&self.corpus, &self.filter, &mut self.rng) else {
+        let Some((id, slice, why)) = self.pick_candidate() else {
             return;
         };
-        let id = entry.meta.id.clone();
-        self.trial = trial::build(entry, self.mode, self.window_words);
+        let previous = self.trial.text_id.clone();
+        let Some(entry) = self.corpus.find(&id) else {
+            return;
+        };
+        self.trial = trial::build_slice(entry, self.mode, slice);
+        self.why = Some(why);
         if id != previous {
             self.history.push(previous);
         }

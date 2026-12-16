@@ -195,3 +195,67 @@ fn record_shifts_positions_through_the_slice_start() {
         "positions address the full text"
     );
 }
+
+#[test]
+fn keyboard_path_follows_the_same_env_rules() {
+    let path = resolve_named(
+        env(&[
+            ("TYPETRAINER_KEYBOARD", "/tmp/kbd.json"),
+            ("XDG_DATA_HOME", "/tmp/xdg"),
+        ]),
+        ENV_KEYBOARD,
+        "keyboard.json",
+    )
+    .expect("env wins");
+    assert_eq!(path, PathBuf::from("/tmp/kbd.json"));
+    let path = resolve_named(
+        env(&[("XDG_DATA_HOME", "/tmp/xdg")]),
+        ENV_KEYBOARD,
+        "keyboard.json",
+    )
+    .expect("default name under the data dir");
+    assert_eq!(path, PathBuf::from("/tmp/xdg/typetrainer/keyboard.json"));
+    assert_eq!(
+        resolve_named(
+            env(&[("TYPETRAINER_KEYBOARD", "")]),
+            ENV_KEYBOARD,
+            "keyboard.json"
+        ),
+        None,
+        "an empty override is no override"
+    );
+}
+
+#[test]
+fn keyboard_profile_at_reads_valid_files() {
+    let file = TempFile::new("kbd-ok");
+    std::fs::write(&file.0, r#"{"name": "mine", "keys": {"b": "left-index"}}"#)
+        .expect("write layout");
+    let (profile, warning) = keyboard_profile_at(Some(file.0.as_path()));
+    assert_eq!(profile.name(), "mine");
+    assert!(warning.is_none(), "a valid file is silent");
+}
+
+#[test]
+fn keyboard_profile_at_falls_back_broken_and_absent() {
+    let file = TempFile::new("kbd-broken");
+    std::fs::write(&file.0, "{ not json").expect("write junk");
+    let (profile, warning) = keyboard_profile_at(Some(file.0.as_path()));
+    assert_eq!(
+        profile.name(),
+        "us-qwerty",
+        "broken file cannot brick selection"
+    );
+    let warning = warning.expect("a broken file warns");
+    assert!(
+        warning.contains("keyboard layout"),
+        "names the failure: {warning}"
+    );
+
+    let (profile, warning) = keyboard_profile_at(None);
+    assert_eq!(profile.name(), "us-qwerty");
+    assert!(
+        warning.is_none(),
+        "absent file is the plain default, no note"
+    );
+}

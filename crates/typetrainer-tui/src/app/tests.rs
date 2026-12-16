@@ -411,3 +411,142 @@ fn end_screen_offers_stats_but_typing_still_types() {
     press(&mut app, KeyCode::Char('s'));
     assert_eq!(app.overlay, Overlay::Stats, "on the end screen it opens");
 }
+
+#[test]
+fn cold_next_text_matches_the_legacy_sampler() {
+    // The recommender's first dart must be bit-identical to the old
+    // `select`: cold metrics are exactly 2x the slider weights (novelty
+    // factor 2.0, no need-boost) in the same corpus order, and scaling
+    // every weight by 2.0 preserves every dart comparison.
+    let pairs = [
+        ("one", "hello world"),
+        ("two", "aa bb\n\ncc dd"),
+        ("three", "a few more words in this one"),
+    ];
+    let mut app = App::with_rng(
+        corpus_with(&pairs),
+        Filter::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        SmallRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    let legacy_corpus = corpus_with(&pairs);
+    let mut legacy_rng = SmallRng::seed_from_u64(7);
+    let expected = select(&legacy_corpus, &Filter::default(), &mut legacy_rng)
+        .expect("whole corpus survives the default filter");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(app.trial.text_id, expected.meta.id, "same dart, same pick");
+    assert_eq!(app.trial.start, 0, "whole mode = whole text");
+    assert_eq!(app.session.text(), expected.text, "and uncut");
+    let why = app.why.clone().expect("a recommender pick explains itself");
+    assert_eq!(why.of, 3);
+    assert!((1..=3).contains(&why.rank), "rank within the pool");
+}
+
+#[test]
+fn time_mode_pick_lands_on_paragraph_slices() {
+    // 30 s at the default reference speed bands 150 chars — bigger than
+    // the fixture text, so every paragraph run is a candidate; whatever
+    // the dart picks must be one of them, cut at blank-line edges.
+    let mut app = App::with_rng(
+        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        Filter::default(),
+        TrialMode::TimeTrial { secs: 30 },
+        60,
+        Some("books/en/two"),
+        SmallRng::seed_from_u64(3),
+    )
+    .expect("fixture");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
+    let len = app.trial.text.chars().count();
+    let cut: String = "aa bb\n\ncc dd"
+        .chars()
+        .skip(app.trial.start)
+        .take(len)
+        .collect();
+    assert_eq!(app.trial.text, cut, "trial is the slice it claims to be");
+    assert!(
+        matches!(
+            (app.trial.start, app.trial.text.as_str()),
+            (0, "aa bb" | "aa bb\n\ncc dd") | (7, "cc dd")
+        ),
+        "paragraph-aligned only: ({}, {:?})",
+        app.trial.start,
+        app.trial.text
+    );
+    assert!(app.why.is_some(), "the pick comes with a why-line");
+}
+
+#[test]
+fn weakness_pulls_the_pick_to_the_failing_paragraph() {
+    use typetrainer_stats::history::KeyRecord;
+    let mut app = App::with_rng(
+        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        Filter::default(),
+        TrialMode::TimeTrial { secs: 30 },
+        60,
+        Some("books/en/two"),
+        SmallRng::seed_from_u64(11),
+    )
+    .expect("fixture");
+    // Fail hard on the first `d` of "cc dd" (char 10 of the FULL text).
+    app.attempts.push(stored_attempt(
+        "books/en/two",
+        900,
+        30.0,
+        vec![KeyRecord::wrong(1.0, 10, 'x')],
+    ));
+    app.now = 100_000;
+    app.set_keyboard(KeyboardProfile::default_us());
+    assert_eq!(app.seqs.len(), 1, "the text is indexed for scoring");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('g')); // gain 1.0 -> 2.0: drive up
+    let mut failing = 0;
+    let mut clean = 0;
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Char('n'));
+        match app.trial.text.as_str() {
+            "cc dd" | "aa bb\n\ncc dd" => failing += 1,
+            "aa bb" => clean += 1,
+            other => panic!("unexpected slice {other:?}"),
+        }
+    }
+    assert!(
+        failing > clean,
+        "the failing paragraph must win most darts: {failing} vs {clean}"
+    );
+}
+
+#[test]
+fn finished_trial_absorbs_into_the_model() {
+    let mut app = app();
+    app.set_keyboard(KeyboardProfile::default_us());
+    assert_eq!(app.seqs.len(), 3, "every text indexed");
+    assert!(app.model.events().is_empty(), "no attempts, no events");
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    app.take_finished_attempt(1000);
+    assert!(
+        !app.model.events().is_empty(),
+        "the finished run grew the live model in memory"
+    );
+}
+
+#[test]
+fn g_cycles_the_weakness_drive() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    assert!((app.gain - 1.0).abs() < 1e-12, "default drive 1.0");
+    for want in [2.0, 0.0, 0.5, 1.0] {
+        press(&mut app, KeyCode::Char('g'));
+        assert!(
+            (app.gain - want).abs() < 1e-12,
+            "cycle to {want}, got {}",
+            app.gain
+        );
+    }
+}

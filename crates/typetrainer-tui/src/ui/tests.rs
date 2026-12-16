@@ -520,3 +520,61 @@ fn results_screen_celebrates_a_new_personal_best() {
     let screen = render(&app);
     assert!(screen.contains("personal best"), "{screen}");
 }
+
+/// A finished run whose trial came from the recommender.
+fn why_app() -> App {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.why = Some(crate::app::WhyLine {
+        factor: "weaknesses",
+        rank: 2,
+        of: 40,
+        start: 10,
+        len: 5,
+    });
+    type_all(&mut app, "aa bb\n\ncc dd\n\nee ff");
+    app
+}
+
+#[test]
+fn results_screen_shows_the_why_line() {
+    let app = why_app();
+    let screen = render(&app);
+    assert!(screen.contains("why"), "{screen}");
+    assert!(
+        screen.contains("weaknesses · rank 2/40 · chars 10–15"),
+        "the recommender explains the pick:\n{screen}"
+    );
+}
+
+#[test]
+fn results_screen_omits_the_why_line_without_a_story() {
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    let screen = render(&app);
+    assert!(screen.contains("done"), "{screen}");
+    assert!(
+        !screen.contains("rank "),
+        "no why line when nothing explained the pick:\n{screen}"
+    );
+}
+
+#[test]
+fn config_screen_lists_the_drive_and_the_g_key() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(screen.contains("drive weaknesses ×1.0"), "{screen}");
+    assert!(screen.contains("keyboard us-qwerty"), "{screen}");
+    assert!(screen.contains("weakness drive"), "g legend: {screen}");
+}
+
+#[test]
+fn practice_title_marks_a_sliced_trial() {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.trial.start = 10; // pretend the recommender cut this passage
+    let screen = render(&app);
+    assert!(
+        screen.contains("·10–29"),
+        "slice range in the title:\n{screen}"
+    );
+}

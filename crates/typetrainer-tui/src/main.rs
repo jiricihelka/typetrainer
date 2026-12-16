@@ -68,6 +68,14 @@ fn main() -> io::Result<()> {
     let (attempts, history_warning) = persist::load_history();
     app.attempts = attempts;
     app.warning = history_warning;
+    // Keyboard layout for the recommender ($TYPETRAINER_KEYBOARD or the
+    // data-dir file; US-QWERTY fallback), then train the model on the
+    // loaded log and index every corpus text.
+    let (profile, keyboard_warning) = persist::keyboard_profile();
+    if let Some(warning) = keyboard_warning {
+        eprintln!("typetrainer: {warning}");
+    }
+    app.set_keyboard(profile);
     // ratatui::run installs raw mode + alternate screen, a terminal-restoring
     // panic hook, and restores the terminal on exit.
     ratatui::run(move |terminal| run(terminal, &mut app))

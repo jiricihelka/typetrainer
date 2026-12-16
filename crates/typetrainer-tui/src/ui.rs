@@ -82,31 +82,67 @@ fn draw_results(frame: &mut Frame, app: &App) {
     frame.render_widget(&block, rect);
     // The miss panel grows with its wrapped content so the whole list
     // fits; the chart keeps a usable minimum (headline + provenance +
-    // chart >= 5 + hint = 8 rows reserved).
+    // personal best [+ why] + chart >= 5 + hint rows reserved).
     let inner = rect.inner(Margin::new(1, 1));
+    let why_rows = u16::from(app.why.is_some());
     let miss_rows = miss_height(app, usize::from(inner.width.saturating_sub(4).max(1)));
-    let miss_h = miss_rows.clamp(3, inner.height.saturating_sub(9).max(3));
-    let chunks = Layout::vertical([
+    let miss_h = miss_rows.clamp(3, inner.height.saturating_sub(9 + why_rows).max(3));
+    let mut constraints = vec![
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
+    ];
+    if app.why.is_some() {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.extend([
         Constraint::Min(5),
         Constraint::Length(miss_h),
         Constraint::Length(1),
-    ])
-    .split(inner);
+    ]);
+    let chunks = Layout::vertical(constraints).split(inner);
     frame.render_widget(result_headline(app), chunks[0]);
     frame.render_widget(text_provenance(app), chunks[1]);
     frame.render_widget(personal_best(app).unwrap_or_default(), chunks[2]);
-    render_speed_chart(frame, app, chunks[3]);
-    frame.render_widget(miss_panel(app), chunks[4]);
+    let base = if let Some(w) = &app.why {
+        frame.render_widget(why_line(w), chunks[3]);
+        4
+    } else {
+        3
+    };
+    render_speed_chart(frame, app, chunks[base]);
+    frame.render_widget(miss_panel(app), chunks[base + 1]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             " enter next text · s stats · esc config ",
             Style::default().fg(Color::DarkGray),
         ))),
-        chunks[5],
+        chunks[base + 2],
     );
+}
+
+/// The recommender's one-line story for this trial: dominant factor,
+/// rank among all scored candidates, and the slice's char range.
+fn why_line(w: &crate::app::WhyLine) -> Paragraph<'static> {
+    let end = w.start + w.len;
+    Paragraph::new(Line::from(vec![
+        Span::styled(
+            " why ",
+            Style::default()
+                .add_modifier(Modifier::BOLD)
+                .fg(Color::Yellow),
+        ),
+        Span::styled(
+            format!(
+                "{factor} · rank {rank}/{of} · chars {start}–{end}",
+                factor = w.factor,
+                rank = w.rank,
+                of = w.of,
+                start = w.start,
+            ),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ]))
 }
 
 /// Personal best on this text from the attempt log (the run just
@@ -204,7 +240,7 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 /// reference (help is folded in here). The clock is paused while visible.
 fn draw_config(frame: &mut Frame, app: &App) {
     frame.render_widget(Clear, frame.area());
-    frame.render_widget(config_panel(app), centered_rect(66, 20, frame.area()));
+    frame.render_widget(config_panel(app), centered_rect(66, 22, frame.area()));
     if app.overlay == Overlay::Filter {
         frame.render_widget(Clear, frame.area());
         frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
@@ -248,6 +284,16 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
                 Span::styled(
                     app.trial.text_id.clone(),
                     Style::default().fg(Color::DarkGray),
+                ),
+                // Sliced trials (recommender picks) name their char range.
+                Span::styled(
+                    if app.trial.start > 0 {
+                        let end = app.trial.start + app.trial.text.chars().count();
+                        format!(" ·{}–{} ", app.trial.start, end)
+                    } else {
+                        String::new()
+                    },
+                    Style::default().fg(Color::Yellow),
                 ),
             ]))
             .title(Line::from(format!(" {} ", app.mode.label())).alignment(Alignment::Right)),
@@ -513,6 +559,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("r", "restart this run"),
         key("f", "filter sliders"),
         key("s", "stats: trend, weakest spots"),
+        key("g", "cycle weakness drive of the next pick"),
         key("q", "quit"),
         Line::from(""),
         Line::from(Span::styled(
@@ -546,6 +593,18 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         ),
     };
     lines.push(Line::from(Span::styled(store, dim)));
+    // What steers the next pick: the weakness-boost dial and the live
+    // model's size (`g` cycles the drive, the keyboard shapes similarity).
+    // Must stay <= 62 cols so nothing truncates in the 66-wide panel.
+    lines.push(Line::from(Span::styled(
+        format!(
+            "  drive weaknesses ×{:.1} · model {} attempts · keyboard {}",
+            app.gain,
+            app.attempts.len(),
+            app.model.profile().name(),
+        ),
+        dim,
+    )));
     if let Some(warning) = &app.warning {
         lines.push(Line::from(Span::styled(
             format!("  {warning}"),

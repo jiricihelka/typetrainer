@@ -17,9 +17,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use typetrainer_core::engine::{KeyStamp, Session};
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag};
+use typetrainer_stats::keyboard::KeyboardProfile;
 
 /// Env override for the history file (tests and dev).
 const ENV_HISTORY: &str = "TYPETRAINER_HISTORY";
+
+/// Env override for the keyboard-layout file (tests and dev).
+const ENV_KEYBOARD: &str = "TYPETRAINER_KEYBOARD";
 
 /// Unix seconds right now — the one wall-clock read the app needs (the
 /// engine and stats stay clock-free).
@@ -32,9 +36,14 @@ pub fn now_unix() -> i64 {
         })
 }
 
-/// The path rules with the env lookup injected (tests pass a map).
-fn resolve_path(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if let Some(path) = get(ENV_HISTORY)
+/// The path rules with the env lookup injected (tests pass a map):
+/// `$TYPETRAINER_<NAME>` wins, else `<dir>/typetrainer/<default>`.
+fn resolve_named(
+    get: impl Fn(&str) -> Option<OsString>,
+    env_var: &str,
+    default_name: &str,
+) -> Option<PathBuf> {
+    if let Some(path) = get(env_var)
         && !path.is_empty()
     {
         return Some(PathBuf::from(path));
@@ -45,13 +54,60 @@ fn resolve_path(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
             .filter(|home| !home.is_empty())
             .map(|home| PathBuf::from(home).join(".local/share"))?,
     };
-    Some(dir.join("typetrainer").join("history.jsonl"))
+    Some(dir.join("typetrainer").join(default_name))
+}
+
+/// History path rules (kept as a free function so the persist tests that
+/// inject an env map keep working unchanged).
+fn resolve_path(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    resolve_named(get, ENV_HISTORY, "history.jsonl")
 }
 
 /// Where the attempt log lives (`None` = nowhere to persist).
 #[must_use]
 pub fn history_path() -> Option<PathBuf> {
     resolve_path(|key| std::env::var_os(key))
+}
+
+/// Where the keyboard-layout file lives (`$TYPETRAINER_KEYBOARD`, else
+/// `$XDG_DATA_HOME/typetrainer/keyboard.json`, else `$HOME/.local/share/…`).
+/// `None` = no data dir configured, so only the built-in default applies.
+#[must_use]
+pub fn keyboard_path() -> Option<PathBuf> {
+    resolve_named(|key| std::env::var_os(key), ENV_KEYBOARD, "keyboard.json")
+}
+
+/// Load the keyboard layout at startup: the profile in use plus an
+/// optional warning (a broken override file must fall back to US-QWERTY,
+/// never brick selection). An absent file is the plain default, no note.
+#[must_use]
+pub fn keyboard_profile() -> (KeyboardProfile, Option<String>) {
+    keyboard_profile_at(keyboard_path().as_deref())
+}
+
+/// [`keyboard_profile`] from an explicit path (`None` = no file).
+#[must_use]
+pub fn keyboard_profile_at(path: Option<&Path>) -> (KeyboardProfile, Option<String>) {
+    let Some(path) = path else {
+        return (KeyboardProfile::default_us(), None);
+    };
+    match std::fs::read_to_string(path) {
+        Ok(src) => match KeyboardProfile::from_json(&src) {
+            Ok(profile) => (profile, None),
+            Err(err) => (
+                KeyboardProfile::default_us(),
+                Some(format!("{}: {err} — using us-qwerty", path.display())),
+            ),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (KeyboardProfile::default_us(), None),
+        Err(err) => (
+            KeyboardProfile::default_us(),
+            Some(format!(
+                "{}: keyboard unreadable: {err} — using us-qwerty",
+                path.display()
+            )),
+        ),
+    }
 }
 
 /// Load the log at startup: attempts (file order) plus an optional

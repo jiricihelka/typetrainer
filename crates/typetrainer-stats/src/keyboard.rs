@@ -296,6 +296,11 @@ impl KeyboardProfile {
     /// assert_eq!(p.key('b').finger, Finger::RightIndex);
     /// assert_eq!(p.fingers('q', 'u'), (Finger::LeftPinky, Finger::RightIndex));
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// A `String` naming the offending field when the JSON is malformed,
+    /// a key/bigram key is not one/two chars, or a finger name is unknown.
     pub fn from_json(src: &str) -> Result<Self, String> {
         let layout: LayoutJson =
             serde_json::from_str(src).map_err(|e| format!("keyboard layout: {e}"))?;
@@ -348,7 +353,7 @@ fn parse_finger(s: &str) -> Result<Finger, String> {
     let norm: String = s
         .chars()
         .filter(char::is_ascii_alphabetic)
-        .flat_map(|c| c.to_lowercase())
+        .flat_map(char::to_lowercase)
         .collect();
     Ok(match norm.as_str() {
         "leftpinky" => Finger::LeftPinky,
