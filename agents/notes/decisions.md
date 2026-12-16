@@ -182,3 +182,30 @@ shape (`Saved`/`SavedRow`, private to core), so `Dial`/`RecoConfig` dropped
 their `Serialize`/`Deserialize` derives, the three model rows save no
 `target`, and a row the file omits means "the built-in default" *including*
 its target — not a zero that the use site clamps to the axis minimum.
+
+## 2026-12-17 — Free editing, clean finish (the seal-the-word lock is gone)
+
+Owner requirement: replaying a (character | backspace) script on plain text
+must leave typetrainer holding the same text. The old model could not: a key
+at a gap while the word was wrong was dropped, and backspace could not cross a
+space. So the run became a stack of strokes — `pos` is the end of the last one,
+backspace pops one, and nothing is refused. What protects the user instead is
+the **finish gate**: a whole run ends only when the text is written and no cell
+is wrong (`remaining_mistakes`). Accepted cost: fixing an early mistake means
+backspacing back over everything after it.
+
+Consequences worth remembering:
+
+- A stroke records `gap: bool` (it sealed a whitespace run). That flag alone
+  defines the word bar's region and keeps "one gap = one keystroke" true in
+  both directions.
+- Progress counts correct keystrokes against `required_keystrokes`
+  (non-space chars + whitespace runs), so a paragraph gap moves the bar by one
+  unit and the bar **cannot** reach 1.0 on a dirty text.
+- Keystroke totals, `keylog` and `misspelled_words` stay *ever-hit* history:
+  deleting a mistake does not launder it out of accuracy or the weakness model.
+  Only the gate reads current state.
+- Timed trials keep their own rule: the expired clock ends the run even dirty
+  (the clock is the mode); `Ctrl-D` is the explicit finish and needs a clean
+  text. `Enter` became a whitespace keystroke — it used to be swallowed mid-run
+  (a tape could not type a line break, which is how we found it).

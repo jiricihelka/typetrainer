@@ -166,24 +166,62 @@ fn bar_word(app: &App) -> String {
 }
 
 #[test]
-fn space_is_refused_until_the_word_is_perfect() {
+fn a_wrong_word_still_seals_and_the_footer_counts_the_slip() {
     let mut app = app_on("hi there you");
     type_all(&mut app, "hi therx"); // 'x' misses the final 'e'
     let screen = render(&app);
-    assert!(screen.contains("space refused"), "bar warns:\n{screen}");
-    type_all(&mut app, " ");
-    assert_eq!(bar_word(&app), "therx", "the refused space changed nothing");
-    app.on_key(KeyCode::Backspace.into());
-    type_all(&mut app, "e ");
-    assert_eq!(
-        bar_word(&app),
-        "",
-        "the perfect word sealed and emptied the bar"
-    );
     assert!(
-        !render(&app).contains("refused"),
-        "warning gone after sealing"
+        screen.contains("1 mistake left"),
+        "the footer counts what is open:\n{screen}"
     );
+    type_all(&mut app, " ");
+    assert_eq!(
+        app.session.pos(),
+        9,
+        "free editing: the space is not refused"
+    );
+    assert!(bar_word(&app).is_empty(), "the seal closed the word");
+    assert!(
+        !app.session.is_finished(),
+        "the run stays open while the slip is in it"
+    );
+
+    // Walk back to the slip and fix it: the bar shows the word coming back.
+    for _ in 0..3 {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    assert_eq!(app.session.pos(), 6);
+    assert_eq!(bar_word(&app), "the", "the word is editable again");
+    assert!(
+        !render(&app).contains("mistake left"),
+        "nothing is open any more"
+    );
+    type_all(&mut app, "re you");
+    assert!(app.session.is_finished(), "clean at the last cell");
+    assert!(render(&app).contains("done"));
+}
+
+#[test]
+fn one_backspace_brings_a_paragraph_gap_word_back() {
+    // Multi-paragraph fixture on purpose: the gap is two newlines and one
+    // keystroke, so the bar has to come back from the stroke stack, not from
+    // an index computed off the text. The text is longer than the typing so
+    // the run is still live while the user walks back.
+    let mut app = app_on("one\n\ntwo three");
+    type_all(&mut app, "one\ntwo");
+    assert!(!app.session.is_finished(), "still typing");
+    for _ in 0..3 {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    assert_eq!(app.session.pos(), 5, "back through the typed word");
+    assert!(bar_word(&app).is_empty(), "the cursor sits on the gap");
+    app.on_key(KeyCode::Backspace.into());
+    assert_eq!(
+        app.session.pos(),
+        3,
+        "one key takes the whole paragraph gap back"
+    );
+    assert_eq!(bar_word(&app), "one");
 }
 
 #[test]
@@ -341,7 +379,10 @@ fn config_screen_lists_keys_and_legend() {
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
     assert!(screen.contains("cursor"), "legend explains the cursor");
-    assert!(screen.contains("sealed"), "legend explains the word bar");
+    assert!(
+        screen.contains("editing") && screen.contains("finish"),
+        "legend explains free editing and the finish gate:\n{screen}"
+    );
 }
 
 #[test]
@@ -396,7 +437,9 @@ fn deep_cursor_in_a_long_line_scrolls_without_panicking() {
 #[test]
 fn finished_multi_line_run_shows_the_banner() {
     let mut app = app_on("aa bb\n\ncc dd");
-    type_all(&mut app, "aa bb\n\ncc dd");
+    // One newline keystroke writes the whole paragraph gap, so the next key is
+    // already the 'c'.
+    type_all(&mut app, "aa bb\ncc dd");
     assert!(render(&app).contains("done"));
 }
 
@@ -545,7 +588,7 @@ fn why_app() -> App {
         start: 10,
         len: 5,
     });
-    type_all(&mut app, "aa bb\n\ncc dd\n\nee ff");
+    type_all(&mut app, "aa bb\ncc dd\nee ff");
     app
 }
 

@@ -46,8 +46,9 @@ junk to it, and the stats screen looks the same on every run.
   old inline `{background: '#…'}` form no longer parses.
 - `Type` types its string **literally**: a `\n` in it is a backslash and an
   `n`, never a newline. Use `Space`/`Enter` commands to cross whitespace.
-- `Enter` inside typetrainer is the *next text* key on the end screen and does
-  nothing while a run is live, so a tape seals a line break with `Space`.
+- Inside typetrainer, `Space` and `Enter` both write a whitespace gap while a run
+  is live, but `Enter` also means *next text* on the end screen — so tapes seal
+  a line break with `Space` and reserve `Enter` for advancing.
 - `vhs validate <tape>` only parses; a tape can validate and still fail at run
   time (that is how the theme syntax bit us). The real check is the PNG.
 

@@ -522,6 +522,23 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
     )
 }
 
+/// The reference block under the hotkeys: how typing, colours, editing and the
+/// finish gate work, and where extra texts come from. This is the app's
+/// user-facing help (root `AGENTS.md`: help lives in the app).
+fn legend(dim: Style, has_texts: bool) -> Vec<Line<'static>> {
+    let note = |text: &str| Line::from(Span::styled(text.to_owned(), dim));
+    let mut lines = vec![
+        note("  typing: type to score · bksp undo · ctrl-d finish trial"),
+        note("  colors: green correct · red wrong · reversed = cursor"),
+        note("  editing: free — wrong keys stay till you delete them"),
+        note("  finish: a run ends only when nothing is wrong"),
+    ];
+    if has_texts {
+        lines.push(note("  texts: --texts <dir> / $TYPETRAINER_TEXTS add more"));
+    }
+    lines
+}
+
 /// The config panel: current run at a glance, the hotkeys, and the key
 /// reference + colour legend (the former help screen folded in).
 fn config_panel(app: &App) -> Paragraph<'static> {
@@ -566,25 +583,8 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("s", "stats: trend, weakest spots"),
         key("q", "quit"),
         Line::from(""),
-        Line::from(Span::styled(
-            "  typing: type to score · bksp undoes the current word · esc here",
-            dim,
-        )),
-        Line::from(Span::styled(
-            "  colors: green correct · red wrong · reversed = cursor",
-            dim,
-        )),
-        Line::from(Span::styled(
-            "  words: sealed only when typed 100% · fix wrong with bksp",
-            dim,
-        )),
     ];
-    if !app.corpus.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "  texts: --texts <dir> / $TYPETRAINER_TEXTS add more",
-            dim,
-        )));
-    }
+    lines.extend(legend(dim, !app.corpus.is_empty()));
     // Where the store is and how much it holds (fresh users see 0).
     let store = match persist_path_note() {
         Some(path) => format!(
@@ -831,38 +831,23 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
     )
 }
 
-/// The word bar: a bottom strip echoing only the word the user is typing
-/// right now — the run of keystrokes after the last space/newline (their
-/// actual keys, not the target). Matched characters stay default-colored;
-/// from the first divergence onward they turn red. A word seals only when
-/// it is 100% correct, so this is also the region the user can still undo
-/// within; while the word is wrong and the cursor sits on its trailing
-/// whitespace, the title warns that the space is being refused.
+/// The word bar: a bottom strip echoing the keystrokes the user can still
+/// reach — everything typed since the gap keystroke that sealed the previous
+/// word ([`Session::current_word`]). Each character carries its own outcome:
+/// correct keys stay default-colored, wrong ones are red and stay red until
+/// deleted, because under free editing they are *not* refused at the space.
+///
+/// Purely informative: the bar never bounds what can be edited. Backspacing
+/// here walks into the previous word and the strip grows to show it.
 fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
-    let typed: Vec<char> = app.session.typed_text().chars().collect();
-    let target: Vec<char> = app.session.text().chars().collect();
-    // The current word starts just after the last whitespace typed.
-    let start = typed
-        .iter()
-        .rposition(|c| c.is_whitespace())
-        .map_or(0, |i| i + 1);
-    // First keystroke that missed its target char, measured from `start`.
-    // Input and text indices diverge wherever a whole whitespace gap was
-    // sealed by one space keystroke; the current word ends right before
-    // the cursor, so map the indices that way across.
-    let base = app.session.pos() - typed.len();
-    let first_wrong = (start..typed.len())
-        .find(|&i| target.get(base + i) != typed.get(i))
-        .map(|i| i - start);
-
+    let word = app.session.current_word();
     let width = usize::from(area.width).saturating_sub(2).max(1);
-    let word = &typed[start..];
     let shown_from = word.len().saturating_sub(width);
 
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut cur_wrong: Option<bool> = None;
-    for (j, c) in word.iter().enumerate().skip(shown_from) {
-        let wrong = first_wrong.is_some_and(|k| j >= k);
+    for (c, outcome) in word.iter().skip(shown_from) {
+        let wrong = *outcome == Typed::Wrong;
         if cur_wrong == Some(wrong)
             && let Some(last) = spans.last_mut()
         {
@@ -877,18 +862,10 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
         spans.push(Span::styled(c.to_string(), style));
         cur_wrong = Some(wrong);
     }
-    // Cursor on the word's trailing gap while the word has a miss: the
-    // engine refuses the sealing space, so say so on the bar.
-    let refused = first_wrong.is_some() && app.session.current().is_some_and(char::is_whitespace);
-    let title = if refused {
-        " typed — wrong word · space refused "
-    } else {
-        " typed "
-    };
     Paragraph::new(Line::from(spans)).block(
         Block::bordered()
             .border_type(BorderType::Rounded)
-            .title(title),
+            .title(" typed · bksp undoes a key "),
     )
 }
 
@@ -898,13 +875,34 @@ fn persist_path_note() -> Option<String> {
     crate::persist::history_path().map(|p| p.display().to_string())
 }
 
-/// Practice footer: minimal, since typing mode has almost no hotkeys —
-/// just the route to config, plus the caps-lock warning when set.
+/// Practice footer: the route to config, the finish key in a timed trial, and
+/// — whenever anything is still wrong — how much of the run has to be fixed
+/// before it can end. The mistake count is derived from the session, so it
+/// needs no state of its own and disappears the moment the text is clean.
 fn practice_footer(app: &App) -> Paragraph<'static> {
     let mut spans = vec![Span::styled(
-        " esc config · bksp undo word ",
+        " esc config · bksp undo key ",
         Style::default().fg(Color::DarkGray),
     )];
+    if matches!(app.mode, TrialMode::TimeTrial { .. }) && !app.session.is_finished() {
+        spans.push(Span::styled(
+            " ctrl-d finish ",
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    let left = app.session.remaining_mistakes();
+    if left > 0 && !app.session.is_finished() {
+        let plural = if left == 1 { "" } else { "s" };
+        let text = if app.session.current().is_none() {
+            format!(" {left} mistake{plural} left · the run ends once they are fixed ")
+        } else {
+            format!(" {left} mistake{plural} left · backspace to fix ")
+        };
+        spans.push(Span::styled(
+            text,
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        ));
+    }
     if app.session.is_paused() {
         spans.push(Span::styled(
             " paused · type resumes ",

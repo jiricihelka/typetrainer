@@ -1,6 +1,7 @@
 # Plan: Free editing and a clean finish
 
-Status: active (starts after `plans/ui-modern.md` M1)
+Status: done (2026-12-17, M1–M5 on `feat/practice-stats`) — plan moves to
+`notes/` once the owner merges the branch.
 Created: 2026-12-16
 
 ## Goal
@@ -16,10 +17,10 @@ indices, and the bundled songs stop offering `[Verse 1]` as practice copy.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Corpus: strip section tags from the 7 tagged song texts, add a lint rule so they cannot come back | done |
-| 2 | Engine: strokes as a stack — backspace unseals across a gap, the fix-now lock is gone, a stray key at a gap is a visible correctable mistake | planned |
-| 3 | Finish gate: a whole run ends only on a clean text; `remaining_mistakes()` accessors; timed clock unchanged | planned |
-| 4 | Progress in keystroke units; word bar becomes pure output; footer says what is left | planned |
-| 5 | Replay-property test against a reference plain-text editor, UI tests, in-app help, docs | planned |
+| 2 | Engine: strokes as a stack — backspace unseals across a gap, the fix-now lock is gone, a stray key at a gap is a visible correctable mistake | done |
+| 3 | Finish gate: a whole run ends only on a clean text; `remaining_mistakes()` accessors; timed clock unchanged | done |
+| 4 | Progress in keystroke units; word bar becomes pure output; footer says what is left | done |
+| 5 | Replay-property test against a reference plain-text editor, UI tests, in-app help, docs | done |
 
 ## Context
 
@@ -106,52 +107,73 @@ None. No new crates, no flake change, no `Cargo.lock` touch.
       a prose-shaped rule on the first run.
 - [x] M1: verified the rule bites — `section_tags_are_caught_and_prose_is_not`
       pins 6 labels in and 10 ordinary lines out.
-- [ ] M2: stroke stack in `Session` + `on_backspace` crossing gaps; unit tests
-      for unsealing a word, unsealing a paragraph gap (one keystroke), and
-      backspace at 0 being inert.
-- [ ] M2: remove the fix-now lock in `on_char`; a non-whitespace key at an
-      unsealed gap commits `Wrong` at that cell and does not advance past the
-      gap; a whitespace key still seals the whole run in one keystroke and
-      turns that cell `Correct`. Tests for both orders and for the accuracy
-      counters keeping the stray key.
-- [ ] M2: `on_practice_key` forwards `Enter` to the session as the whitespace
-      keystroke it is (it still means *next text* once the run is finished), so
-      a target with line breaks stops needing the space bar. Test: a two-line
-      text traversed with `Enter` alone.
-- [ ] M3: `remaining_mistakes()`, `first_mistake()`; whole mode refuses to
-      finish while `remaining_mistakes() > 0`; `finish_now` in a time trial
-      requires 0 mistakes (caller's key handler reports why it did nothing);
-      the clock path (`is_early_finish`) untouched. Tests for each path.
-- [ ] M4: `progress()` = correct keystroke cells / required keystrokes, where
-      required = non-whitespace characters + whitespace runs. Test the exact
-      case from the report: a `\n\n` gap moves the bar by one keystroke, and
-      backspace moves it back.
-- [ ] M4: word bar and footer — the bar shows the current editable region
-      (dimming the word before it for context), the footer gains
-      `3 mistakes left · backspace to fix`, and the `ui/tests.rs` fixtures
-      cover a paragraph-gap run (see the Testing rule in root `AGENTS.md`).
-- [ ] M5: the replay test — a ~30-line reference editor (`Vec<char>`,
-      insert/delete) in `engine/tests.rs`, a scripted keystroke list per case
-      (clean run, wrong letter then backspace, wrong letter then continue,
-      stray key at a gap, gap then backspace across it), asserting the engine
-      text equals the editor buffer in every case.
-- [ ] M5: in-app help (`?` overlay, footer hints) and `doc/architecture.md`
-      updated for free editing and the finish gate; `notes/decisions.md`
-      records "why the fix-now lock is gone"; backlog note.
-- [ ] Gate: `cargo fmt --all --check`, `clippy --workspace --all-targets
-      -- -D warnings`, `test --workspace`, `nix flake check`.
+- [x] M2: `Stroke` stack in `Session`; `pos` is the end of the last stroke and
+      `on_backspace` pops one, so a gap comes back in a single key. Tests:
+      `backspace_brings_the_previous_word_back`,
+      `one_backspace_undoes_a_whole_paragraph_gap`, backspace past 0 is inert.
+- [x] M2: the fix-now lock is gone from `on_char`. A non-whitespace key at a gap
+      commits `Wrong` at the gap's first cell and advances one cell into it; a
+      whitespace key still seals the whole run as one `gap` stroke. Tests:
+      `a_stray_key_at_a_gap_is_a_mistake_not_a_no_op` (including the accuracy
+      keeping the stray key: 5/6 after it is deleted and re-sealed).
+- [x] M2: `on_practice_key` forwards `Enter` as the whitespace keystroke it is
+      (`on_type('\n')`), keeping *next text* on the end screen; other
+      control/combo keys are ignored rather than typing their bare letter.
+      Tests: `a_line_break_seals_like_a_space_and_replays_exactly` (core) and
+      the rewritten `enter_on_the_end_screen_starts_the_next_text` (app).
+- [x] M3: `remaining_mistakes()`, `first_mistake()`, and `maybe_finish` — a run
+      ends at the last cell **only** when clean. `finish_now` (the clock) is
+      untouched; the new `try_finish()` is the gated explicit finish and returns
+      the count that held it open. Added the key for it: **`Ctrl-D` ends a time
+      trial** (not whole mode — ending a whole run early is not offered), with
+      no refusal message because the footer already counts the mistakes.
+      `first_mistake()` has no UI consumer yet; the `Tab`-to-next-mistake idea in
+      the backlog is its. Tests: `the_run_can_be_closed_only_on_a_clean_text`,
+      `counts_correct_and_incorrect_keystrokes`,
+      `a_wrong_word_still_seals_and_holds_the_run_open`.
+- [x] M4: `progress()` = correct strokes / `required_keystrokes` (non-space
+      chars + whitespace runs, now a free public function with a doc example).
+      A wrong key that is still on the stack is not progress, so the bar cannot
+      fill on a dirty text. `progress_counts_keystrokes_and_only_correct_ones`
+      and the 5/7 → 3/7 assertions in `one_backspace_undoes_a_whole_paragraph_gap`
+      are the exact case from the report.
+- [x] M4: `Session::current_word()` replaces the bar's `pos - typed.len()`
+      index arithmetic (and `current_word_is_correct` is deleted); the bar colors
+      each key by its own outcome instead of "from the first divergence onward",
+      and the footer reads its count straight off the session — no new `App`
+      state, so nothing can drift. Fixtures cover a paragraph gap
+      (`one_backspace_brings_a_paragraph_gap_word_back`,
+      `a_wrong_word_still_seals_and_the_footer_counts_the_slip`);
+      `tools/tapes/08-gate.png` shows the gate. `config_panel` grew past
+      clippy's line budget, so the help block is now `legend()`.
+- [x] M5: `assert_replays_like_a_plain_editor` in `engine/tests.rs` — a
+      (`Vec<char>`, push/pop) reference editor compared **after every key**, plus
+      the no-holes invariant (every cell before the cursor is written). Seven
+      scripts: clean, typo+fix, typo+keep going, stray key at a gap, unseal a
+      paragraph gap, rewrite a sealed word, backspaces past the start, line break
+      via Enter. It caught two of my own wrong scripts (typing past the end of
+      the target), which is the assertion working.
+- [x] M5: in-app help — the config-screen legend (there is no `?` overlay: help
+      is folded into config) now says editing is free and a run ends only when
+      clean; `doc/architecture.md` carries the new engine contract and key map;
+      `notes/decisions.md` records why the lock is gone and what replaced it.
+- [x] Gate: `cargo fmt --all --check`, `clippy --workspace --all-targets
+      -- -D warnings`, `test --workspace` (73 core, 83 tui, 85+5 stats,
+      12+5 doctests), `nix flake check`.
 
-## Notes / open questions
+## Notes / follow-ups
 
-- `Session::typed_text()` (the bar's source) is documented as "backspace pops
-  it, the retry re-appends" — with the stroke stack it becomes a projection,
-  which is what `typed_bar` wants anyway; keep the return type `&str`-shaped
-  if possible so the UI barely changes.
-- The finish gate means a run can sit at the end of the slice with the cursor
-  nowhere to go. The footer must say why, or it reads as a freeze (M4).
-- Not in this plan, deliberately: arrow-key movement (the cursor can only
-  ever sit at the end of the typed prefix), paste/import, and any change to
-  how slices are cut.
-- After M2 the config screen's `r` restart and the history recording are
-  unchanged; a run that was corrected after mistakes records the mistakes it
-  ever had, which is what the weakness model needs.
+- `Session::typed_text()` kept its `&str` shape (it is the stack projected to
+  one character per key), but the bar no longer reads it: it reads
+  `current_word()`, which is the region the stack can still reach.
+- The gate does leave a run sitting at the last cell with the cursor nowhere to
+  go; the footer says `1 mistake left · the run ends once they are fixed` and
+  `08-gate.png` is the image of that state. If it still reads as a freeze, the
+  next thing to try is pointing at the word (`first_mistake`).
+- Deliberately not here: arrow-key movement (the cursor only ever sits at the
+  end of the typed prefix), paste/import, any change to how slices are cut.
+- Follow-ups filed in `todos/backlog.md`: `Tab` jumping to the next mistake
+  (consuming `first_mistake`) and the accepted cost of free editing — fixing an
+  early mistake means retyping its tail.
+- The weakness model and history recording are untouched: a run corrected after
+  mistakes still records the mistakes it ever had, which is what the model needs.

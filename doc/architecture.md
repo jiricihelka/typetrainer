@@ -37,10 +37,19 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     `pause`/`resume` freeze it (config screen); `finish_now`/
     `is_early_finish` drive time trials; per-position `typed_at`
     (green/red), `typed_text` (word bar) and `progress` (bar) back the
-    practice view. A word seals only when typed 100% — at its trailing
-    whitespace every other key is refused until backspace fixes the word,
-    and one space keystroke writes the whole whitespace run (paragraph
-    gaps included); backspace undoes only within the current word.
+    practice view. **Free editing**: the run is a stack of `Stroke`s (what
+    was pressed, which target cells it wrote), the cursor is the end of the
+    last stroke, and backspace pops one — so nothing is ever refused and a
+    sealed word is not locked (`current_word` reports the editable region,
+    `typed_text` is the run in *engine keystroke units*, one character per
+    key). One whitespace keystroke writes a whole whitespace run, so a
+    paragraph gap costs one key and one backspace takes it back; a
+    non-whitespace key at a gap is a visible `Wrong` at that cell, not a
+    no-op. `progress` counts correct keystrokes against
+    `required_keystrokes` (non-space chars + whitespace runs), never the
+    character index. A run ends only when the text is written **and clean**
+    (`remaining_mistakes`, `first_mistake`, `try_finish`); the expired
+    time-trial clock is the one thing that still ends a dirty run.
     `misspelled_words` (ever-hit-wrong words) and `speed_series` over the
     pure `sliding_wpm` (5 s average) feed the end screen.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
@@ -95,18 +104,20 @@ of leading/trailing whitespace at load.
 
 Plain letters belong to **typing**, so commands never bind letters while
 typing. The typing screen is deliberately minimal — `type` practice ·
-`bksp` undo within the current word · `Esc` → **config**. The config
-screen (where the session clock pauses) carries the hotkeys: `n` next
-text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
-`r` restart · `f` recommendation configuration (esc applies and saves) ·
-`enter`/`esc` back to
-typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
-always quits; on the end screen `enter` starts the next text. A word
-seals only when typed perfectly: at its trailing whitespace every key
-but space is refused until `bksp` fixes the word, and one space writes
-the whole whitespace run (paragraph gaps included). The caps-lock warning
-is a heuristic (≥3 shifted-letter misses) — raw-mode terminals expose no
-real caps state.
+`bksp` deletes the last keystroke (crossing a space unseals the word before
+it) · `Esc` → **config**. `enter` is a whitespace keystroke like space: it
+writes a line break while a run is live. `Ctrl-D` ends a *time trial* — but
+only a clean one. The config screen (where the session clock pauses) carries
+the hotkeys: `n` next text · `p` back through history · `m` cycle mode
+(whole/30/60/120s) · `r` restart · `f` recommendation configuration (esc
+applies and saves) · `enter`/`esc` back to typing · `q` quit; the former help
+screen is folded into config. `Ctrl-C` always quits; on the end screen
+`enter` starts the next text. Nothing is silently refused while a run is
+live, and a run ends only when its text is typed **and** correct — the footer
+then counts what is left to fix. One whitespace keystroke writes a whole
+whitespace run (paragraph gaps included). The caps-lock warning is a
+heuristic (≥3 shifted-letter misses) — raw-mode terminals expose no real caps
+state.
 
 ## Build
 

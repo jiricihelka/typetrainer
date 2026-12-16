@@ -130,7 +130,20 @@ fn esc_returns_and_q_quits_from_config() {
 fn enter_on_the_end_screen_starts_the_next_text() {
     let mut app = app();
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.trial.text_id, "books/en/one", "enter is inert mid-run");
+    assert_eq!(
+        app.trial.text_id, "books/en/one",
+        "enter cannot advance mid-run"
+    );
+    assert_eq!(
+        app.session.pos(),
+        1,
+        "enter is a keystroke now: a newline where 'h' belongs"
+    );
+    assert!(
+        !app.session.is_finished(),
+        "and a mistake, so the run stays open"
+    );
+    app.session.restart();
     app.filter.include = vec!["books/en/two".to_owned()];
     type_str(&mut app, "hello world");
     assert!(app.session.is_finished());

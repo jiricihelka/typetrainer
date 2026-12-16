@@ -23,11 +23,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
 - [ ] Scoped 2026-12-16 from the owner's `todo.md`, all three on
   `feat/practice-stats` (owner ruling: no further branches), in this order:
-  `plans/ui-modern.md` M1 (VHS screenshots) → `plans/edit-model.md` (free
-  editing, finish gate, keystroke progress, corpus section tags) →
-  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges) →
+  `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free
+  editing, finish gate, keystroke progress, corpus section tags) ✅ →
+  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges) ← next →
   `plans/source-selection.md` (sources tab, per-kind profiles). The rest of
-  that todo file (history tab, text→slice tree tab) stays unscheduled.
+  that todo file (history tab, text→slice tree tab) stays unscheduled. Owner:
+  the edit model wants a live-terminal feel-check (backspace across a space,
+  a typo kept and finished-around, `Ctrl-D` in a time trial).
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
@@ -39,6 +41,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Product
 
+- [ ] `Tab` jumps to the next mistake (consumes the new
+  `Session::first_mistake()`): under free editing a slip can sit anywhere
+  behind the cursor, and fixing an early one currently means backspacing over
+  everything after it. Accepted cost for now — see `plans/edit-model.md`
+- [ ] Practice footer when a run is stuck at its last cell: point at the word
+  that is wrong, not just the count (`08-gate.png` is that state)
 - [ ] In-app user help: `?` help overlay grows with each feature (policy:
   user help lives in-app, see AGENTS.md "Documentation")
 - [ ] No-repeat trial sampling (Typre-style bag) if repetition annoys in

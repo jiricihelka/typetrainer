@@ -1,9 +1,10 @@
 # typetrainer — a time trial in progress: the clock, the speed chart growing,
 # poetry so the shot also shows how line breaks are drawn.
 #
-# Note for future tapes: `Enter` is the next-text key on the end screen and does
-# nothing while a run is live, so a line break in the target is sealed with
-# `Space` — any whitespace keystroke writes a whole gap.
+# Note for future tapes: `Type` types its string literally — a `\n` inside it is
+# a backslash and an n, never a newline. Press the whitespace as its own key:
+# `Space` seals a gap while the run is live (`Enter` works too, but it means
+# *next text* on the end screen, so `Space` is the unambiguous choice).
 Set Width 1000
 Set Height 620
 Set FontSize 14

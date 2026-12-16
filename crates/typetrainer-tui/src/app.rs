@@ -3,7 +3,7 @@
 
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
@@ -272,7 +272,7 @@ impl App {
             Overlay::Reco => self.on_reco_key(key.code),
             Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
-                Screen::Practice => self.on_practice_key(key.code),
+                Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
             },
         }
@@ -293,12 +293,33 @@ impl App {
 
     /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
     /// On the end screen `Enter` jumps straight to the next text.
-    fn on_practice_key(&mut self, code: KeyCode) {
-        match code {
+    ///
+    /// No keystroke is silently refused while a run is live: `Enter` is the
+    /// whitespace keystroke it looks like (it seals a line break the way a
+    /// space seals a word, and counts as a mistake where a letter belongs),
+    /// and `Ctrl-D` ends a *timed* run — but only a clean one, so a run can
+    /// never end with a mistake in it (`Session::try_finish`).
+    fn on_practice_key(&mut self, key: KeyEvent) {
+        match key.code {
             KeyCode::Esc => self.goto_config(),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
             KeyCode::Char('s') if self.session.is_finished() => self.open_stats(),
+            KeyCode::Enter => self.on_type('\n'),
+            KeyCode::Char('d')
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(self.mode, TrialMode::TimeTrial { .. }) =>
+            {
+                // A refused finish needs no message: the footer is already
+                // counting the mistakes that are holding the run open.
+                self.session.try_finish();
+            }
+            // Any other control/combo key is not a keystroke — never type the
+            // bare letter it carries.
+            KeyCode::Char(_)
+                if key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
             KeyCode::Char(c) => self.on_type(c),
             _ => {}
         }

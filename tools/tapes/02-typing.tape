@@ -1,8 +1,9 @@
 # typetrainer — practice, mid-run, with a live mistake in the current word.
 #
 # The red region of the word bar and of the practice panel is what this image
-# exists to be judged on. The typo ("ruon") is deliberate: the word stays open
-# until it is corrected, which is the behaviour being designed around.
+# exists to be judged on, together with the footer counting the open mistake.
+# The typo ("ruan") is deliberate and stays: editing is free, so nothing is
+# refused — it is deleted with backspace, or kept and seen in red.
 Set Width 1000
 Set Height 620
 Set FontSize 14

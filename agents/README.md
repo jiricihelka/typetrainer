@@ -42,6 +42,6 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/recommendation-config.md` | PLAN, 5/5 milestones done on `feat/practice-stats`: the recommendation configuration (5 weighted criteria, additive metric, every text sliced, `recommendation.json`) — awaits owner review/merge | 0 | — |
 | `plans/practice-stats.md` | ACTIVE PLAN: `feat/practice-stats` — M1–M4 done, branch awaits review/merge; reduction-lab decision + tuning protocol in `doc/practice-stats.md` | 0 | — |
 | `plans/ui-modern.md` | PLAN: VHS screenshot pipeline **done** (M1: `tools/`, 7 tapes, images reviewed); then theme tokens, tab shell, criteria gauges, whole-app restyle | 1 | 2026-12-16 |
-| `plans/edit-model.md` | PLAN, after the screenshots: free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section-tag cleanup | 0 | — |
+| `plans/edit-model.md` | PLAN **done** 2026-12-17 (`feat/practice-stats`): free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section tags; the replay property is a test | 1 | 2026-12-17 |
 | `plans/source-selection.md` | PLAN, last: sources tab (languages/categories) + per-kind prose/code profiles, config file v2 | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |
