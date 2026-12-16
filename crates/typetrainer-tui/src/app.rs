@@ -389,21 +389,19 @@ impl App {
     /// overlay. Training the model on the spot is bounded work (decay
     /// cutoffs drop stale events), so this stays a cheap key press.
     fn open_stats(&mut self) {
+        // The overlay reads the *live* model — the same one that drives
+        // selection — so "weakest spots" always show what the next pick
+        // was based on (a fresh `Model::train` here drifted after every
+        // finished trial until restart).
         let now = self.now as f64;
-        let model = Model::train(
-            &self.attempts,
-            |id| self.corpus.find(id).map(|e| e.text.as_str()),
-            KeyboardProfile::default_us(),
-            Tunables::default(),
-        );
         let mut recent = self.attempts.clone();
         recent.sort_by_key(|a| std::cmp::Reverse(a.finished_at));
         recent.truncate(RECENT_COUNT);
         self.stats = Some(StatsSnapshot {
             trend: aggregate::weekly(&self.attempts, now, TREND_WEEKS),
             categories: aggregate::by_category(&self.attempts),
-            weakest: model.weakest(now, WEAKEST_COUNT),
-            baseline: model.baseline(now),
+            weakest: self.model.weakest(now, WEAKEST_COUNT),
+            baseline: self.model.baseline(now),
             recent,
             total: self.attempts.len(),
             now: self.now,

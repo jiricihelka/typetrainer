@@ -380,6 +380,10 @@ fn stats_snapshot_aggregates_the_attempt_log() {
         40.0,
         vec![KeyRecord::wrong(2.0, 0, 'x')],
     ));
+    // The stats overlay reads the *live* model, and a log pushed by
+    // hand only reaches it through the app's own reload path — the one
+    // startup uses after loading the history file.
+    app.set_keyboard(KeyboardProfile::default_us());
     app.now = 1_000;
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
