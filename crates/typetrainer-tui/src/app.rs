@@ -8,7 +8,11 @@ use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{Filter, Slider, select};
 use typetrainer_core::trial::{self, Trial, TrialMode};
+use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
 use typetrainer_stats::history::Attempt;
+use typetrainer_stats::keyboard::KeyboardProfile;
+use typetrainer_stats::model::{Model, SituationStat};
+use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
 
@@ -20,6 +24,8 @@ pub enum Overlay {
     None,
     /// Probabilistic filter sliders (opened from the config screen).
     Filter,
+    /// The attempt-log stats view (`s` from config or the end screen).
+    Stats,
 }
 
 /// The two modes of the app: typing (minimal keys) and configuration.
@@ -51,6 +57,35 @@ pub struct Draft {
 /// on (raw-mode terminals expose no real caps state, hence the heuristic).
 const CAPS_STREAK: u32 = 3;
 
+/// Weeks of history the stats overlay's trend covers.
+const TREND_WEEKS: usize = 8;
+/// Recent attempts listed on the stats overlay.
+const RECENT_COUNT: usize = 8;
+/// Situations ranked on the stats overlay.
+const WEAKEST_COUNT: usize = 10;
+
+/// Everything the stats overlay shows, rebuilt from the attempt log
+/// every time the overlay opens (the decay cutoffs keep training the
+/// model on the whole log bounded).
+#[derive(Debug, Clone, Default)]
+pub struct StatsSnapshot {
+    /// Weekly WPM trend, newest bucket first (`TREND_WEEKS` buckets).
+    pub trend: Vec<WeekStat>,
+    /// Per-category rollups, most attempts first.
+    pub categories: Vec<CategoryStat>,
+    /// Situations ranked by need (`W + speed_gain·V`), strongest first.
+    pub weakest: Vec<SituationStat>,
+    /// Reference speed `R` (decay-weighted median correct-key latency,
+    /// secs); `None` until enough correct keystrokes exist.
+    pub baseline: Option<f64>,
+    /// Newest finished attempts, newest first (≤ `RECENT_COUNT`).
+    pub recent: Vec<Attempt>,
+    /// Total attempts in the log when the snapshot was taken.
+    pub total: usize,
+    /// Wall time the snapshot was taken (unix secs) — for "how long ago".
+    pub now: i64,
+}
+
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
@@ -69,6 +104,14 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
+    /// The stats overlay content, rebuilt on every `open_stats`.
+    pub stats: Option<StatsSnapshot>,
+    /// Vertical scroll of the stats overlay (the renderer clamps it to
+    /// the visible content, so overshoot is harmless).
+    pub stats_scroll: u16,
+    /// Wall clock at the last tick — the app never reads the clock
+    /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
+    pub now: i64,
     /// Caps-Lock heuristic state: active warning and current streak.
     pub caps_hint: bool,
     caps_streak: u32,
@@ -133,6 +176,9 @@ impl App {
             history: Vec::new(),
             attempts: Vec::new(),
             warning: None,
+            stats: None,
+            stats_scroll: 0,
+            now: 0,
             caps_hint: false,
             caps_streak: 0,
             history_recorded: false,
@@ -141,9 +187,12 @@ impl App {
         })
     }
 
-    /// One event-loop tick: expire a started time trial whose clock ran out.
-    /// A paused trial (config screen) never expires.
-    pub fn on_tick(&mut self) {
+    /// One event-loop tick: remember the wall clock (stats and the
+    /// recommender need a `now`, the app must not read it itself) and
+    /// expire a started time trial whose clock ran out. A paused trial
+    /// (config screen) never expires.
+    pub fn on_tick(&mut self, now_unix: i64) {
+        self.now = self.now.max(now_unix);
         if let TrialMode::TimeTrial { secs } = self.mode
             && self.session.started()
             && !self.session.is_finished()
@@ -159,6 +208,7 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
             Overlay::Filter => self.on_filter_key(key.code),
+            Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key.code),
                 Screen::Config => self.on_config_key(key.code),
@@ -186,6 +236,7 @@ impl App {
             KeyCode::Esc => self.goto_config(),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
+            KeyCode::Char('s') if self.session.is_finished() => self.open_stats(),
             KeyCode::Char(c) => self.on_type(c),
             _ => {}
         }
@@ -201,6 +252,7 @@ impl App {
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
             KeyCode::Char('f') => self.overlay = Overlay::Filter,
+            KeyCode::Char('s') => self.open_stats(),
             _ => {}
         }
     }
@@ -229,13 +281,77 @@ impl App {
     /// The finished trial as a persisted record — **exactly once per
     /// session**. The event loop calls this after every event and appends
     /// the returned attempt to the log; `now_unix` comes from the caller
-    /// because the app itself never reads the wall clock.
+    /// because the app itself never reads the wall clock. The record is
+    /// also pushed into the in-memory log, so the end screen's personal
+    /// best and the stats overlay already see this run.
     pub fn take_finished_attempt(&mut self, now_unix: i64) -> Option<Attempt> {
+        self.now = self.now.max(now_unix);
         if self.session.is_finished() && !self.history_recorded {
             self.history_recorded = true;
-            Some(persist::record(&self.trial, &self.session, now_unix))
+            let attempt = persist::record(&self.trial, &self.session, now_unix);
+            self.attempts.push(attempt.clone());
+            Some(attempt)
         } else {
             None
+        }
+    }
+
+    /// Best net WPM ever recorded on `text_id` in the attempt log
+    /// (`None` when the text was never finished).
+    #[must_use]
+    pub fn best_wpm(&self, text_id: &str) -> Option<f64> {
+        self.attempts
+            .iter()
+            .filter(|a| a.text_id == text_id)
+            .map(|a| a.wpm)
+            .fold(None, |best: Option<f64>, w| {
+                Some(best.map_or(w, |b| b.max(w)))
+            })
+    }
+
+    /// Rebuild [`StatsSnapshot`] from the attempt log and open the
+    /// overlay. Training the model on the spot is bounded work (decay
+    /// cutoffs drop stale events), so this stays a cheap key press.
+    fn open_stats(&mut self) {
+        let now = self.now as f64;
+        let model = Model::train(
+            &self.attempts,
+            |id| self.corpus.find(id).map(|e| e.text.as_str()),
+            KeyboardProfile::default_us(),
+            Tunables::default(),
+        );
+        let mut recent = self.attempts.clone();
+        recent.sort_by_key(|a| std::cmp::Reverse(a.finished_at));
+        recent.truncate(RECENT_COUNT);
+        self.stats = Some(StatsSnapshot {
+            trend: aggregate::weekly(&self.attempts, now, TREND_WEEKS),
+            categories: aggregate::by_category(&self.attempts),
+            weakest: model.weakest(now, WEAKEST_COUNT),
+            baseline: model.baseline(now),
+            recent,
+            total: self.attempts.len(),
+            now: self.now,
+        });
+        self.stats_scroll = 0;
+        self.overlay = Overlay::Stats;
+    }
+
+    /// Stats overlay keys: `q`/`s`/`Esc` close (quitting stays one `q`
+    /// away on the config screen behind), arrows and `j`/`k` scroll.
+    fn on_stats_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc | KeyCode::Char('q' | 's') => self.overlay = Overlay::None,
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.stats_scroll = self.stats_scroll.saturating_add(1);
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.stats_scroll = self.stats_scroll.saturating_sub(1);
+            }
+            KeyCode::PageDown => self.stats_scroll = self.stats_scroll.saturating_add(5),
+            KeyCode::PageUp => self.stats_scroll = self.stats_scroll.saturating_sub(5),
+            KeyCode::Home => self.stats_scroll = 0,
+            KeyCode::End => self.stats_scroll = u16::MAX / 2, // renderer clamps
+            _ => {}
         }
     }
 

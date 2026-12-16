@@ -55,6 +55,27 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::from(code));
 }
 
+/// A finished whole-text attempt over `id` (2 s clock, clean score
+/// line) shared by the stats-overlay tests in `app` and `ui`.
+pub(crate) fn stored_attempt(
+    id: &str,
+    finished_at: i64,
+    wpm: f64,
+    keys: Vec<typetrainer_stats::history::KeyRecord>,
+) -> Attempt {
+    Attempt {
+        finished_at,
+        text_id: id.to_owned(),
+        mode: typetrainer_stats::history::ModeTag::Whole,
+        start: 0,
+        len: 11,
+        dur_s: 2.0,
+        wpm,
+        acc: 0.9,
+        keys,
+    }
+}
+
 fn type_str(app: &mut App, text: &str) {
     for c in text.chars() {
         press(app, KeyCode::Char(c));
@@ -229,7 +250,7 @@ fn zero_second_time_trial_expires_on_next_tick() {
     .expect("fixture");
     press(&mut app, KeyCode::Char('a'));
     assert!(!app.session.is_finished(), "only the tick expires it");
-    app.on_tick();
+    app.on_tick(1000);
     assert!(app.session.is_finished());
     assert!(app.session.is_early_finish());
 }
@@ -283,6 +304,8 @@ fn finished_trial_is_recorded_exactly_once() {
     assert_eq!((attempt.start, attempt.len), (0, 11));
     assert_eq!(attempt.keys.len(), 11, "every keystroke of the clean run");
     assert_eq!(attempt.finished_at, 4242);
+    assert_eq!(app.attempts.len(), 1, "the live log sees the run too");
+    assert_eq!(app.best_wpm("books/en/one"), Some(attempt.wpm));
     assert!(
         app.take_finished_attempt(4243).is_none(),
         "one record per session"
@@ -293,6 +316,9 @@ fn finished_trial_is_recorded_exactly_once() {
         "typetrainer-app-record-{}.jsonl",
         std::process::id()
     ));
+    // `append_to` really appends — start from a clean file even if a
+    // crashed earlier run left one behind under this pid.
+    let _ = std::fs::remove_file(&file);
     crate::persist::append_to(&file, &attempt).expect("append");
     let text = std::fs::read_to_string(&file).expect("read back");
     assert_eq!(text.lines().count(), 1, "exactly one line");
@@ -316,4 +342,72 @@ fn restarted_trial_records_again() {
         app.take_finished_attempt(2).is_some(),
         "a new session is a new attempt"
     );
+}
+
+#[test]
+fn stats_overlay_opens_scrolls_and_closes() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::Stats, "s opens stats from config");
+    let total = app.stats.clone().expect("snapshot on open").total;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('j'));
+    assert_eq!(app.stats_scroll, 2);
+    press(&mut app, KeyCode::PageUp);
+    assert_eq!(app.stats_scroll, 0, "scroll clamps at the top");
+    press(&mut app, KeyCode::Char('q'));
+    assert_eq!(app.overlay, Overlay::None, "q closes the overlay");
+    assert!(!app.should_quit, "and does not quit from inside it");
+    assert_eq!(app.screen, Screen::Config, "back on the config screen");
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.stats_scroll, 0, "reopening rebuilds and resets scroll");
+    assert_eq!(app.stats.as_ref().expect("rebuilt").total, total);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.overlay, Overlay::None, "esc closes too");
+}
+
+#[test]
+fn stats_snapshot_aggregates_the_attempt_log() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = app();
+    // One miss on the 'h' of "hello world" (text books/en/one), 100 s
+    // before the clock the snapshot will read.
+    app.attempts.push(stored_attempt(
+        "books/en/one",
+        900,
+        40.0,
+        vec![KeyRecord::wrong(2.0, 0, 'x')],
+    ));
+    app.now = 1_000;
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    let snap = app.stats.clone().expect("snapshot");
+    assert_eq!(snap.total, 1);
+    assert_eq!(snap.trend.len(), TREND_WEEKS);
+    assert_eq!(snap.trend[0].attempts, 1, "finished this week");
+    assert_eq!(snap.categories[0].category, "books");
+    assert_eq!(snap.recent[0].wpm, 40.0);
+    assert!(
+        snap.weakest
+            .iter()
+            .any(|s| s.situation.target == 'h' && s.fail == 1),
+        "the missed h ranks: {:?}",
+        snap.weakest
+    );
+}
+
+#[test]
+fn end_screen_offers_stats_but_typing_still_types() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::None, "mid-run s is a keystroke");
+    assert_eq!(app.session.pos(), 1, "and it went to the session");
+    // The 's' made the first word unsealable, so undo it before typing.
+    press(&mut app, KeyCode::Backspace);
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::Stats, "on the end screen it opens");
 }

@@ -1,5 +1,16 @@
 //! typetrainer — a TUI typing-practice trainer over a real-text corpus.
 
+// Wall-clock seconds (i64/usize → f64) feed decay math and the stats
+// sparkline only, where values are epoch-scale integers far inside f64's
+// exact-integer range; the f64 → usize ramp index is clamped to 0..=7 at
+// its call site. Real precision loss, truncation or sign loss cannot
+// occur here.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+
 mod app;
 mod cli;
 mod loader;
@@ -78,7 +89,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
             }
             app.on_key(key);
         }
-        app.on_tick();
+        app.on_tick(persist::now_unix());
         // Persistence hook: a just-finished trial is appended once; a
         // failed write only warns in the footer and never interrupts.
         if let Some(attempt) = app.take_finished_attempt(persist::now_unix())

@@ -18,6 +18,7 @@ use ratatui::widgets::{
 };
 use typetrainer_core::engine::{Session, Typed};
 use typetrainer_core::trial::TrialMode;
+use typetrainer_stats::aggregate::WeekStat;
 
 use crate::app::{App, Overlay, Screen};
 
@@ -25,6 +26,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
         Screen::Practice => draw_practice(frame, app),
         Screen::Config => draw_config(frame, app),
+    }
+    if app.overlay == Overlay::Stats {
+        // Openable from both screens, so it paints over whichever is up.
+        draw_stats(frame, app);
     }
 }
 
@@ -80,8 +85,9 @@ fn draw_results(frame: &mut Frame, app: &App) {
     // chart >= 5 + hint = 8 rows reserved).
     let inner = rect.inner(Margin::new(1, 1));
     let miss_rows = miss_height(app, usize::from(inner.width.saturating_sub(4).max(1)));
-    let miss_h = miss_rows.clamp(3, inner.height.saturating_sub(8).max(3));
+    let miss_h = miss_rows.clamp(3, inner.height.saturating_sub(9).max(3));
     let chunks = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(5),
@@ -91,15 +97,43 @@ fn draw_results(frame: &mut Frame, app: &App) {
     .split(inner);
     frame.render_widget(result_headline(app), chunks[0]);
     frame.render_widget(text_provenance(app), chunks[1]);
-    render_speed_chart(frame, app, chunks[2]);
-    frame.render_widget(miss_panel(app), chunks[3]);
+    frame.render_widget(personal_best(app).unwrap_or_default(), chunks[2]);
+    render_speed_chart(frame, app, chunks[3]);
+    frame.render_widget(miss_panel(app), chunks[4]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            " enter next text · esc config ",
+            " enter next text · s stats · esc config ",
             Style::default().fg(Color::DarkGray),
         ))),
-        chunks[4],
+        chunks[5],
     );
+}
+
+/// Personal best on this text from the attempt log (the run just
+/// finished is already in it): a green record line when this run set
+/// the mark, otherwise the standing best and this run's delta. Blank
+/// while the log has never seen this text — no "best 0.0" noise.
+fn personal_best(app: &App) -> Option<Paragraph<'static>> {
+    let best = app.best_wpm(&app.trial.text_id)?;
+    let now = app.session.final_wpm();
+    if now >= best {
+        return Some(Paragraph::new(Line::from(Span::styled(
+            format!(" personal best · {now:.1} wpm"),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ))));
+    }
+    Some(Paragraph::new(Line::from(vec![
+        Span::styled(
+            format!(" best {best:.1} wpm "),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("· {:+.1} this run", now - best),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ])))
 }
 
 /// Rows the miss list needs inside a panel of `width` content columns
@@ -170,7 +204,7 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 /// reference (help is folded in here). The clock is paused while visible.
 fn draw_config(frame: &mut Frame, app: &App) {
     frame.render_widget(Clear, frame.area());
-    frame.render_widget(config_panel(app), centered_rect(66, 18, frame.area()));
+    frame.render_widget(config_panel(app), centered_rect(66, 20, frame.area()));
     if app.overlay == Overlay::Filter {
         frame.render_widget(Clear, frame.area());
         frame.render_widget(filter_panel(app), centered_rect(58, 9, frame.area()));
@@ -478,6 +512,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("m", "cycle mode: whole / time 30-60-120s"),
         key("r", "restart this run"),
         key("f", "filter sliders"),
+        key("s", "stats: trend, weakest spots"),
         key("q", "quit"),
         Line::from(""),
         Line::from(Span::styled(
@@ -501,7 +536,10 @@ fn config_panel(app: &App) -> Paragraph<'static> {
     }
     // Where the store is and how much it holds (fresh users see 0).
     let store = match persist_path_note() {
-        Some(path) => format!("  history: {} attempts · {path}", app.attempts.len()),
+        Some(path) => format!(
+            "  history: {} attempts · {path} · --reset-history clears",
+            app.attempts.len()
+        ),
         None => format!(
             "  history: {} attempts (store disabled)",
             app.attempts.len()
@@ -519,6 +557,166 @@ fn config_panel(app: &App) -> Paragraph<'static> {
             .border_type(BorderType::Rounded)
             .title(" config — esc or enter to type "),
     )
+}
+
+/// The stats overlay (`s`): weekly trend, category rollups, the weakest
+/// situations the model ranks, and the newest attempts — one scrollable
+/// text panel built from [`crate::app::StatsSnapshot`].
+fn draw_stats(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    frame.render_widget(Clear, area);
+    let rect = centered_rect(74, 22, area);
+    let inner = rect.inner(Margin::new(1, 1));
+    let lines = stats_lines(app);
+    let overflow = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .saturating_sub(inner.height);
+    let body = Paragraph::new(lines)
+        .scroll((app.stats_scroll.min(overflow), 0))
+        .block(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .title(" stats ")
+                .title(Line::from(" ↑↓/jk/pg scroll · esc close ").alignment(Alignment::Right)),
+        );
+    frame.render_widget(body, rect);
+}
+
+/// The overlay's scrollable content: trend → categories → weakest
+/// situations → recent attempts (sections separated by blank rows).
+fn stats_lines(app: &App) -> Vec<Line<'static>> {
+    let dim = Style::default().fg(Color::DarkGray);
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let head = |text: &str| Line::from(Span::styled(format!(" {text}"), bold));
+    let Some(snap) = &app.stats else {
+        return vec![Line::from(Span::styled(" no attempt log loaded", dim))];
+    };
+    if snap.total == 0 {
+        return vec![
+            Line::from(Span::styled(" no attempts recorded yet", bold)),
+            Line::from(Span::styled(
+                " finish a run, then press s again — everything shown\n here comes from your own history.",
+                dim,
+            )),
+        ];
+    }
+    let mut lines = vec![Line::from(vec![
+        Span::styled(format!(" {} attempts", snap.total), bold),
+        Span::styled(
+            match snap.baseline {
+                Some(r) => format!(" · reference speed {r:.2} s/key"),
+                None => " · reference speed: keep typing".to_owned(),
+            },
+            dim,
+        ),
+    ])];
+
+    lines.push(Line::from(""));
+    lines.push(head(&format!(
+        "wpm by week — best per week, last {} weeks",
+        snap.trend.len()
+    )));
+    lines.push(trend_sparkline(&snap.trend, dim));
+
+    lines.push(Line::from(""));
+    lines.push(head("categories"));
+    lines.push(Line::from(Span::styled(
+        "  category            tries    best     avg     acc",
+        dim,
+    )));
+    for c in &snap.categories {
+        lines.push(Line::from(format!(
+            "  {:<20} {:>5}  {:>6.1}  {:>6.1}  {:>5.1}%",
+            c.category,
+            c.attempts,
+            c.best_wpm,
+            c.avg_wpm,
+            c.avg_acc * 100.0
+        )));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(head(
+        "weakest situations — need = misses (W) + slowness (V)",
+    ));
+    if snap.weakest.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  nothing ranked yet — clean fast typing has no weak spots",
+            dim,
+        )));
+    }
+    for s in &snap.weakest {
+        let ratio = s
+            .lat_ratio
+            .map_or_else(|| "  —  ".to_owned(), |r| format!("{r:.1}x"));
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {:<4}", s.situation), bold),
+            Span::styled(
+                format!(
+                    "need {:>6.2}  W {:>6.2}  V {:>5.2}  lat/R {ratio:>5}",
+                    s.need, s.w, s.v
+                ),
+                dim,
+            ),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(head("recent attempts"));
+    for a in &snap.recent {
+        lines.push(Line::from(format!(
+            "  {:>6.1} wpm  {:>5.1}%  {:<8}  {:>4} ago  {}",
+            a.wpm,
+            a.acc * 100.0,
+            a.mode,
+            age_ago(a.finished_at, snap.now),
+            a.text_id
+        )));
+    }
+    lines
+}
+
+/// One-row block-ramp sparkline of the weekly bests (oldest on the
+/// left, `·` for empty weeks) plus a min/max summary.
+fn trend_sparkline(trend: &[WeekStat], dim: Style) -> Line<'static> {
+    const RAMP: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let max = trend.iter().map(|w| w.best_wpm).fold(0.0_f64, f64::max);
+    if max <= 0.0 {
+        return Line::from(Span::styled("  nothing recorded in this window", dim));
+    }
+    let cells: String = trend
+        .iter()
+        .rev()
+        .map(|w| {
+            if w.best_wpm <= 0.0 {
+                '·'
+            } else {
+                // `as usize` is safe: the value is clamped to 0..=7.
+                RAMP[(w.best_wpm / max * 7.0).round().clamp(0.0, 7.0) as usize]
+            }
+        })
+        .collect();
+    let weeks = trend.iter().filter(|w| w.attempts > 0).count().max(1);
+    let avg = trend.iter().map(|w| w.avg_wpm).sum::<f64>() / weeks as f64;
+    Line::from(vec![
+        Span::raw(format!("  {cells} ")),
+        Span::styled(format!("best {max:.1} · avg {avg:.1} wpm"), dim),
+    ])
+}
+
+/// Coarse "how long ago" for the recent list (`now` comes with the
+/// snapshot — the app never reads the clock at render time).
+fn age_ago(finished_at: i64, now: i64) -> String {
+    let secs = now.saturating_sub(finished_at).max(0);
+    if secs < 60 {
+        "now".to_owned()
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h", secs / 3600)
+    } else {
+        format!("{}d", secs / 86_400)
+    }
 }
 
 fn filter_panel(app: &App) -> Paragraph<'static> {

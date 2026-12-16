@@ -10,7 +10,7 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier};
 
 use super::*;
-use crate::app::tests::corpus_with;
+use crate::app::tests::{corpus_with, stored_attempt};
 use crate::app::{App, Overlay, Screen};
 
 fn app_fixture() -> App {
@@ -418,4 +418,105 @@ fn config_panel_reports_the_history_store() {
     let buf = buffer(&app, 100, 30);
     let screen = lines(&buf).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
+}
+
+/// App on a multi-paragraph text with a 32-attempt log (two categories,
+/// one miss so the weakest list has content), stats overlay open.
+fn stats_app() -> App {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.attempts = (0..30)
+        .map(|i| stored_attempt("books/en/t", 1_000 + i, 30.0 + i as f64, Vec::new()))
+        .collect();
+    app.attempts.push(stored_attempt(
+        "books/en/t",
+        1_040,
+        20.0,
+        vec![
+            typetrainer_stats::history::KeyRecord::wrong(1.0, 1, 'x'),
+            typetrainer_stats::history::KeyRecord::correct(2.0, 1),
+        ],
+    ));
+    app.attempts
+        .push(stored_attempt("songs/en/u", 1_050, 44.0, Vec::new()));
+    app.now = 2_000;
+    app.screen = Screen::Config;
+    app.on_key(KeyCode::Char('s').into());
+    app
+}
+
+#[test]
+fn stats_overlay_renders_every_section() {
+    let app = stats_app();
+    assert_eq!(app.overlay, Overlay::Stats);
+    let screen = lines(&buffer(&app, 100, 40)).join("\n");
+    assert!(screen.contains("wpm by week"), "trend:\n{screen}");
+    assert!(
+        screen.contains(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']),
+        "sparkline drawn:\n{screen}"
+    );
+    assert!(screen.contains("categories"), "{screen}");
+    assert!(
+        screen.contains("books") && screen.contains("songs"),
+        "both categories:\n{screen}"
+    );
+    assert!(screen.contains("weakest"), "{screen}");
+    assert!(screen.contains("need"), "rank rows carry need:\n{screen}");
+    assert!(screen.contains("recent attempts"), "{screen}");
+    assert!(
+        screen.contains("44.0 wpm"),
+        "newest run listed first:\n{screen}"
+    );
+    assert!(
+        !screen.contains("30.0 wpm"),
+        "only the newest runs are listed:\n{screen}"
+    );
+}
+
+#[test]
+fn stats_overlay_scrolls_to_the_bottom() {
+    let mut app = stats_app();
+    let top = lines(&buffer(&app, 100, 24)).join("\n");
+    assert!(top.contains("32 attempts"), "header at the top:\n{top}");
+    assert!(
+        !top.contains("54.0 wpm"),
+        "the oldest listed run is below the fold:\n{top}"
+    );
+    app.on_key(KeyCode::End.into()); // renderer clamps the overshoot
+    let bottom = lines(&buffer(&app, 100, 24)).join("\n");
+    assert!(bottom.contains("54.0 wpm"), "clamped at the end:\n{bottom}");
+    assert!(
+        !bottom.contains("32 attempts"),
+        "the header scrolled out:\n{bottom}"
+    );
+}
+
+#[test]
+fn stats_overlay_on_an_empty_log_is_friendly() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    app.on_key(KeyCode::Char('s').into());
+    assert_eq!(app.overlay, Overlay::Stats);
+    let screen = render(&app);
+    assert!(screen.contains("no attempts recorded yet"), "{screen}");
+}
+
+#[test]
+fn results_screen_shows_the_personal_best_delta() {
+    let mut app = app_on("hello world");
+    app.attempts
+        .push(stored_attempt("books/en/t", 10, 1e12, Vec::new()));
+    type_all(&mut app, "hello world");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(screen.contains("best 1000000000000.0 wpm"), "{screen}");
+    assert!(screen.contains("this run"), "delta shown:\n{screen}");
+}
+
+#[test]
+fn results_screen_celebrates_a_new_personal_best() {
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(screen.contains("personal best"), "{screen}");
 }

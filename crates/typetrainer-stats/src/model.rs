@@ -61,11 +61,14 @@ impl Model {
     }
 
     /// Train on the whole log; `text_of` resolves a text id to its
-    /// content (`None` = text gone — those attempts are skipped).
+    /// content (`None` = text gone — those attempts are skipped). The
+    /// returned slices live as long as the text store (`'t`), not as
+    /// long as the id argument — so closures over a corpus borrow pass
+    /// the borrow checker.
     #[must_use]
-    pub fn train(
+    pub fn train<'t>(
         attempts: &[Attempt],
-        text_of: impl Fn(&str) -> Option<&str>,
+        text_of: impl Fn(&str) -> Option<&'t str>,
         profile: KeyboardProfile,
         tun: Tunables,
     ) -> Self {
