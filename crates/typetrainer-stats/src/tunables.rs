@@ -42,6 +42,9 @@ pub struct Tunables {
     pub k_max: usize,
     /// Memory-side medoid cap.
     pub m_max: usize,
+    /// Slice-side medoid cap: how many situation clusters a candidate's
+    /// multiset may collapse into before its fit is approximated.
+    pub k_slices: usize,
     /// Cluster radius in `1 − sim` units above which a slice falls back
     /// to exact scoring.
     pub medoid_eps: f64,
@@ -65,6 +68,7 @@ impl Default for Tunables {
             decay_cutoff: 1e-3,
             k_max: 16,
             m_max: 16,
+            k_slices: 12,
             medoid_eps: 0.1,
             medoid_budget: 20_000,
         }

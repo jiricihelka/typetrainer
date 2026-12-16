@@ -16,7 +16,7 @@ use crate::attribution::{SituationEvent, events};
 use crate::history::Attempt;
 use crate::keyboard::KeyboardProfile;
 use crate::sim::{self, SimRow, sim_features};
-use crate::situation::{Situation, Situational};
+use crate::situation::{SitId, Situation, Situational};
 use crate::tunables::Tunables;
 
 /// One interned situation's aggregate standing at evaluation time.
@@ -128,30 +128,20 @@ impl Model {
         weighted_median(&mut samples)
     }
 
-    /// Situations ranked by `need = max(0,W) + speed_gain·max(0,V)`,
-    /// strongest first, truncated to `limit`.
+    /// Collapse the event log into the two net-impulse vectors at `now`,
+    /// with their sparse supports and the baseline the speed layer was
+    /// measured against — the raw material of slice scoring
+    /// ([`crate::score`]) and of [`Self::weakest`].
     #[must_use]
-    pub fn weakest(&self, now: f64, limit: usize) -> Vec<SituationStat> {
+    pub fn impulses(&self, now: f64) -> Impulses {
         let n = self.store.len();
-        if n == 0 {
-            return Vec::new();
-        }
         let base = self.baseline(now);
         let mut iw = vec![0.0; n];
         let mut iv = vec![0.0; n];
-        let mut fail = vec![0; n];
-        let mut ok = vec![0; n];
-        let mut lat_num = vec![0.0; n];
-        let mut lat_den = vec![0.0; n];
         for e in &self.events {
             let Ok(i) = usize::try_from(e.sit) else {
                 continue;
             };
-            if e.ok {
-                ok[i] += 1;
-            } else {
-                fail[i] += 1;
-            }
             let w = decay(now - e.t, self.tun.tau);
             if w > 0.0 {
                 iw[i] += e.imp * if e.ok { -self.tun.kappa } else { 1.0 } * w;
@@ -163,9 +153,68 @@ impl Model {
                     && wv > 0.0
                 {
                     iv[i] += (lat / r - 1.0).max(0.0) * wv;
+                }
+            }
+        }
+        let sup_w: Vec<usize> = (0..n).filter(|&i| iw[i].abs() > f64::EPSILON).collect();
+        let sup_v: Vec<usize> = (0..n).filter(|&i| iv[i].abs() > f64::EPSILON).collect();
+        Impulses {
+            iw,
+            iv,
+            sup_w,
+            sup_v,
+            baseline: base,
+        }
+    }
+
+    /// The text's `SitId` sequence, interning new situations into this
+    /// model's store (candidate scoring's cached per-text precompute).
+    #[must_use]
+    pub fn seq_of(&mut self, text: &str) -> Vec<Option<SitId>> {
+        crate::attribution::sit_sequence(text, &self.profile, &mut self.store)
+    }
+
+    /// The φ feature row of every interned situation, id-ordered — the
+    /// memory-side precompute the scorer and medoid path share.
+    #[must_use]
+    pub fn rows(&self) -> Vec<SimRow> {
+        self.store
+            .all()
+            .iter()
+            .map(|s| sim_features(s, &self.profile, self.tun.kbd_weight))
+            .collect()
+    }
+
+    /// Situations ranked by `need = max(0,W) + speed_gain·max(0,V)`,
+    /// strongest first, truncated to `limit`.
+    #[must_use]
+    pub fn weakest(&self, now: f64, limit: usize) -> Vec<SituationStat> {
+        let n = self.store.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let imp = self.impulses(now);
+        let base = imp.baseline;
+        let mut fail = vec![0; n];
+        let mut ok = vec![0; n];
+        let mut lat_num = vec![0.0; n];
+        let mut lat_den = vec![0.0; n];
+        for e in &self.events {
+            let Ok(i) = usize::try_from(e.sit) else {
+                continue;
+            };
+            if e.ok {
+                ok[i] += 1;
+                let wv = decay(now - e.t, self.tun.tau_v);
+                if let (Some(lat), Some(r)) = (e.latency, base)
+                    && r > 0.0
+                    && wv > 0.0
+                {
                     lat_num[i] += lat * wv;
                     lat_den[i] += wv;
                 }
+            } else {
+                fail[i] += 1;
             }
         }
         let rows: Vec<SimRow> = self
@@ -174,22 +223,14 @@ impl Model {
             .iter()
             .map(|s| sim_features(s, &self.profile, self.tun.kbd_weight))
             .collect();
-        let sup_w: Vec<usize> = (0..n).filter(|&i| iw[i].abs() > f64::EPSILON).collect();
-        let sup_v: Vec<usize> = (0..n).filter(|&i| iv[i].abs() > f64::EPSILON).collect();
         let mut stats: Vec<SituationStat> = self
             .store
             .all()
             .iter()
             .enumerate()
             .map(|(i, &situation)| {
-                let w: f64 = sup_w
-                    .iter()
-                    .map(|&j| sim::sim(&rows[i], &rows[j]) * iw[j])
-                    .sum();
-                let v: f64 = sup_v
-                    .iter()
-                    .map(|&j| sim::sim(&rows[i], &rows[j]) * iv[j])
-                    .sum();
+                let w = smeared(&rows, i, &imp.sup_w, &imp.iw);
+                let v = smeared(&rows, i, &imp.sup_v, &imp.iv);
                 let lat_ratio = match base {
                     Some(r) if r > 0.0 && lat_den[i] > 0.0 => Some(lat_num[i] / lat_den[i] / r),
                     _ => None,
@@ -215,6 +256,33 @@ impl Model {
         stats.truncate(limit);
         stats
     }
+}
+
+/// Net-impulse vectors at evaluation time (the sparse kernel inputs,
+/// plan `practice-stats` “Precompute vs hot path”).
+#[derive(Debug, Clone)]
+pub struct Impulses {
+    /// Dense net-impulse vector of the weakness layer.
+    pub iw: Vec<f64>,
+    /// Dense net-impulse vector of the speed layer.
+    pub iv: Vec<f64>,
+    /// Indices where `iw` is nonzero — the sim-dot support.
+    pub sup_w: Vec<usize>,
+    /// Indices where `iv` is nonzero.
+    pub sup_v: Vec<usize>,
+    /// The baseline `R(T)` the speed layer was measured against.
+    pub baseline: Option<f64>,
+}
+
+/// Kernel smear: `Σ_{j∈support} sim(row_i, row_j) · imp[j]` — the dot
+/// work shared by [`Model::weakest`] and the selection scorer, always
+/// over the SPARSE support (sim on the fly, never a table).
+#[must_use]
+pub(crate) fn smeared(rows: &[SimRow], i: usize, support: &[usize], imp: &[f64]) -> f64 {
+    support
+        .iter()
+        .map(|&j| sim::sim(&rows[i], &rows[j]) * imp[j])
+        .sum()
 }
 
 /// `e^(−age/τ)` with the [`Tunables::decay_cutoff`] floor applied
