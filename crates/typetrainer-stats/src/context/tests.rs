@@ -165,3 +165,39 @@ fn static_ctx_splits_off_the_run_time_fields() {
     assert_eq!(s.word, "qu");
     assert_eq!(s.index, 1);
 }
+
+#[test]
+fn index_in_word_counts_from_the_word_start() {
+    let text = "re do";
+    assert_eq!(static_context(text, 0).expect("r").index_in_word, Some(0));
+    assert_eq!(static_context(text, 1).expect("e").index_in_word, Some(1));
+    assert_eq!(static_context(text, 2).expect("space").index_in_word, None);
+    assert_eq!(static_context(text, 3).expect("d").index_in_word, Some(0));
+    assert_eq!(static_context(text, 4).expect("o").index_in_word, Some(1));
+    // The word-length horizon the field exists for: distance to the end.
+    let last = static_context("quick", 4).expect("k");
+    let from_end = last.word.chars().count() - 1 - last.index_in_word.expect("in a word");
+    assert_eq!(from_end, 0, "the last letter is zero from the end");
+    // Char units, not bytes — accents count as one step.
+    assert_eq!(
+        static_context("héllo", 2).expect("l").index_in_word,
+        Some(2)
+    );
+}
+
+#[test]
+fn attribution_carries_index_in_word() {
+    let keys = vec![KeyRecord::correct(0.1, 0), KeyRecord::wrong(0.5, 1, 'x')];
+    let ctxs = contexts("ab cd", &keys);
+    assert_eq!(ctxs[0].index_in_word, Some(0), "a is first in ab");
+    assert_eq!(
+        ctxs[1].index_in_word,
+        Some(1),
+        "b is second even when missed"
+    );
+    assert_eq!(
+        ctxs[0].static_ctx().index_in_word,
+        Some(0),
+        "the pure-text part carries it too"
+    );
+}

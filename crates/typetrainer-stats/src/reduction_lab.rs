@@ -293,6 +293,7 @@ fn digraphs(txt: &str, profile: &KeyboardProfile) -> Vec<Situation> {
             ],
             after: chars.get(i + 1).copied(),
             word: "",
+            index_in_word: None,
             index: i,
         };
         out.push(identify(&ctx, profile));

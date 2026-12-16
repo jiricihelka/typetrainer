@@ -9,6 +9,7 @@ fn ctx(before: [Option<char>; 2], target: char, word: &str) -> StaticContext<'_>
         before,
         after: None,
         word,
+        index_in_word: (!word.is_empty()).then_some(1),
         index: 1,
     }
 }
@@ -61,6 +62,7 @@ fn importance_double_weights_stumbling_failures() {
             latency: None,
             at: 1.0,
             word: String::new(),
+            index_in_word: None,
             index: 1,
         };
         importance(&tc, false)
@@ -82,6 +84,7 @@ fn importance_double_weights_stumbling_failures() {
         latency: None,
         at: 1.0,
         word: String::new(),
+        index_in_word: None,
         index: 1,
     };
     assert_eq!(importance(&hit, true), 1.0, "success weighs 1");

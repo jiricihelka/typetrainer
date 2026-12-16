@@ -38,6 +38,11 @@ pub struct TrialContext {
     /// The full word in the text containing `index` (empty inside a
     /// whitespace run).
     pub word: String,
+    /// 0-based position of `target` inside `word` (`None` when the
+    /// position is whitespace — matching the empty `word`). With `word`
+    /// this gives word-length focus: first/last letter, position from
+    /// either end, and the word's char count as the horizon.
+    pub index_in_word: Option<usize>,
     /// Char index in the whole text.
     pub index: usize,
 }
@@ -57,6 +62,7 @@ impl TrialContext {
             before: self.before,
             after: self.after,
             word: &self.word,
+            index_in_word: self.index_in_word,
             index: self.index,
         }
     }
@@ -76,6 +82,11 @@ pub struct StaticContext<'a> {
     /// The full word containing `index`, borrowed from the text (empty
     /// when the position is whitespace).
     pub word: &'a str,
+    /// 0-based position of `target` inside `word` (`None` when the
+    /// position is whitespace — matching the empty `word`). Word-length
+    /// aware reductions get first/last-letter and from-end positions as
+    /// arithmetic over this and `word.chars().count()`.
+    pub index_in_word: Option<usize>,
     /// Char index in the whole text.
     pub index: usize,
 }
@@ -92,6 +103,7 @@ pub struct StaticContext<'a> {
 /// assert_eq!(ctx.target, 'u');
 /// assert_eq!(ctx.before, [None, Some('q')]);
 /// assert_eq!(ctx.word, "qu");
+/// assert_eq!(ctx.index_in_word, Some(1), "the u of qu");
 /// assert!(static_context("qu", 5).is_none());
 /// ```
 #[must_use]
@@ -112,6 +124,7 @@ pub fn static_context(text: &str, index: usize) -> Option<StaticContext<'_>> {
 /// assert_eq!(ctxs[2].word, "", "the space sits between words");
 /// assert_eq!(ctxs[3].word, "there");
 /// assert_eq!(ctxs[7].after, None);
+/// assert_eq!(ctxs[7].index_in_word, Some(4), "the last e of there");
 /// ```
 #[must_use]
 pub fn static_contexts(text: &str) -> Vec<StaticContext<'_>> {
@@ -143,7 +156,8 @@ fn build_static<'a>(
     bytes: &[usize],
     index: usize,
 ) -> StaticContext<'a> {
-    let word = word_at(chars, index).map_or("", |(start, end)| &text[bytes[start]..bytes[end]]);
+    let word_range = word_at(chars, index);
+    let word = word_range.map_or("", |(start, end)| &text[bytes[start]..bytes[end]]);
     StaticContext {
         target: chars[index],
         before: [
@@ -152,6 +166,7 @@ fn build_static<'a>(
         ],
         after: chars.get(index + 1).copied(),
         word,
+        index_in_word: word_range.map(|(start, _)| index - start),
         index,
     }
 }
@@ -185,7 +200,7 @@ pub fn contexts(text: &str, keys: &[KeyRecord]) -> Vec<TrialContext> {
         } else {
             key.typed.unwrap_or(target)
         };
-        let word = words
+        let word_hit = words
             .binary_search_by(|&(start, end)| {
                 if end <= key.pos {
                     std::cmp::Ordering::Less
@@ -195,10 +210,10 @@ pub fn contexts(text: &str, keys: &[KeyRecord]) -> Vec<TrialContext> {
                     std::cmp::Ordering::Equal
                 }
             })
-            .ok()
-            .map_or_else(String::new, |i| {
-                chars[words[i].0..words[i].1].iter().collect()
-            });
+            .ok();
+        let word = word_hit.map_or_else(String::new, |i| {
+            chars[words[i].0..words[i].1].iter().collect()
+        });
         out.push(TrialContext {
             target,
             typed,
@@ -211,6 +226,7 @@ pub fn contexts(text: &str, keys: &[KeyRecord]) -> Vec<TrialContext> {
             latency,
             at: key.at,
             word,
+            index_in_word: word_hit.map(|i| key.pos - words[i].0),
             index: key.pos,
         });
         // Update the stumbling chain *after* the record took its value:
