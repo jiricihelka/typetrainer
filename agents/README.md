@@ -28,7 +28,8 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 
 | Path | What it is | Uses | Last useful |
 | --- | --- | --- | --- |
-| `notes/decisions.md` | Log of project decisions (why things are the way they are) | 0 | — |
+| `notes/decisions.md` | Log of project decisions (why things are the way they are) | 1 | 2026-12-16 |
+| `notes/agent-tooling.md` | Host/tooling gotchas: edit-tool drops long params, use perl; no python; one-LLM-slot cost model | 0 | — |
 | `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 1 | 2026-12-15 |
 | `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes | 1 | 2026-12-15 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |

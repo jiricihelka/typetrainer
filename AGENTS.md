@@ -188,6 +188,16 @@ gate is on the author.
 
 ## Gotchas
 
+- **Never spawn subagents** (owner directive 2026-12-15, restated
+  2026-12-16 — see `agents/notes/decisions.md`). This workspace talks to a
+  self-hosted inference server with **one LLM slot**: a child session does
+  not add capacity, it queues, and every switch between jobs evicts and
+  reloads context. Explore and analyze inline in your own session. Two
+  consequences: (a) token cost is *not* a constraint — read whole files,
+  grep wide, keep verbose output; (b) put parallelism on the **host**, not
+  in the model: batch independent `grep`/`read`/`cargo`/`nix` calls in one
+  turn and let them run concurrently. An idle server is the waste.
+
 - **Always pass an explicit timeout to shell commands, including background
   jobs** (they default to no timeout). A hung build/test blocks the whole
   machine's nix daemon and the user has to kill it. If a run times out,

@@ -156,3 +156,15 @@ de-accented (English text; a future fr entry may keep its own keyboard's
 letters — extend the lint per language, do not globalize the exception).
 Sidecar metadata (e.g. Kipling's title "If—") is exempt: rendered, never
 typed.
+
+## 2026-12-16 — Why "no subagents" (restated; rule moved to AGENTS.md)
+
+An agent broke the 2026-12-15 directive because the rule lived only in this
+log, which sessions open on demand. Owner restated it *with the reason*: the
+host runs a self-hosted inference server with a **single LLM slot**, so
+child sessions never parallelize — they serialize, and each switch reloads
+the context. Consequences: (a) never delegate, work inline; (b) do **not**
+save tokens — reading whole files and verbose output is free here, while an
+idle server is wasted capacity; parallelize host-side commands instead.
+Rule now also in AGENTS.md "Gotchas" (always loaded).
+
