@@ -170,12 +170,15 @@ pub struct TrialContext {
                              // keystroke; None at trial start (no previous)
     pub word: String,        // the word being typed (full word in the text
                              // containing `index`)
+    pub index_in_word: Option<usize>, // 0-based position in `word`,
+                             // None on whitespace (empty `word`)
     pub index: usize,        // char index in the written text
 }
 
 /// The pure-text part: `TrialContext` minus the run-time measurements
 /// (`typed`, `since_error`, `latency`).
-pub struct StaticContext { /* target, before, after, word, index */ }
+pub struct StaticContext { /* target, before, after, word,
+                              index_in_word, index */ }
 ```
 
 All fields are reconstructible offline from `(text, keys)` by the
@@ -803,10 +806,14 @@ Milestone 4 — reduction design:
   instead of keystrokes, or seeding from the previous trial's tail.
 - **`word` v1 = the full word in the target text** containing the cursor,
   not the partially typed prefix (prefix is derivable from `index` + word
-  start if `identify` ever wants it).
+  start if `identify` ever wants it). `index_in_word` (0-based, `None` on
+  whitespace) is carried alongside so a word-length aware `identify` —
+  first/last letter, position from either end, word length as horizon —
+  is a reduction change, not a schema change. v1 still ignores it.
 - **`sim` v1 design debts** (to settle against real logs): the 2:1
   target:prev weighting and the case half-credit are reasoned, not
-  fitted; `after`, `before[0]`, `word` and `index` are **unreachable**
+  fitted; `after`, `before[0]`, `word`, `index_in_word` and `index` are
+  **unreachable**
   because identify v1 collapses them (should failing `the` rub off on
   `their`? only a richer situation can say) — that is the round-3
   speed-for-fidelity trade, watch it in real logs. Keyboard terms ship
