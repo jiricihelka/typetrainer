@@ -25,6 +25,7 @@ pub mod context;
 pub mod history;
 pub mod keyboard;
 pub mod model;
+pub mod reduction_lab;
 pub mod score;
 pub mod sim;
 pub mod situation;

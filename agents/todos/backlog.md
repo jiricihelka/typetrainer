@@ -6,12 +6,16 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 - [ ] `feat/text-corpus` — corpus format + loader, trials (whole/time,
   paragraph windows), set + probabilistic slider filters, bundled English
-  corpus — implemented on the branch (all milestones), awaiting owner
-  review + manual TUI run; plan: `plans/text-corpus.md`
-- [ ] `feat/run-stats` — per-word / leading-3 / trailing-1 / per-key
-  mistakes+speed stats, record & learn switches, JSON store under XDG
-- [ ] `feat/recommender` — next-text scoring from the stats axes above,
-  blended with filter probabilities
+  corpus — merged to main (9355d5d); still awaiting owner live feel-check
+  in a real terminal: plan: `plans/text-corpus.md`
+- [ ] `feat/practice-stats` — history store, stats views, weakness
+  recommender (sliced picks), M4 reduction lab + `--stats-lab` tuning
+  feed — all four milestones done on the branch, awaiting owner review +
+  merge (then: first real-data tuning iteration per
+  `doc/practice-stats.md`); plan: `plans/practice-stats.md`
+- [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
+  per-word/per-key stats store and `feat/recommender` next-text scoring
+  — both are implemented there in richer form (situation model)
 - [ ] Corpus growth: English pass done — 108 texts across 9 categories with
   a lint gate (milestone 6 + song drops incl. modern CC lyrics,
   2026-12-15); remaining: more
@@ -29,8 +33,6 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Engineering
 
-- [ ] UI tests with `ratatui::backend::TestBackend` (render fixed buffer,
-  assert cells) — pattern set in plans/text-corpus.md step 3.2
 - [ ] Add `LICENSE` (repo currently has none) and set `meta.license` in flake
 - [ ] Consider a CI workflow that only runs `nix flake check`
 - [ ] Cross-check other systems occasionally: `nix flake check --all-systems`
@@ -40,3 +42,5 @@ Format: `- [ ] item` — check off when done, add date when finished.
 - [x] Timed vs whole-text mode decision → both, as trial modes (2026-12-15)
 - [x] Text selection story → corpus filters (2026-12-15)
 - [x] Word-list generation mode → dropped, real texts only (2026-12-15)
+- [x] UI tests with `ratatui::backend::TestBackend` — pattern used
+  throughout text-corpus + practice-stats (2026-12-16)

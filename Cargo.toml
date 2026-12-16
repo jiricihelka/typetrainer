@@ -16,7 +16,9 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the history codec stores real-valued timings (wpm,
 # latencies); serde_json's default parser is approximate (1-3 ulp) and
 # broke an exact round-trip assertion on denormalized wpm values.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# raw_value: the --stats-lab feed envelopes attempt lines verbatim
+# (RawValue), so the log inside a feed stays byte-for-byte identical.
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 ratatui = "0.30"
 

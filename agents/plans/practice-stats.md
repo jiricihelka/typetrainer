@@ -24,9 +24,9 @@ Agreed in the scope phase; keep statuses current through implementation
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | done |
-| 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | active |
-| 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-slice need → selection metric → sampling probability | planned |
-| 4 | Reduction design: quality criteria + lab for the `identify`/`sim` pair, candidate scoring on corpus & planted logs, decision log, post-merge tuning protocol | planned |
+| 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | done |
+| 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-slice need → selection metric → sampling probability | done |
+| 4 | Reduction design: quality criteria + lab for the `identify`/`sim` pair, candidate scoring on corpus & planted logs, decision log, post-merge tuning protocol | done |
 
 ## Context
 
@@ -615,6 +615,45 @@ real log mixed into the usage model → plan revision → new function
 versions. M4 ships the loop machinery and the v1 decision; the first
 real-data iteration is the tuning phase proper.
 
+**Decision log (implemented lab, 2026-12-16)** — v1 = **digraph identify
+at `kbd_weight` 0**, measured by `reduction_lab` (planted-weakness
+recovery = precision/coverage, density = n_sit at fixed events, size =
+n_sit + fit_sims, coherence = intra/global mean `sim`, cost = the M3
+benches). Seed 0x5EED table (identical to `doc/practice-stats.md`, ±0.05
+across sweep seeds 1/7/0x5EED/99):
+
+```text
+reduction          n_sit  precision  coverage  coherence  fit_sims
+target-only          46      0.630     0.785     12.017       453
+lowered-digraph     135      1.000     0.900     16.938        16
+finger-pair          57      0.839     0.823      6.971       244
+digraph (v1)        154      1.000     0.862     17.635         0
+digraph+kbd0.5      154      1.000     0.862      3.314         0
+```
+
+Rejected: *target-only* (precision 0.56–0.65 — clean contexts inherit
+the weakness), *finger-pair* (letter- and word-start-blind),
+*digraph+kbd0.5* (identical buckets, coherence 17.6→3.3 — keyboard dims
+blur the structure the data shows; the knob stays at 0),
+*lowered-digraph* (ties v1 only because the generator capitalizes
+sentence starts; case-blindness is a real-world loss — re-test on real
+logs), *trigraph* (deferred: `Situation` holds one predecessor → a type
+revision + model-version bump, not a knob).
+
+Deviations from the checklist, with reasons: the generator is
+hand-rolled **xorshift64\***, not the `rand` dev-dep (determinism is the
+point; one fewer `Cargo.lock`/`cargoHash` touch); the candidate list
+landed as target-only/lowered/finger-pair/digraph/digraph+kbd0.5 —
+"keyboard-class digraph" became *finger-pair* + the `kbd_weight` knob,
+"sim-feature-hybrid" is the `kbd 0.5` variant; sample density is
+measured via n_sit at fixed events (≈260 events/situation ≫ 30 target)
+rather than percentile stats; medoids ship as per-`Kernel` clustering
+behind the `off|auto|force` gate with a bench-discovered **ε-isolation
+bail** (v1's digraph space is ε-unreachable at `medoid_eps` — pre-fix,
+one selection pass took > 60 s; post-fix 2.2 ms band / 3.4 ms full), no
+load-time cache or incremental medoids because the Kernel is rebuilt
+per pass with w/v memos.
+
 ## Dependencies
 
 **None new, runtime or dev.** serde/serde_json/rand already in
@@ -634,66 +673,66 @@ Each step independently verifiable; run the AGENTS.md gate chain
 `nix flake check`) before each commit on this branch.
 
 Milestone 1 — history store:
-- [ ] Scaffold `crates/typetrainer-stats` (workspace member,
+- [x] Scaffold `crates/typetrainer-stats` (workspace member,
       `[workspace.lints]`, docs-clean, empty `benches/` target with
       `#![feature(test)]`); update `Cargo.lock`, refresh flake
       `cargoHash` in the same commit. Verify: `nix build .#typetrainer`
       green on the new hash.
-- [ ] Extend engine keylog to `(elapsed_secs, pos, correct[, typed on
+- [x] Extend engine keylog to `(elapsed_secs, pos, correct[, typed on
       failure])`; adapt `sliding_wpm`/graph callers. Verify: existing
       engine tests + new test asserting positions and typed chars across
       backspaces and mistakes.
-- [ ] `history.rs` in stats: `Attempt` (+`ModeTag`) serde types, JSONL
+- [x] `history.rs` in stats: `Attempt` (+`ModeTag`) serde types, JSONL
       encode/decode, skip-corrupt-line loader returning `(Vec<Attempt>,
       warning)`. Verify: unit tests incl. truncated-last-line recovery.
-- [ ] tui `persist.rs`: path resolution (env/XDG/Home), load at startup,
+- [x] tui `persist.rs`: path resolution (env/XDG/Home), load at startup,
       append-on-finish, `--reset-history`, `TYPETRAINER_HISTORY` override,
       startup+write warnings into the footer. Verify: integration test
       round-trip through a temp file incl. two consecutive runs appending.
-- [ ] Results screen keeps working untouched; trial-finish hook records
+- [x] Results screen keeps working untouched; trial-finish hook records
       the attempt. Verify: TestBackend test that finishing a trial writes
       exactly one parseable line.
 
 Milestone 2 — stats views:
-- [ ] Context records + attribution walk in stats: `(text, keys) →
+- [x] Context records + attribution walk in stats: `(text, keys) →
       Vec<TrialContext>` (incl. `latency` from consecutive keylog
       timestamps), `identify(&StaticContext, &KeyboardProfile)` v1 +
       dense interning + `importance()` v1, per-text `SitId` *sequences*
       cached per content hash (slice count-maps are per-candidate,
       never cached), engine-driven integration test.
-- [ ] Aggregations in stats: per-text (attempts, best/avg wpm, last seen),
+- [x] Aggregations in stats: per-text (attempts, best/avg wpm, last seen),
       per-category rollup, situation ranking at `now` (W/V fields +
       baseline `R(T)`), weekly trend buckets. Clock-free. Verify: unit
       tests with synthetic logs.
-- [ ] `Overlay::Stats` rendering (trend sparkline, category table, weakest
+- [x] `Overlay::Stats` rendering (trend sparkline, category table, weakest
       situations, recent attempts) + `s` binding + help legend. Verify:
       TestBackend fixtures with scrolled/multi-paragraph content.
-- [ ] Results screen personal-best line. Verify: TestBackend.
+- [x] Results screen personal-best line. Verify: TestBackend.
 
 Milestone 3 — weakness recommender:
-- [ ] `KeyboardProfile`: default US-QWERTY touch-typing const table,
+- [x] `KeyboardProfile`: default US-QWERTY touch-typing const table,
       `TYPETRAINER_KEYBOARD` JSON loader, `unknown` bucket for unmapped
       chars; tests: known finger/pos, override file, unknown char,
       cache-key change forces rebuild.
-- [ ] `sim` as feature kernel: fixed-len f32 `sim_features`, on-the-fly
+- [x] `sim` as feature kernel: fixed-len f32 `sim_features`, on-the-fly
       dot (no pairwise table, round 7), branch-free and SIMD-friendly;
       tests: symmetric, bounded, self-sim 1, exact values (same digraph
       1 · same target other prev ⅔ · same letter other case + same prev
       ⅔ · same prev only ⅓ · nothing 0); keyboard feature dims
       (hand-alternation, same-finger reuse, key distance) added to φ,
       verified with a synthetic profile; `sim_call` bench ≤ hash lookup.
-- [ ] `WeaknessModel` (net-impulse vec → sparse on-the-fly sim dots with
+- [x] `WeaknessModel` (net-impulse vec → sparse on-the-fly sim dots with
       per-situational scratch memo → per-situation
       clamp → occurrence-weighted `fit_w`) with property tests: recent>old
       fail; repeat fail compounds; success dampens but doesn't erase; old
       fail → 0; dissimilar history contributes nothing; `ω = n^γ`
       monotonic and γ=0 reproduces set semantics.
-- [ ] `SpeedModel` (baseline `R(T)` weighted median, relative slowness,
+- [x] `SpeedModel` (baseline `R(T)` weighted median, relative slowness,
       kernel sum over correct events) with property tests: slow-vs-
       baseline situation > fast one; failures add no latency events;
       baseline tracks improvement (recent data outweighs old); near
       contexts inherit slowness; no events → 0.
-- [ ] `slice_candidates`: paragraph-aligned ranges only (blank-line
+- [x] `slice_candidates`: paragraph-aligned ranges only (blank-line
       boundaries), length band per trial mode. `score.rs`: per-slice
       `(SitId, count)` over the cached `SitId` sequence (`ω(n) = n^γ`),
       `fit_w(σ)`, `fit_v(σ)`, `need(σ)`, `history(text)`,
@@ -704,45 +743,45 @@ Milestone 3 — weakness recommender:
       same-text slice without it, near-miss-only slice scores nonzero,
       repeated situation beats single occurrence, pure speed-deficit
       slice boosts.
-- [ ] Slice plumbing: `Trial` gains `(start, len)` (paragraph-aligned);
+- [x] Slice plumbing: `Trial` gains `(start, len)` (paragraph-aligned);
       engine starts at `start`, whole mode ends at `start + len`; status
       bar shows the range; the M1 record fields get real values.
       Verify: TestBackend + engine tests on sliced sessions.
-- [ ] Optional medoids (`score::medoid`): PAM on `1 − sim`, slice-side
+- [x] Optional medoids (`score::medoid`): PAM on `1 − sim`, slice-side
       clusterings cached at load, memory-side incremental medoids,
       `off | auto | force` gate on the pair-call budget; tests:
       exact-vs-approximated fits within ε on synthetic logs, exact
       fallback when ε unreachable, incremental update ≈ full rebuild
       after two finished trials.
-- [ ] `benches/` in stats: `identify_corpus` (seed corpus pass),
+- [x] `benches/` in stats: `identify_corpus` (seed corpus pass),
       `sim_call` (one dot, target ≤ hash lookup), `score_slices`
       (all 3,703 seed slices × 100k synthetic events, exact +
       forced-medoids variants); budgets in
       comments (band ≤ 5 ms, full ≤ 50 ms, release). Verify:
       `cargo bench` runs clean in the dev shell.
-- [ ] Wire into `App`: model built from loaded log at startup, updated in
+- [x] Wire into `App`: model built from loaded log at startup, updated in
       memory after each trial (disk stays the source of truth); config dial
       for `gain`; "why this passage" line on results (title, paragraph
       range, rank, dominant factor). Verify: app-level tests
       with injected log + fixed rng seed.
-- [ ] Stats overlay gains the weakness list backed by the live model (same
+- [x] Stats overlay gains the weakness list backed by the live model (same
       numbers the recommender uses). Verify: TestBackend.
 
 Milestone 4 — reduction design:
-- [ ] `reduction_lab` in stats: synthetic-log generator (planted
+- [x] `reduction_lab` in stats: synthetic-log generator (planted
       per-situation failure/slow models, usage model), metrics per the
       five criteria; fast profile under `cargo test`, heavy sweep
       `#[ignore]`d. No new deps (hand-rolled generator, workspace
       `rand` — its dev-dep edge changes `Cargo.lock` ⇒ `cargoHash`
       refresh same commit). Verify: `cargo test -p
       typetrainer-stats reduction_lab`.
-- [ ] Score the candidate `identify`+`sim` pairs (target-only, digraph,
+- [x] Score the candidate `identify`+`sim` pairs (target-only, digraph,
       keyboard-class digraph, trigraph, hybrid) on seed corpus + planted
       logs; write the comparison table and the v1 decision (with
       rejected alternatives) into this plan and `doc/`. Verify: table
       reproducible via `cargo run -p typetrainer-stats --example
       reduction_lab`.
-- [ ] Post-merge tuning protocol in `doc/` (version-bump path via
+- [x] Post-merge tuning protocol in `doc/` (version-bump path via
       recompute-on-load, `--stats-lab <path>` log export from the tui,
       lab rerun procedure, owner feel-check cadence) + help text entry.
       Verify: doc builds into `doc/README.md` index; export flag tested
