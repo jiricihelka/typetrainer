@@ -23,7 +23,7 @@ Agreed in the scope phase; keep statuses current through implementation
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | History store: attempt log persisted to the XDG data dir, crash-tolerant, clock-free core types | planned |
+| 1 | History store: new `typetrainer-stats` crate; attempt log persisted to the XDG data dir, crash-tolerant, clock-free record types | planned |
 | 2 | Stats views: aggregation, situation attribution, weakest-situations/trend/category tables in a stats overlay; personal-best delta on results | planned |
 | 3 | Weakness recommender: recency-decayed, similarity-kernel deficit model (correctness **and speed** layers) → per-text need → selection metric → sampling probability | planned |
 
@@ -45,6 +45,10 @@ Agreed in the scope phase; keep statuses current through implementation
   per-char profile **and** full keylog; append-only JSONL; the recommender
   is the owner's situation-based model (formalized below), not a fixed
   novelty/weakness preset.
+- Owner refinements same day: round 2 — similarity kernel, fit as
+  situation×event sum; round 3 — similarity lives on the **reduced**
+  situations (speed), **occurrence counts** in the fit, and every bit of
+  it in a **separate stats crate** with real tests *and* benchmarks.
 - Conventions that bind: core is clock-free (every function takes `now` as
   an explicit parameter), no `crossterm` direct dep, TestBackend fixtures
   must include multi-paragraph/scrolled content (see `notes/corpus-curation.md`
@@ -52,14 +56,43 @@ Agreed in the scope phase; keep statuses current through implementation
 
 ## Architecture
 
-### Crate placement
+### Crate placement — new `typetrainer-stats` (owner round 3)
 
-- `typetrainer-core` (pure, no I/O): attempt record types + serde,
-  keylog→situation attribution, aggregation, weakness model, selection
-  scoring. All time enters as `now_secs: f64` (unix seconds) parameters.
-- `typetrainer-tui`: resolve the data path, load the log at startup,
-  append on trial finish, render stats/results, own the tunables the user
-  dials. Reuses `serde`/`serde_json` already in the workspace.
+All statistics code gets **its own crate**, `crates/typetrainer-stats` —
+it is the test-heavy and benchmarked half of the feature:
+
+- **`typetrainer-stats`** (new): attempt record types + JSONL codec
+  (string↔record is pure, no file I/O), attribution walk, the three
+  tuning functions, situation interning, both model layers, text
+  scoring. Dependencies: `serde`/`serde_json` from
+  `[workspace.dependencies]` and **nothing else — not even core**: it
+  takes `&str` texts and its own key-record types, so corpus and engine
+  are not needed to test it. Clock-free: all time enters as `now_secs`
+  parameters.
+- `typetrainer-core`: unchanged domain, plus the M1 engine keylog
+  fields. It gains no dependency on stats (no cycle risk, core stays
+  the pure base).
+- `typetrainer-tui`: the only crate depending on both — resolves the
+  data path, loads the log at startup, appends on trial finish, adapts
+  engine keylogs to stats records, feeds corpus texts into scoring,
+  renders stats/results, owns the user-dialed tunables.
+
+Workspace mechanics: add `crates/typetrainer-stats` to `members` (the
+flake's `crates(/.*)?` source regex already covers it); the new member
+changes `Cargo.lock` ⇒ flake `cargoHash` refresh in the same commit, per
+AGENTS.md.
+
+**Tests & benchmarks** live in the stats crate: sibling `tests.rs` unit
+modules, `tests/` integration tests (engine-driven attribution fixtures
+re-implemented as scripted keystroke vectors), property-style tests per
+model, and a `benches/` target using nightly `#![feature(test)]`
+libtest benches — the toolchain is already pinned nightly, so this is
+**zero new dependencies**; `criterion` was considered and rejected
+(dev-dep churn on `Cargo.lock` + `cargoHash` for signal the pinned
+harness gives for free). Required benches, each with an agreed rough
+budget recorded beside it: attribution throughput (keystrokes/s), sim
+table construction, `score_corpus` over 108 texts × 100k synthetic
+events.
 
 ### Data shapes (M1)
 
@@ -130,114 +163,131 @@ between the two records is exactly text-derived vs run-time-derived,
 which is what keeps `StaticContext` computable for *candidate* texts that
 have never been typed.
 
-The algorithm exposes exactly **three tuning functions**, and the rest of
-the model is functionally agnostic about them (owner formalization,
-round 2: whatever a situation is, the model must be able to state **how
-similar two situations are** — that kernel is what turns raw failures
-into a *fit* for any text):
+The algorithm exposes exactly **three tuning functions**, applied in a
+fixed pipeline — `context →identify→ situation →sim→ kernel →fit→ text`
+— and the rest of the model is functionally agnostic about them (owner
+formalizations: round 2, whatever a situation is the model must state
+**how similar two situations are**; round 3, that similarity lives on
+the *situations themselves*, and `context ⇒ situation` is **reductive**
+— many contexts collapse into one situation, and everything downstream
+costs O(#situations), not O(#keystrokes)):
 
 ```rust
-/// Turns the static part of a keystroke into its situation identity.
-pub fn identify(&StaticContext) -> SituationKey; // interned string key
+/// REDUCTION: context -> situation. What it collapses, sim can never
+/// distinguish — identify sets the model's fidelity ceiling.
+pub fn identify(&StaticContext) -> Situation;     // hashable + internable
 
 /// Weights one outcome event given the full trial context.
 pub fn importance(&TrialContext, ok: bool) -> f64;
 
-/// Similarity of two situations, in [0, 1]: 1 = same, 0 = unrelated.
+/// Similarity of two SITUATIONS, in [0, 1]: 1 = same, 0 = unrelated.
 /// (Equivalently a distance 1 - sim; the model only ever uses sim.)
-pub fn sim(&StaticContext, &StaticContext) -> f64; // v1 symmetric
+pub fn sim(&Situation, &Situation) -> f64; // v1 symmetric
 ```
 
-- `identify` maps a context to a hashable situation id. Its role shrank
-  in round 2: with `sim` doing soft generalization, `identify` is no
-  longer where thin-sample fallback lives — it stays as the **display
-  identity** (grouping for the weakest-situations stats list) and as the
-  dedup key for text situation sets. **v1**: key = `(prev1 lowercased or
-  ∅, target case-sensitive)` — the digraph model.
+- `identify` is where the model compresses: distinct situations are
+  orders of magnitude fewer than contexts or keystrokes (v1: English
+  digraphs, a few hundred), so the sim matrix, event aggregation and
+  per-text counts are all fixed-size cheap structures. It also serves
+  as the display identity of the weakest-situations stats list.
+  **v1**: `(prev1 lowercased or ∅, target case-sensitive)` — the
+  digraph model. Raising granularity (trigrams, word state) is an
+  `identify`+`sim` pair revision; history re-scores on load.
 - `importance` multiplies each outcome impulse in the weakness sum.
   **v1**: 1.0 everywhere, except a failure with `since_error <= 3` counts
   2.0 — an error while already stumbling is the strongest weakness signal.
   (Whitespace keystrokes never enter the model at all.)
-- `sim` decides how much one situation's history rubs off on another.
-  **v1** is a weighted field-match over the static context:
+- `sim` decides how much one situation's history rubs off on another,
+  and because its domain is the *situation set*, the entire pairwise
+  kernel is a **dense table computed once** (nSit² f64 — a few hundred
+  KB worst case) rather than a per-call function of contexts. **v1**
+  over digraph situations, target-dominant:
 
   ```
-  sim(a, b) = ( 2·tc(a.target, b.target)
-              + 1·eqc(a.before[1], b.before[1])      // prev char
-              + 0.5·eqc(a.after, b.after)
-              + 0.5·eqc(a.before[0], b.before[0]) ) / 4
-  tc = 1 same char · 0.5 same letter, different case · 0 else
-  eqc = 1 same char (case-sensitive) · 0 else; both ∅ ⇒ 1, one ∅ ⇒ 0
+  sim(A, B) = ( 2·tc(A.target, B.target) + eqp(A.prev, B.prev) ) / 3
+  tc  = 1 same char · 0.5 same letter, different case · 0 else
+  eqp = both ∅ ⇒ 1 · one ∅ ⇒ 0 · else prev chars equal (already lower)
   ```
 
-  Symmetric, bounded, `sim = 1` exactly for identical digraph-class
-  contexts. Failing `…q|u…` transfers fully to every other `qu`, half to
-  `q` + other continuation, a quarter to `Xq` with other continuation —
-  weakness bleeds along the keyboard habits it actually shares. `word`
-  and `index` take no v1 weight (open question); adding a term there is
-  a `sim` revision, not a schema change.
+  Symmetric, bounded, self-sim 1. Failing `…q|u…` transfers at full
+  strength to every other `qu`, at ⅔ to same-target situations (any
+  `X|u`), at ⅓ to same-prev (`q|z`) — weakness bleeds along the habits
+  it actually shares. The context fields identify collapses (`after`,
+  `before[0]`, `word`, `index`) are invisible to sim by construction;
+  the speed-for-fidelity trade is an open question, not an oversight.
 - Because all three are pure functions of persisted data, the whole
   history can be re-scored under new versions at any time
   (recompute-on-load).
 
 Attribution: `fn events(text: &str, keys: &[Key]) -> Vec<SituationEvent>`
 walks the keylog via `pos` — backspace-safe by construction — builds each
-`TrialContext` and applies `importance`; the static part is interned:
+`TrialContext`, applies `identify` (the reduction) and `importance`, and
+interns situations to dense indices:
 
 ```rust
 pub struct SituationEvent {
-    pub ctx: CtxId,           // interned StaticContext — `sim`'s input
+    pub sit: SitId,           // dense situation index — sim-table coord
     pub ok: bool,
     pub imp: f64,             // importance(context, ok)
     pub latency: Option<f64>, // from the trial context
 }
 ```
 
-Interning (`StaticContext → u32` id table at load) is what makes the
-pairwise kernel affordable: every `sim(a, b)` call site is a pair of ids,
-so results memoize in a flat map. Both model layers consume this one
-event stream. Attribution is validated against a `Session` driven by
-synthetic keystrokes (integration test in core), never hand-written
+Dense interning (`Situation → 0..n_sit` at load) is what the reduction
+buys: `sim` is a flat `n_sit × n_sit` matrix, the event history collapses
+to one net impulse per situation, and per-text statistics are just
+`(SitId, count)` pairs. Both model layers consume this one event stream.
+Attribution is validated against a `Session` driven by synthetic
+keystrokes (integration test in the stats crate), never hand-written
 keylogs, so engine semantics cannot silently drift from the model.
 
-### Fit math (M3) — the similarity kernel, owner formalization round 2
+### Fit math (M3) — similarity kernel over situations, round 3
 
-Both layers score a **text** directly, as a sum over every situation of
-the text times every history event, coupled by `sim` — no exact-match
-requirement anywhere. The per-situation view is kept as a named field
-over *any* static context `c`, which the stats overlay and tests use:
-
-```
-W(c) = Σ_i imp_i · sim(c, ctx_i) · e^(-(T - t_i)/τ) · (ok_i ? -κ : +1)
-```
-
-over **all** events `i` (successes damp, failures raise), then:
+Events collapse to **net impulses per situation**, the precomputed sim
+matrix smears them over similar situations, and the text side sums the
+result **weighted by occurrence count** (owner round 3: a text that
+contains `qu` twelve times drills it twelve times — the round-2
+set-sum was wrong):
 
 ```
-fit_w(text)  = Σ_{s ∈ S(text)} max(0, W(s)) / sqrt(char_len(text))
+I_w(s') = Σ_{i: sit_i = s'} imp_i · (ok_i ? -κ : +1) · e^(-(T - t_i)/τ)
+W(s)    = Σ_{s'} sim[s][s'] · I_w(s')                    // one matvec
+
+n_s(text) = occurrences of situation s in the text (non-whitespace
+            chars reduced through identify)
+fit_w(text) = Σ_s ω(n_s) · max(0, W(s)) / sqrt(char_len)
+ω(n) = n^γ                                                // γ default 0.5
 ```
 
 - exponential recency decay `τ` (default 14 days) and `importance`
-  weighting are exactly the round-1 semantics, now smeared over similar
+  weighting are exactly the round-1 semantics, smeared over similar
   situations by the kernel;
+- **occurrence weight `ω` with diminishing returns**: the 12th `qu` in a
+  text helps, the 40th `the` barely adds. γ is the dial: 0 = round-2 set
+  semantics, 1 = raw counts. History-side counts need no dial — the
+  impulse sum is already linear in observation count;
 - the **clamp is per text-situation**, so a success on some situation can
   damp weaknesses near it but can never make a text's fit negative; a
   text containing nothing similar to any event has fit 0;
-- `S(text)` = the text's deduplicated static contexts (whitespace
-  keystroke positions skipped) — computed by `identify`'s sibling walk
-  over the text alone, so *never-tried texts are fully scoreable*.
+- `√char_len` keeps the score a density (√situation-hits per √character),
+  so long texts win on hit *quality*, not bulk;
+- the text walk computes the `(SitId, count)` map from the text alone, so
+  *never-tried texts are fully scoreable*.
 
 ### Speed fit (M3) — latency layer, same shape
 
-Slowness stays **relative to the user's own baseline**:
+Slowness stays **relative to the user's own baseline**, and the layer is
+the identical construction over correct-keystroke events:
 
 ```
 R(T) = weighted median of latency of all correct keystrokes,
        weights e^(-(T - t_i)/τ_v)      // the user's reference speed
 d_i  = max(0, lat_i / R(T) - 1)        // relative slowness of event i
 
-V(c)     = Σ_i d_i · sim(c, ctx_i) · e^(-(T - t_i)/τ_v)   // over correct events
-fit_v(text) = Σ_{s ∈ S(text)} V(s) / sqrt(char_len(text))
+I_v(s') = Σ_{i correct, sit_i = s'} d_i · e^(-(T - t_i)/τ_v)
+V(s)    = Σ_{s'} sim[s][s'] · I_v(s')                    // same matrix, one matvec
+
+fit_v(text) = Σ_s ω(n_s) · V(s) / sqrt(char_len)          // same ω, same counts
 ```
 
 - **Baseline `R(T)`**: time-decayed weighted median over *correct*
@@ -252,7 +302,8 @@ fit_v(text) = Σ_{s ∈ S(text)} V(s) / sqrt(char_len(text))
 - Round 2 replaces the round-1 decayed-mean-plus-confidence with this
   plain kernel sum, mirroring the correctness layer per owner spec —
   repeated slow passes now accumulate like repeated failures (open
-  question: reintroduce a per-event `1/n_d(ctx_i)` normalization if real
+  question: reintroduce a per-event `1/n(s'_i)` normalization (decayed
+  event count at the event's situation) if real
   logs show rare one-off slow keystrokes dominating).
 - No slow events near a text → `fit_v = 0`, same non-deficit semantics
   as before (novelty stays in the history factor).
@@ -277,7 +328,7 @@ identical hit density.
 
 ### Selection integration (M3)
 
-New `score.rs` in core; `select.rs` keeps the sampler (refactored to take
+New `score.rs` in the stats crate; `select.rs` keeps the sampler (refactored to take
 weights). The pipeline per selection:
 
 ```
@@ -300,17 +351,19 @@ metric(text) = filter.weight(text)                  // existing sliders
   display, the stochastic sampling keeps the corpus varied (owner spec:
   "the metric then decides probability of each entry").
 
-**Cost of the kernel.** Selection happens once per trial, not per
-keystroke, and the sum collapses aggressively: events are grouped by
-interned context id into net impulses (`Σ imp·(±1)·e^(-(T-t_i)/τ)` per
-context for W, `Σ d_i·e^(-(T-t_i)/τ_v)` for V), and `sim` results memoize
-on the interned id pairs — so one full corpus scoring is
-`Σ_texts |S(text)| × |distinct event contexts|` map lookups plus a few
-million float ops worst-case, easily milliseconds. Decay cutoff (drop
-events below ~0.1% weight) keeps the event side from growing without the
-log. If real logs ever outgrow that: bucket by `identify` key and evaluate
-`sim` only within/neighboring buckets — a `score.rs` revision, not a
-model change.
+**Cost of the kernel.** The situation reduction turns selection into a
+tiny fixed pipeline, run once per trial (not per keystroke):
+
+1. event log → net-impulse vectors `I_w`, `I_v` — O(#events), computed
+   incrementally at load and after each finished trial;
+2. `W`, `V` = two dense matvecs over the precomputed `n_sit²` sim matrix
+   — n_sit is a few hundred for English digraphs, so ~10⁵ mul-adds;
+3. every survivor text → one pass over its `(SitId, count)` map.
+
+The whole 108-text rescoring is microseconds on step 3 and milliseconds
+worst-case end-to-end — a budget pinned by the `score_corpus` **bench**,
+not by this prose (see Crate placement). Decay cutoff (drop events below
+~0.1% weight) keeps #events bounded as the log grows.
 
 Tunables (`τ`, `τ_v`, `κ`, `speed_gain`, `gain`, `novel_boost`, `τ_rec`,
 plus the `sim` field weights) live in one `Tunables` struct with the
@@ -333,11 +386,14 @@ doc-defaulted values above; the config screen exposes `gain`
 ## Dependencies
 
 **None new, runtime or dev.** serde/serde_json/rand already in
-`[workspace.dependencies]`; XDG path resolution is ~10 lines
+`[workspace.dependencies]` (the stats crate uses serde/serde_json only);
+XDG path resolution is ~10 lines
 (`XDG_DATA_HOME`/`HOME` envs) — the `dirs` crate is not worth the flake
 hash bump; integration tests use `std::env::temp_dir()` + unique names +
 cleanup, so `tempfile` was considered and rejected (a dev-dep would still
-touch `Cargo.lock` ⇒ `cargoHash` refresh for zero real gain).
+touch `Cargo.lock` ⇒ `cargoHash` refresh for zero real gain); benchmarks
+use nightly `#![feature(test)]` libtest benches, `criterion` rejected for
+the same lockfile-churn reason (toolchain is pinned nightly anyway).
 
 ## Steps
 
@@ -346,11 +402,16 @@ Each step independently verifiable; run the AGENTS.md gate chain
 `nix flake check`) before each commit on this branch.
 
 Milestone 1 — history store:
+- [ ] Scaffold `crates/typetrainer-stats` (workspace member,
+      `[workspace.lints]`, docs-clean, empty `benches/` target with
+      `#![feature(test)]`); update `Cargo.lock`, refresh flake
+      `cargoHash` in the same commit. Verify: `nix build .#typetrainer`
+      green on the new hash.
 - [ ] Extend engine keylog to `(elapsed_secs, pos, correct[, typed on
       failure])`; adapt `sliding_wpm`/graph callers. Verify: existing
       engine tests + new test asserting positions and typed chars across
       backspaces and mistakes.
-- [ ] `history.rs` in core: `Attempt` (+`ModeTag`) serde types, JSONL
+- [ ] `history.rs` in stats: `Attempt` (+`ModeTag`) serde types, JSONL
       encode/decode, skip-corrupt-line loader returning `(Vec<Attempt>,
       warning)`. Verify: unit tests incl. truncated-last-line recovery.
 - [ ] tui `persist.rs`: path resolution (env/XDG/Home), load at startup,
@@ -362,40 +423,46 @@ Milestone 1 — history store:
       exactly one parseable line.
 
 Milestone 2 — stats views:
-- [ ] Context records + attribution walk in core: `(text, keys) →
+- [ ] Context records + attribution walk in stats: `(text, keys) →
       Vec<TrialContext>` (incl. `latency` from consecutive keylog
-      timestamps), interning, `identify()` and `importance()` v1,
+      timestamps), `identify()` + dense interning and `importance()` v1,
       engine-driven integration test.
-- [ ] Aggregations in core: per-text (attempts, best/avg wpm, last seen),
-      per-category rollup, exact-context situation ranking at `now`
-      (W/V fields + baseline `R(T)`), weekly trend buckets. Clock-free.
-      Verify: unit tests with synthetic logs.
+- [ ] Aggregations in stats: per-text (attempts, best/avg wpm, last seen),
+      per-category rollup, situation ranking at `now` (W/V fields +
+      baseline `R(T)`), weekly trend buckets. Clock-free. Verify: unit
+      tests with synthetic logs.
 - [ ] `Overlay::Stats` rendering (trend sparkline, category table, weakest
       situations, recent attempts) + `s` binding + help legend. Verify:
       TestBackend fixtures with scrolled/multi-paragraph content.
 - [ ] Results screen personal-best line. Verify: TestBackend.
 
 Milestone 3 — weakness recommender:
-- [ ] `sim()` v1 (weighted field match) with tests: symmetric, bounded
-      [0,1], `sim(c,c) = 1`, ordering same-target+prev > same-prev-only >
-      nothing-shared, near-miss contexts inherit (fail `qu`, other `qX`
-      gets half).
-- [ ] `WeaknessModel` (kernel field W(c): importance × sim × decay,
-      success damping, per-situation clamp) with property tests:
-      recent>old fail; repeat fail compounds; success dampens but doesn't
-      erase; old fail → 0; dissimilar history contributes nothing.
+- [ ] `sim()` v1 over **situations** + precomputed dense `n_sit²` matrix;
+      tests: symmetric, bounded [0,1], self-sim 1, exact values (same
+      target+prev 1 · same target only ⅔ · same prev only ⅓ · nothing
+      shared 0), case half-credit on target.
+- [ ] `WeaknessModel` (net-impulse vec → sim matvec → per-situation
+      clamp → occurrence-weighted `fit_w`) with property tests: recent>old
+      fail; repeat fail compounds; success dampens but doesn't erase; old
+      fail → 0; dissimilar history contributes nothing; `ω = n^γ`
+      monotonic and γ=0 reproduces set semantics.
 - [ ] `SpeedModel` (baseline `R(T)` weighted median, relative slowness,
       kernel sum over correct events) with property tests: slow-vs-
       baseline situation > fast one; failures add no latency events;
       baseline tracks improvement (recent data outweighs old); near
       contexts inherit slowness; no events → 0.
-- [ ] `score.rs`: `text_situations` (dedup static contexts via `identify`),
+- [ ] `score.rs`: `text_situations` (`(SitId, count)` multiset via
+      `identify`, occurrence weight `ω(n) = n^γ`),
       `fit_w`, `fit_v`, `need`, `history(text)`,
       `selection_weights(corpus, &Filter, &Tunables, &Attempts, now)`;
       refactor `select.rs` sampler to accept weights. Verify: cold-start
       test equals current selection distribution (fixed seed), property
       tests incl. a text with only near-miss situations scoring nonzero,
-      and a text boosted by pure speed deficit (slow but error-free).
+      a repeated weakness situation outweighing a single one, and a text
+      boosted by pure speed deficit (slow but error-free).
+- [ ] `benches/` in stats: attribution throughput, sim-table build,
+      `score_corpus` (108 texts × 100k synthetic events); agreed budgets
+      in comments. Verify: `cargo bench` runs clean in the dev shell.
 - [ ] Wire into `App`: model built from loaded log at startup, updated in
       memory after each trial (disk stays the source of truth); config dial
       for `gain`; "why this text" line on results. Verify: app-level tests
@@ -405,13 +472,14 @@ Milestone 3 — weakness recommender:
 
 ## Notes / open questions
 
-- **The three tuning functions are the contract.** `identify`/
-  `importance`/`sim` are the sanctioned places to iterate the algorithm;
-  v1 (digraph key; stumbling-chain importance; weighted field-match sim)
-  is deliberately modest so M3 has real data to tune against. Granularity
-  and generalization moves (trigrams, word terms, keyboard-physical
-  distance) happen inside these functions alone — history re-scores on
-  load, no schema change.
+- **The three tuning functions are the contract**, applied in a fixed
+  order: `identify` reduces context → situation, `sim` measures distances
+  in the reduced space, `importance` weights raw events. **identify's
+  reduction is the fidelity ceiling** — what it collapses, sim can never
+  separate. Raising granularity (trigrams, word state, keyboard-physical
+  similarity) is an `identify`+`sim` pair revision; history re-scores on
+  load, no schema change. v1 is deliberately modest so M3 has real data
+  to tune against.
 - **`since_error` v1 defaults** (inside `importance`'s reach, tunable):
   unit = keystrokes since the last failed keystroke, within-trial, reset
   to 255 at trial start; alternatives to consider with real logs: seconds
@@ -419,18 +487,23 @@ Milestone 3 — weakness recommender:
 - **`word` v1 = the full word in the target text** containing the cursor,
   not the partially typed prefix (prefix is derivable from `index` + word
   start if `identify` ever wants it).
-- **`sim` v1 design debts** (to settle against real logs): the field
-  weights 2/1/0.5/0.5 are reasoned, not fitted; prev-char match is
-  case-sensitive while target grants half credit across case; `word` and
-  `index` carry no weight (should failing `the` rub off on `their`?);
-  target similarity is symbolic equality — a **keyboard-distance** term
-  (adjacent keys fail alike) is the natural upgrade, but needs a per-
-  layout key table, and the corpus is already keyed by language, so the
-  data for "which keyboard" exists.
+- **`sim` v1 design debts** (to settle against real logs): the 2:1
+  target:prev weighting and the case half-credit are reasoned, not
+  fitted; `after`, `before[0]`, `word` and `index` are **unreachable**
+  because identify v1 collapses them (should failing `the` rub off on
+  `their`? only a richer situation can say) — that is the round-3
+  speed-for-fidelity trade, watch it in real logs; a
+  **keyboard-distance** target term (adjacent keys fail alike) is the
+  natural upgrade but needs a per-layout key table, and the corpus is
+  already keyed by language, so the data for "which keyboard" exists.
+- **Occurrence weight shape**: `ω = n^γ`, γ 0.5, is a reasoned middle
+  between set (γ=0) and raw count (γ=1); alternatives worth a bench +
+  feel check once logs exist: saturating `1 - e^(-n/n_sat)`, and whether
+  the `√counts / √len` density pairing over/under-penalizes long texts.
 - **Speed sum vs mean**: the round-2 kernel sum makes repeated slow
   passes accumulate (mirroring failures, owner spec). Watch for one-off
   glacial keystrokes of rare situations dominating the stats list; the
-  fix if needed is a per-event `1/n_d(ctx_i)` normalization inside the V
+  fix if needed is a per-event `1/n(s'_i)` normalization inside the V
   sum, tunable off.
 - Full-keylog growth: ~14 B/keystroke ⇒ a 100-trial power user is
   single-digit MB. No rotation this feature; open question: prune raw
@@ -454,8 +527,9 @@ Milestone 3 — weakness recommender:
   independent channels; letting stumbling chains also count against speed
   would be a third knob, deliberately not taken yet.
 - Tunable values (τ 14 d, τ_v 14 d, κ 0.7, speed_gain 1.0, τ_rec 10 min,
-  novel_boost, sqrt normalization, stumbling-chain ≤3 ⇒ ×2, sim weights
-  2/1/0.5/0.5) are reasoned defaults, not fitted — revisit after the
-  owner has real history; every formula lives in one module with tests.
+  novel_boost, sqrt normalization, stumbling-chain ≤3 ⇒ ×2, sim 2:1
+  target:prev, γ 0.5) are reasoned defaults, not fitted — revisit after
+  the owner has real history; every formula lives in one module with
+  tests.
 - A future config file (persisting dial settings) is explicitly out of
   scope — `gain` resets per run until then.
