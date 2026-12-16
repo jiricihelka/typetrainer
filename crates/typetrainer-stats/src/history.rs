@@ -234,12 +234,18 @@ pub struct Attempt {
 }
 
 impl Attempt {
+    /// Unix seconds at which the trial's first keystroke happened.
+    #[must_use]
+    pub fn start_time(&self) -> f64 {
+        self.finished_at as f64 - self.dur_s
+    }
+
     /// Unix time of one logged keystroke: the trial finished at
     /// `finished_at`, its clock held `dur_s` seconds, and the key sits
     /// `at` seconds into that window.
     #[must_use]
     pub fn key_time(&self, key: &KeyRecord) -> f64 {
-        self.finished_at as f64 - self.dur_s + key.at
+        self.start_time() + key.at
     }
 }
 
