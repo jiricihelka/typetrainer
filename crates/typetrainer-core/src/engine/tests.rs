@@ -216,11 +216,11 @@ fn misspelled_words_remember_ever_wrong_keystrokes() {
 #[test]
 fn sliding_wpm_counts_only_correct_keys() {
     let keys = [
-        (0.0, true),
-        (0.1, true),
-        (0.2, true),
-        (1.0, false),
-        (1.1, true),
+        KeyStamp::hit(0.0, 0),
+        KeyStamp::hit(0.1, 1),
+        KeyStamp::hit(0.2, 2),
+        KeyStamp::miss(1.0, 3, 'x'),
+        KeyStamp::hit(1.1, 3),
     ];
     let series = sliding_wpm(&keys, 1.0, 0.5, 1.2);
     assert_eq!(series.len(), 2);
@@ -232,6 +232,35 @@ fn sliding_wpm_counts_only_correct_keys() {
     assert!(
         sliding_wpm(&keys, 1.0, 0.5, 0.0).is_empty(),
         "an unstarted clock has no samples"
+    );
+}
+
+#[test]
+fn keylog_records_positions_and_mistakes_across_backspaces() {
+    let mut s = Session::new("ab  cd"); // two-space gap: one seal keystroke
+    s.on_char('a'); // hit pos 0
+    s.on_char('x'); // miss pos 1, typed 'x'
+    s.on_backspace(); // cursor back, no keylog entry
+    s.on_char('b'); // retry hits pos 1
+    s.on_char(' '); // one keystroke seals the run starting at pos 2
+    s.on_char('c'); // pos 4 — the whole gap was written by the seal
+    let log = s.keylog();
+    let positions: Vec<usize> = log.iter().map(|k| k.pos).collect();
+    assert_eq!(positions, [0, 1, 1, 2, 4], "backspaces leave no entry");
+    assert_eq!(
+        log.iter().map(|k| k.correct).collect::<Vec<_>>(),
+        [true, false, true, true, true]
+    );
+    assert_eq!(log[1].typed, Some('x'), "misses store what was pressed");
+    assert!(
+        log.iter()
+            .enumerate()
+            .all(|(i, k)| i == 0 || log[i - 1].at_secs <= k.at_secs),
+        "timestamps are monotonic"
+    );
+    assert!(
+        log.iter().all(|k| k.typed.is_none() == k.correct),
+        "typed is stored exactly on misses"
     );
 }
 

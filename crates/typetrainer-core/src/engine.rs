@@ -4,6 +4,48 @@
 
 use std::time::Instant;
 
+/// One recorded keystroke of the ledger: when in the run (`at_secs`,
+/// pauses excluded), which text index it faced (`pos`, the index of the
+/// *expected* char) and the outcome. `typed` is stored only on a miss —
+/// a correct keystroke pressed the expected char by definition. Backspaces
+/// are not logged; they carry no target situation. Positions are always
+/// whole-text indices, so the log survives backspaces and (later) slices.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeyStamp {
+    /// Seconds since the first keystroke, pauses excluded.
+    pub at_secs: f64,
+    /// Index of the expected char this keystroke faced.
+    pub pos: usize,
+    /// Whether the expected char was hit.
+    pub correct: bool,
+    /// What was pressed — `Some` only on a miss.
+    pub typed: Option<char>,
+}
+
+impl KeyStamp {
+    /// A keystroke that hit its expected char.
+    #[must_use]
+    pub const fn hit(at_secs: f64, pos: usize) -> Self {
+        Self {
+            at_secs,
+            pos,
+            correct: true,
+            typed: None,
+        }
+    }
+
+    /// A keystroke that missed; `typed` is what was actually pressed.
+    #[must_use]
+    pub const fn miss(at_secs: f64, pos: usize, typed: char) -> Self {
+        Self {
+            at_secs,
+            pos,
+            correct: false,
+            typed: Some(typed),
+        }
+    }
+}
+
 /// Outcome of the keystroke registered at one character position; drives
 /// the green/red per-character coloring in the practice view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,8 +80,8 @@ pub struct Session {
     /// to `words`. History, not final state: a word fixed with backspace
     /// and sealed perfectly is still on the list.
     word_missed: Vec<bool>,
-    /// Keystroke timeline `(elapsed_secs, correct)` for the speed graph.
-    keylog: Vec<(f64, bool)>,
+    /// Keystroke timeline for the speed graph and the stats history.
+    keylog: Vec<KeyStamp>,
     /// Set while the clock is paused (config screen); the instant it stopped.
     paused_at: Option<Instant>,
     /// Total paused time before the current pause (if any).
@@ -210,8 +252,11 @@ impl Session {
             Typed::Wrong
         };
         self.typed[self.pos] = Some(outcome);
-        self.keylog
-            .push((self.elapsed_secs(), outcome == Typed::Correct));
+        self.keylog.push(if outcome == Typed::Correct {
+            KeyStamp::hit(self.elapsed_secs(), self.pos)
+        } else {
+            KeyStamp::miss(self.elapsed_secs(), self.pos, c)
+        });
         self.input.push(c);
         self.pos += 1;
         if self.pos == self.chars.len() {
@@ -227,7 +272,8 @@ impl Session {
         self.resume();
         self.started_at.get_or_insert_with(Instant::now);
         self.correct_keys += 1;
-        self.keylog.push((self.elapsed_secs(), true));
+        self.keylog
+            .push(KeyStamp::hit(self.elapsed_secs(), self.pos));
         while self.pos < self.chars.len() && self.chars[self.pos].is_whitespace() {
             self.typed[self.pos] = Some(Typed::Correct);
             self.pos += 1;
@@ -283,6 +329,12 @@ impl Session {
             .filter(|&(_, &missed)| missed)
             .map(|(&(start, end), _)| self.chars[start..end].iter().copied().collect())
             .collect()
+    }
+
+    /// The full keystroke log, in order — the stats history's raw record.
+    #[must_use]
+    pub fn keylog(&self) -> &[KeyStamp] {
+        &self.keylog
     }
 
     /// Sliding-average WPM samples over the run (see [`sliding_wpm`]),
@@ -391,20 +443,26 @@ fn word_ranges(chars: &[char]) -> Vec<(usize, usize)> {
 /// correct events in the trailing window `[max(0, t - window), t]`.
 ///
 /// ```
-/// # use typetrainer_core::engine::sliding_wpm;
-/// let keys = [(0.0, true), (0.1, true), (0.2, true), (1.0, true), (1.1, true)];
+/// # use typetrainer_core::engine::{KeyStamp, sliding_wpm};
+/// let keys = [
+///     KeyStamp::hit(0.0, 0),
+///     KeyStamp::hit(0.1, 1),
+///     KeyStamp::hit(0.2, 2),
+///     KeyStamp::hit(1.0, 3),
+///     KeyStamp::hit(1.1, 4),
+/// ];
 /// // 3 correct keys by t=0.5, then 4 by t=1.0; `until` cuts off before 1.5.
 /// let series = sliding_wpm(&keys, 1.0, 0.5, 1.2);
 /// assert_eq!(series.len(), 2);
 /// assert!((series[0] - 72.0).abs() < 0.01);
 /// assert!((series[1] - 48.0).abs() < 0.01);
 /// // A run shorter than one bucket still yields a single sample.
-/// let one = sliding_wpm(&[(0.05, true)], 5.0, 0.2, 0.1);
+/// let one = sliding_wpm(&[KeyStamp::hit(0.05, 0)], 5.0, 0.2, 0.1);
 /// assert_eq!(one.len(), 1);
 /// assert!((one[0] - 120.0).abs() < 0.01);
 /// ```
 #[must_use]
-pub fn sliding_wpm(keys: &[(f64, bool)], window: f64, step: f64, until: f64) -> Vec<f64> {
+pub fn sliding_wpm(keys: &[KeyStamp], window: f64, step: f64, until: f64) -> Vec<f64> {
     if until <= 0.0 || step <= 0.0 || window <= 0.0 {
         return Vec::new();
     }
@@ -423,7 +481,7 @@ pub fn sliding_wpm(keys: &[(f64, bool)], window: f64, step: f64, until: f64) -> 
             let low = (t - window).max(0.0);
             let correct = keys
                 .iter()
-                .filter(|&&(secs, ok)| ok && secs >= low && secs <= t)
+                .filter(|key| key.correct && key.at_secs >= low && key.at_secs <= t)
                 .count();
             wpm_at(correct, t.min(window))
         })
