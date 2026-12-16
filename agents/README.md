@@ -36,5 +36,6 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/corpus-curation.md` | Gutenberg/Bandcamp recipes, hygiene, typography-pass gotchas | 2 | 2026-12-15 |
 | `notes/text-corpus.md` | MERGED 2026-12-16: text-corpus plan/log — corpus format, trials, filters, 108-text seed | 0 | — |
 | `todos/backlog.md` | Open tasks for the project | 0 | — |
+| `plans/recommendation-config.md` | ACTIVE PLAN: `feat/practice-stats` — replace the filters overlay with a weighted-slider recommendation configuration (5 criteria, additive metric, persisted) | 0 | — |
 | `plans/practice-stats.md` | ACTIVE PLAN: `feat/practice-stats` — M1–M4 done, branch awaits review/merge; reduction-lab decision + tuning protocol in `doc/practice-stats.md` | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

@@ -190,13 +190,15 @@ gate is on the author.
 
 - **Never spawn subagents** (owner directive 2026-12-15, restated
   2026-12-16 — see `agents/notes/decisions.md`). This workspace talks to a
-  self-hosted inference server with **one LLM slot**: a child session does
-  not add capacity, it queues, and every switch between jobs evicts and
-  reloads context. Explore and analyze inline in your own session. Two
-  consequences: (a) token cost is *not* a constraint — read whole files,
-  grep wide, keep verbose output; (b) put parallelism on the **host**, not
-  in the model: batch independent `grep`/`read`/`cargo`/`nix` calls in one
-  turn and let them run concurrently. An idle server is the waste.
+  self-hosted inference server with **one LLM slot**, and prompt-prefix
+  caching is **not shared across a switch** — a child session adds no
+  capacity, it queues, and every switch re-prefills from cold. Work inline.
+  The cost model that follows: writes ~70 tok/s (the real bottleneck — keep
+  replies and tool payloads small), cold reads ~2000 tok/s, the prefix
+  cache stays warm *inside one session* so appending context is cheap, and
+  the window holds **256k** so never dump what you will not use. Put
+  parallelism on the **host**: batch independent `grep`/`read`/`cargo`/`nix`
+  calls in one turn and let them run concurrently. An idle server is waste.
 
 - **Always pass an explicit timeout to shell commands, including background
   jobs** (they default to no timeout). A hung build/test blocks the whole

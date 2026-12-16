@@ -24,10 +24,19 @@ way. Nothing here is about the project itself.
 `perl` and `gawk` yes; **`python3`/`python` no**. `ripgrep`/`sed`/`git`/
 `nix` yes. No `rust`/`cc` outside `nix develop` (AGENTS.md).
 
-## Cost model of a session
+## Cost model of a session (owner numbers, 2026-12-16)
 
-One LLM slot on the inference server (see `decisions.md` 2026-12-16), so
-the expensive unit is a **model round-trip**, not the bytes in or out.
-Prefer one turn that issues many independent host-side calls (they run
-concurrently on the host's CPU) over many small turns, and read whole files
-rather than probing them line by line. Never spawn subagents.
+One LLM slot; measured **~70 tok/s generated, ~2000 tok/s read**. So input
+is ~30× cheaper than output, and idle server time is pure waste.
+
+- **256k window**, and prefix caching is warm only inside one session (a
+  subagent switch = cold re-prefill — see the AGENTS.md gotcha). Within a
+  session, growing the context is cheap; overflowing it is fatal. So read
+  what you will use: whole files when central, `grep` + `sed -n 'a,bp'`
+  when not, and never `cat` a big log — filter it on the host first.
+- Generate sparingly: short replies, minimal tool-call payloads, targeted
+  `perl`/`sed` edits instead of re-emitting a whole file with `write`.
+- Batch independent host-side calls in one turn (they run concurrently on
+  the host CPU) rather than making many small turns — the unit of waste is
+  the round trip plus the tokens written, not the tokens read.
+- Never spawn subagents.
