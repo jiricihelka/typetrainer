@@ -17,7 +17,7 @@ guessing. Owner scope (2026-12-16): whole app, tokens first; VHS tapes.
 | --- | --- | --- |
 | 1 | Screenshot pipeline: `vhs` in the dev shell, one tape per screen, PNGs under `target/screenshots/`, agent-readable | done |
 | 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | done |
-| 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | planned |
+| 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | done |
 | 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | planned |
 | 5 | Practice / results / help restyle, then a screenshot review round per screen | planned |
 
@@ -92,11 +92,13 @@ commits):
       `TestBackend` colour assertions move to theme constants. → landed; see
       *What M2 put in place* below. `grep -c 'Color::'` outside `theme.rs` is
       0, and `09-ansi-fallback.tape` records the fallback palette.
-- [ ] M3: a tab bar (practice · config · sources later · help) with a visible
+- [x] M3: a tab bar (practice · config · sources later · help) with a visible
       focus, rounded panels with real titles, and one footer pattern:
-      dim key + description on the left, run status right. Existing keys keep
-      working (`f`, `r`, `?`, `esc`, `enter`) — the tabs are added access, not
-      a reassignment.
+      `[key]` caps + description on the left, run status right. Existing keys
+      keep working (`f`, `r`, `?`, `esc`, `enter`) — the tabs are added access,
+      not a reassignment. → landed; see *What M3 put in place* below. Also
+      landed on this milestone (owner ask): a wrong space wears
+      `Theme::wrong_block` (a `×` on the mistake ink), visible in text and bar.
 - [ ] M4: the five rows drawn as segmented gauges: the four stops as blocks
       with the active one filled in the accent, the target as a bell/needle
       with `60 words` style read-out, focus marked by a rule, not by colour
@@ -148,6 +150,28 @@ meaning; one grey for everything quiet). `ui/tests.rs` pins the invariants — t
 four meaningful roles never share a colour at either depth, no role resolves to
 "no colour", both depths render the same symbols — and `09-ansi-fallback.tape`
 (`Env COLORTERM ""`) is the same frame as `02-typing` for the eye test.
+
+## What M3 put in place (2026-12-17)
+
+`draw` is a shell now: tab bar (row 1), the active tab (body), footer (last
+row) — the bar and footer render **after** the tab, so the overlays' `Clear`
+never eats them. `Screen` grew `Help` and the tab vocabulary (`TABS`, `label`,
+`index`, `shifted`); `Tab`/`Shift-Tab` cycle everywhere outside the overlays
+(`Tab` was never a keystroke — `Ctrl-I` types a tab char), `?` from config
+opens the manual, and `Enter`/`Esc` leave every non-practice tab the way
+config always did. The clock pauses on any tab but practice.
+
+The footer is one language on all tabs: `[key] what` caps left (M1 finding 6),
+run status right — mistakes first, then paused/caps/warning, and the `mode ·
+clock` read-out only when nothing is alerting, so a warning can never truncate
+away. The legend left the config panel for the help tab; config keeps the run
+and its keys. The speed chart's average moved from the legend (which `Chart`
+hides on short frames) into its title.
+
+Also landed here (owner ask 2026-12-17): **a wrong space is visible at last**.
+A mistake on whitespace gets `Theme::wrong_block` — a `×` on the mistake ink
+as a *background*: coloured ink on an empty cell was invisible. Same mark in
+the practice panel and the word bar; `11-wrong-space.tape` frames it.
 
 ## Notes / open questions
 

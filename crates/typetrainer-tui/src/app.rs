@@ -36,15 +36,51 @@ pub enum Overlay {
     Stats,
 }
 
-/// The two modes of the app: typing (minimal keys) and configuration.
+/// The tab shell: what the tab bar shows and what the keyboard means while it
+/// is up. `Esc` returns to `Practice` from any of them, and the session clock
+/// is paused on every tab but `Practice`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     /// Practice: only typing, backspace, and `Esc` (to config) do anything.
     #[default]
     Practice,
-    /// Config: hotkeys for text/mode/filters/restart, plus the help legend.
-    /// The session clock is paused while here.
+    /// Config: hotkeys for text/mode/restart/configuration, the run's identity.
     Config,
+    /// Help: how to read the screens — colours, free editing, the finish gate,
+    /// the whole key map (the app's only user manual, per root `AGENTS.md`).
+    Help,
+}
+
+impl Screen {
+    /// The tabs, left to right in the tab bar.
+    pub const TABS: [Self; 3] = [Self::Practice, Self::Config, Self::Help];
+
+    /// The tab's word in the tab bar.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Practice => "practice",
+            Self::Config => "config",
+            Self::Help => "help",
+        }
+    }
+
+    /// Where this tab sits in [`Screen::TABS`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Practice => 0,
+            Self::Config => 1,
+            Self::Help => 2,
+        }
+    }
+
+    /// `Tab` / `Shift-Tab`: the next or previous tab, wrapping at both ends.
+    #[must_use]
+    pub const fn shifted(self, forward: bool) -> Self {
+        let len = Self::TABS.len();
+        Self::TABS[(self.index() + if forward { 1 } else { len - 1 }) % len]
+    }
 }
 
 /// Editing state behind the configuration screen; committed on `Esc`.
@@ -270,8 +306,8 @@ impl App {
         );
     }
 
-    /// Route a key press. The filter overlay owns the keyboard while open;
-    /// otherwise the active screen (`Practice` / `Config`) decides.
+    /// Route a key press: an open overlay owns the keyboard, otherwise the tab
+    /// under the tab bar does.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
             Overlay::Reco => self.on_reco_key(key.code),
@@ -279,11 +315,12 @@ impl App {
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
+                Screen::Help => self.on_help_key(key.code),
             },
         }
     }
 
-    /// Leave typing for the config screen, pausing the session clock.
+    /// Leave typing for the config tab, pausing the session clock.
     fn goto_config(&mut self) {
         self.session.pause();
         self.screen = Screen::Config;
@@ -294,6 +331,23 @@ impl App {
     /// run only starts its clock on first type.
     fn goto_practice(&mut self) {
         self.screen = Screen::Practice;
+    }
+
+    /// Move to another tab. Anything but practice is "away from typing", so it
+    /// pauses the clock exactly the way `Esc` to config always did.
+    fn goto(&mut self, screen: Screen) {
+        if screen == Screen::Practice {
+            self.goto_practice();
+        } else {
+            self.session.pause();
+            self.screen = screen;
+        }
+    }
+
+    /// `Tab` / `Shift-Tab`: walk the tab bar.
+    fn cycle_tab(&mut self, forward: bool) {
+        let next = self.screen.shifted(forward);
+        self.goto(next);
     }
 
     /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
@@ -307,6 +361,11 @@ impl App {
     fn on_practice_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => self.goto_config(),
+            // The tab bar is reachable from typing: `Tab` is not a keystroke
+            // here (a tab character is typed as `Ctrl-I` on most terminals, and
+            // the corpus has none), so it navigates instead of doing nothing.
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
             KeyCode::Char('s') if self.session.is_finished() => self.open_stats(),
@@ -330,16 +389,33 @@ impl App {
         }
     }
 
-    /// Config-screen hotkeys: text/mode/restart/configuration, resume, quit.
+    /// Config-tab hotkeys: text/mode/restart/configuration, resume, quit. The
+    /// shell keys (`Tab`, `?`) work here as everywhere outside the overlays.
     fn on_config_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('n') => self.next_text(),
             KeyCode::Char('p') => self.prev_text(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
             KeyCode::Char('f') => self.overlay = Overlay::Reco,
+            KeyCode::Char('s') => self.open_stats(),
+            _ => {}
+        }
+    }
+
+    /// Help-tab keys: reading, not editing — the same ways out as every other
+    /// tab, plus the two overlays that are reachable from anywhere.
+    fn on_help_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('s') => self.open_stats(),
             _ => {}
         }

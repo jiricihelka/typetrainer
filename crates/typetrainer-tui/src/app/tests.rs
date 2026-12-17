@@ -102,17 +102,49 @@ fn typing_the_whole_text_finishes_it_fully() {
 
 #[test]
 fn practice_mode_keeps_typing_and_esc_only() {
-    // Minimal hotkeys: function keys and Tab must do nothing while typing.
+    // While typing: function keys do nothing, and the only other keys are the
+    // ones the shell claims — `Tab` walks the tab bar instead of typing.
     let mut app = app();
-    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::F(2));
     press(&mut app, KeyCode::F(4));
-    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.screen, Screen::Practice, "F-keys do nothing");
     assert_eq!(app.trial.text_id, "books/en/one", "trial untouched");
     assert!(!app.should_quit);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Config, "tab leaves typing");
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Config, "esc is the one hotkey");
-    assert!(!app.should_quit, "esc no longer quits");
+    assert_eq!(app.screen, Screen::Practice, "esc is the way back");
+}
+
+#[test]
+fn tab_walks_the_bar_wrapping_and_pauses_the_clock() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('h'));
+    assert!(!app.session.is_paused(), "typing runs the clock");
+    press(&mut app, KeyCode::Tab); // practice -> config
+    press(&mut app, KeyCode::Tab); // config -> help
+    assert_eq!(app.screen, Screen::Help);
+    assert!(app.session.is_paused(), "any tab but practice pauses");
+    press(&mut app, KeyCode::Tab); // help -> practice (wrap)
+    assert_eq!(app.screen, Screen::Practice);
+    assert!(
+        app.session.is_paused(),
+        "returning keeps it frozen until the first keystroke"
+    );
+    press(&mut app, KeyCode::BackTab); // back into help (wrap the other way)
+    assert_eq!(app.screen, Screen::Help);
+    press(&mut app, KeyCode::Enter); // help leaves like the others
+    assert_eq!(app.screen, Screen::Practice);
+}
+
+#[test]
+fn help_opens_from_config_and_closes_like_a_tab() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('?'));
+    assert_eq!(app.screen, Screen::Help, "? opens the manual");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice);
 }
 
 #[test]

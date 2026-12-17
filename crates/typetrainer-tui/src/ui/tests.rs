@@ -77,12 +77,28 @@ fn practice_area_shows_the_text() {
 
 #[test]
 fn footer_is_minimal_in_typing_mode() {
-    // Typing mode shows only the route to config — no F-key clutter.
+    // Typing mode shows only the route out — no F-key clutter.
     let app = app_fixture();
     let screen = render(&app);
-    assert!(screen.contains("esc config"), "{screen}");
+    assert!(screen.contains("[esc] config"), "{screen}");
     assert!(!screen.contains("f2"), "no F-keys in typing mode");
     assert!(!screen.contains("f5"), "no F-keys in typing mode");
+}
+
+#[test]
+fn the_tab_bar_marks_the_active_tab_and_walks_with_tab() {
+    let mut app = app_fixture();
+    let rows = lines(&buffer(&app, 100, 20));
+    let bar = rows[0].as_str();
+    assert!(bar.contains("▸practice"), "active tab:\n{bar}");
+    assert!(bar.contains("typetrainer"), "the version rides the bar");
+    app.on_key(KeyCode::Tab.into());
+    assert_eq!(app.screen, Screen::Config);
+    let rows = lines(&buffer(&app, 100, 20));
+    let bar = rows[0].as_str();
+    assert!(bar.contains("▸config"), "the marker moves with the tab");
+    app.on_key(KeyCode::BackTab.into());
+    assert_eq!(app.screen, Screen::Practice);
 }
 
 #[test]
@@ -94,7 +110,7 @@ fn typing_is_colored_per_character_and_the_cursor_leads() {
     let mut app = app_on("abcd");
     type_all(&mut app, "ax");
     let buf = buffer(&app, 100, 20);
-    let y = 5; // stats panel 3 rows + gauge 1 + practice border 1
+    let y = 6; // tab bar 1 + stats panel 3 + gauge 1 + practice border 1
     assert_eq!(buf[(1, y)].symbol(), "a");
     assert_eq!(fg(&buf, 1, y), app.theme.ok().fg);
     assert_eq!(buf[(2, y)].symbol(), "b", "wrong char shows expected");
@@ -140,10 +156,15 @@ fn every_token_in_the_palette_survives_both_depths() {
             th.chart_avg(),
             th.value(),
             th.mistake(),
+            th.wrong_block(),
         ];
         for role in roles {
             assert!(role.fg.is_some(), "{depth:?}: a role must name a colour");
         }
+        assert!(
+            th.wrong_block().bg.is_some(),
+            "{depth:?}: the wrong-space block needs a background to be seen"
+        );
         // The roles that carry meaning stay apart at either depth.
         let apart = [th.ok().fg, th.error().fg, th.warn().fg, th.accent().fg];
         for (i, a) in apart.iter().enumerate() {
@@ -176,12 +197,14 @@ fn a_run_renders_the_same_words_at_both_depths() {
     let colour = buffer(&app, 100, 20);
     app.theme = Theme::at(Depth::Ansi16);
     let fallback = buffer(&app, 100, 20);
-    // Row 1 is the wpm read-out: it is derived from the wall clock, so it
-    // differs between any two renders. Everywhere else the two depths must
-    // paint the same cells with different ink.
+    // Row 2 is the wpm read-out and the last row the footer's run status:
+    // both are derived from the wall clock, so they differ between any two
+    // renders. Everywhere else the two depths must paint the same cells with
+    // different ink.
     let cells = |buf: &Buffer| -> Vec<(u16, u16, String)> {
+        let last = buf.area().height - 1;
         (0..buf.area().height)
-            .filter(|&y| y != 1)
+            .filter(|&y| y != 2 && y != last)
             .flat_map(|y| (0..buf.area().width).map(move |x| (x, y)))
             .map(|(x, y)| (x, y, buf[(x, y)].symbol().to_owned()))
             .collect()
@@ -382,6 +405,47 @@ fn word_bar_marks_the_wrong_keystroke_red() {
 }
 
 #[test]
+fn a_wrong_space_is_marked_with_a_block_in_the_text() {
+    // A wrong space used to be coloured ink on empty paper — invisible. It now
+    // wears a glyph on a filled background (`Theme::wrong_block`).
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hix"); // 'x' where the space between the words sits
+    let buf = buffer(&app, 100, 20);
+    let y = 6; // tab bar + stats panel + gauge + practice border
+    let cell = &buf[(3, y)];
+    assert_eq!(cell.symbol(), "×", "the wrong space wears the mark");
+    assert_eq!(
+        cell.style().bg,
+        app.theme.wrong_block().bg,
+        "and sits on the mistake background"
+    );
+}
+
+#[test]
+fn a_stray_space_at_a_letter_is_marked_in_the_word_bar() {
+    // The mirror case: a space typed where a letter belongs. The bar echoes
+    // typed keys, and a coloured empty space would show nothing — the block
+    // says "a keystroke was spent here, and it was wrong".
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hi the "); // a real space where 'r' belongs
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    let y = u16::try_from(title + 1).expect("bar row fits u16");
+    let x = (0..buf.area().width)
+        .find(|&x| buf[(x, y)].symbol() == "×")
+        .expect("the wrong space shows as the block mark");
+    assert_eq!(
+        buf[(x, y)].style().bg,
+        app.theme.wrong_block().bg,
+        "same block as in the text"
+    );
+}
+
+#[test]
 fn view_scrolls_to_keep_the_cursor_visible() {
     let text = "word ".repeat(120) + "ENDWORD";
     let mut app = app_on(&text);
@@ -481,8 +545,7 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
 }
 
 #[test]
-fn config_screen_lists_keys_and_legend() {
-    // Help is folded into the config screen: hotkeys + colour legend.
+fn config_tab_lists_the_run_and_its_keys() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
     assert_eq!(app.screen, Screen::Config);
@@ -494,10 +557,30 @@ fn config_screen_lists_keys_and_legend() {
         "lists the configuration hotkey"
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
-    assert!(screen.contains("cursor"), "legend explains the cursor");
+    assert!(!screen.contains("reversed"), "the legend moved to help");
+}
+
+#[test]
+fn help_tab_is_the_manual_and_opens_from_config() {
+    // `?` from config; the legend, editing rules and text sources live here
+    // now (root AGENTS.md: user help lives in the app).
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('?').into());
+    assert_eq!(app.screen, Screen::Help);
+    let screen = lines(&buffer(&app, 100, 26)).join("\n");
     assert!(
-        screen.contains("editing") && screen.contains("finish"),
-        "legend explains free editing and the finish gate:\n{screen}"
+        screen.contains("reversed block = cursor"),
+        "legend explains the cursor:\n{screen}"
+    );
+    assert!(
+        screen.contains("free editing") && screen.contains("finish"),
+        "the manual covers free editing and the finish gate:\n{screen}"
+    );
+    assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
+    assert!(
+        screen.contains("palette"),
+        "the frame says which palette it got:\n{screen}"
     );
 }
 

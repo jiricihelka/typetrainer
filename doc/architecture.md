@@ -59,26 +59,33 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
-  - `app` — `App` state machine: two screens (`Practice`/`Config`) plus a
-    `Filter` overlay, history stack, mode cycling, filter drafts, caps-lock
-    heuristic, clock expiry in `on_tick`. Entering config pauses the session
-    clock; it stays frozen until the first keystroke back in practice.
-  - `ui` — stateless draw: rounded panels with a stats row (dim labels,
-    bold values) and a `Gauge` progress bar. No colour is named outside
-    `ui::theme`: the palette is resolved once at startup into **role**
+  - `app` — `App` state machine: a three-tab shell (`Practice` · `Config` ·
+    `Help`) plus an `Overlay` (`Reco`, `Stats`), a `Filter` draft, history
+    stack, mode cycling, caps-lock heuristic, clock expiry in `on_tick`.
+    `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
+    tab but `Practice` pauses the session clock — it stays frozen until the
+    first keystroke back in practice.
+  - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
+    alone), rounded panels with a stats row (dim labels, bold values) and a
+    `Gauge` progress bar, and one footer on every tab — key caps
+    (`[esc] config`) on the left, run status on the right. No colour is named
+    outside `ui::theme`: the palette is resolved once at startup into **role**
     tokens (`ok`, `error`, `warn`, `accent`, `muted`, `faint`, `rule`, …),
     hex values when the terminal claims `COLORTERM=truecolor` and the
     nearest of the 16 ANSI colours everywhere else. The practice area
     word-wraps the text with the correct / mistake ink per character (a wrong
-    key shows the expected char) and a bold reversed cursor block on the
-    first untyped character; a bottom word bar echoes the current word being
-    typed, a wrong keystroke staying in the mistake ink until it is deleted;
-    the end screen is a near-fullscreen results view — headline stats, a dim
-    provenance line (id · author · license · source from the corpus
-    metadata), a braille WPM chart (5 s sliding average as an area filled to
-    the zero baseline, axis labels, legend) whose average-WPM line is painted
-    by hand as one row of cell-centred `⠶` glyphs, and an auto-sized "words
-    you missed" panel listing every miss; overlays (tested via
+    key shows the expected char, a wrong *space* a filled `×` block — a
+    coloured space would be invisible); the cursor is a bold reversed block on
+    the first untyped character; a bottom word bar echoes the current word
+    being typed, a wrong keystroke staying in the mistake ink (or the block)
+    until it is deleted; the end screen is a results view inside the tab body
+    — headline stats, a dim provenance line (id · author · license · source
+    from the corpus metadata), a braille WPM chart (5 s sliding average as an
+    area filled to the zero baseline, axis labels, the average in the title)
+    whose average-WPM line is painted by hand as one row of cell-centred `⠶`
+    glyphs, and an auto-sized "words you missed" panel listing every miss;
+    the help tab is the app's manual (colours, free editing, the finish gate,
+    the key map, which palette loaded); overlays (all tested via
     `TestBackend`).
 
 ## Corpus format
@@ -109,19 +116,19 @@ of leading/trailing whitespace at load.
 Plain letters belong to **typing**, so commands never bind letters while
 typing. The typing screen is deliberately minimal — `type` practice ·
 `bksp` deletes the last keystroke (crossing a space unseals the word before
-it) · `Esc` → **config**. `enter` is a whitespace keystroke like space: it
-writes a line break while a run is live. `Ctrl-D` ends a *time trial* — but
-only a clean one. The config screen (where the session clock pauses) carries
-the hotkeys: `n` next text · `p` back through history · `m` cycle mode
-(whole/30/60/120s) · `r` restart · `f` recommendation configuration (esc
-applies and saves) · `enter`/`esc` back to typing · `q` quit; the former help
-screen is folded into config. `Ctrl-C` always quits; on the end screen
-`enter` starts the next text. Nothing is silently refused while a run is
-live, and a run ends only when its text is typed **and** correct — the footer
-then counts what is left to fix. One whitespace keystroke writes a whole
-whitespace run (paragraph gaps included). The caps-lock warning is a
-heuristic (≥3 shifted-letter misses) — raw-mode terminals expose no real caps
-state.
+it) · `Tab`/`Shift-Tab` walk the tab bar · `Esc` → **config**. `enter` is a
+whitespace keystroke like space: it writes a line break while a run is live.
+`Ctrl-D` ends a *time trial* — but only a clean one. The config tab (where
+the session clock pauses) carries the run hotkeys: `n` next text · `p` back
+through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
+`f` recommendation configuration (esc applies and saves) · `s` stats ·
+`?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
+manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
+text. Nothing is silently refused while a run is live, and a run ends only
+when its text is typed **and** correct — the footer then counts what is left
+to fix. One whitespace keystroke writes a whole whitespace run (paragraph
+gaps included). The caps-lock warning is a heuristic (≥3 shifted-letter
+misses) — raw-mode terminals expose no real caps state.
 
 ## Build
 

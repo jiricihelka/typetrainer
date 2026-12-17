@@ -49,6 +49,16 @@ impl Depth {
             _ => Self::Ansi16,
         }
     }
+
+    /// The depth in words, for the help screen: someone reporting "the colours
+    /// look flat" can say which palette the app saw without describing hexes.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Truecolour => "24-bit palette",
+            Self::Ansi16 => "16-colour palette",
+        }
+    }
 }
 
 /// One role's ink: the hex value for a truecolour terminal, and the ANSI colour
@@ -136,6 +146,13 @@ impl Theme {
         }
     }
 
+    /// Which depth this palette was resolved for (the help screen says so in
+    /// words, so a "the colours look flat" report comes with its cause).
+    #[must_use]
+    pub const fn depth(&self) -> Depth {
+        self.depth
+    }
+
     /// Foreground text: the terminal's *own* default, at both depths. Body copy
     /// must not fight the user's theme — a light terminal with a light palette
     /// would swallow even a well-chosen hex.
@@ -217,6 +234,15 @@ impl Theme {
     #[must_use]
     pub const fn mistake(&self) -> Style {
         self.error().add_modifier(Modifier::BOLD)
+    }
+
+    /// A wrong keystroke **on whitespace**: a wrong character can be coloured,
+    /// but a wrong *space* would be coloured ink on empty paper — invisible.
+    /// The mistake therefore moves to the background: a filled block with a
+    /// dark glyph on it, legible at both depths.
+    #[must_use]
+    pub const fn wrong_block(&self) -> Style {
+        Style::new().fg(Color::Black).bg(self.error.at(self.depth))
     }
 }
 
