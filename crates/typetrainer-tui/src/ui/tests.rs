@@ -152,6 +152,7 @@ fn every_token_in_the_palette_survives_both_depths() {
             th.error(),
             th.rule(),
             th.gauge_fill(),
+            th.gauge_track(),
             th.chart_speed(),
             th.chart_avg(),
             th.value(),
@@ -600,9 +601,27 @@ fn reco_overlay_lists_the_window_and_the_five_criteria() {
     assert!(screen.contains("60 words"), "{screen}");
     assert!(screen.contains("nothing is excluded"), "{screen}");
     assert!(
-        screen.contains("> window"),
+        screen.contains("▸ window"),
         "cursor starts on the window row: {screen}"
     );
+}
+
+#[test]
+fn reco_rows_are_gauges_needle_and_stops() {
+    // M4: every row can be read as a shape — three needles (window, length,
+    // difficulty), weight ladders filled to the active stop, words carrying
+    // the same values for any terminal.
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('f').into());
+    let screen = render(&app);
+    assert_eq!(
+        screen.matches('┼').count(),
+        3,
+        "one needle per targeted row:\n{screen}"
+    );
+    assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
+    assert!(screen.contains("▱▱▱▱ off"), "{screen}");
 }
 
 #[test]

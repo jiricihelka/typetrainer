@@ -25,7 +25,7 @@ use ratatui::widgets::{
     Axis, Block, BorderType, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
 use typetrainer_core::engine::{Session, Typed};
-use typetrainer_core::select::Weight;
+use typetrainer_core::select::{DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, Weight};
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::aggregate::WeekStat;
 
@@ -941,36 +941,109 @@ fn age_ago(finished_at: i64, now: i64) -> String {
 /// The recommendation configuration screen: the trial window plus the five
 /// weighted criteria. Nothing here excludes a text — a weight only decides
 /// how much that criterion pulls the next pick towards its slider.
+///
+/// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
+/// preference`: the needle marks the target on its slider axis, the blocks
+/// are the four weight stops filled up to the active one. Every value is
+/// *also* a word or a number, so the row survives a terminal without the
+/// block glyphs, and the `▸` carries focus without relying on colour.
 fn reco_panel(app: &App) -> Paragraph<'static> {
+    let th = &app.theme;
     let d = &app.draft;
-    let row = |i: usize, label: &str, value: String, weight: Option<Weight>| {
-        let marker = if d.row == i { "> " } else { "  " };
-        let style = if d.row == i {
-            app.theme.accent().add_modifier(Modifier::BOLD)
-        } else {
-            app.theme.muted()
-        };
-        let weight = weight.map_or(String::new(), |w| w.label().to_owned());
-        Line::from(Span::styled(
-            format!("{marker}{label:<13}{value:>14}  {weight:<12}"),
-            style,
-        ))
-    };
-    let mut lines = vec![row(0, "window", format!("{} words", d.window_words), None)];
+    // The window row is a trial parameter, not a criterion: needle and
+    // read-out, no weight. Its axis is the clamp in `App::nudge_weight`.
+    let mut lines = vec![gauge_line(
+        0,
+        d.row,
+        "window",
+        Some((d.window_words as f64, 10.0, 400.0)),
+        &format!("{} words", d.window_words),
+        None,
+        th,
+    )];
     for (i, (name, dial)) in d.cfg.rows().into_iter().enumerate() {
-        let value = match i {
-            0 => format!("{:.0} words", d.cfg.length_target()),
-            1 => format!("{:.1} ch/word", d.cfg.difficulty_target()),
-            _ => "measured".to_owned(),
+        let (target, value) = match i {
+            0 => (
+                Some((d.cfg.length.target, LENGTH_MIN, LENGTH_MAX)),
+                format!("{:.0} words", d.cfg.length.target),
+            ),
+            1 => (
+                Some((d.cfg.difficulty.target, DIFFICULTY_MIN, DIFFICULTY_MAX)),
+                format!("{:.1} ch/word", d.cfg.difficulty.target),
+            ),
+            _ => (None, "measured".to_owned()),
         };
-        lines.push(row(i + 1, name, value, Some(dial.weight)));
+        lines.push(gauge_line(
+            i + 1,
+            d.row,
+            name,
+            target,
+            &value,
+            Some(dial.weight),
+            th,
+        ));
     }
     lines.push(Line::from(Span::styled(
         " tab row · ←/→ slider · ↑/↓ weight · enter toggles · esc applies",
-        app.theme.muted(),
+        th.muted(),
     )));
     Paragraph::new(lines)
         .block(panel(app).title(" recommendation configuration — nothing is excluded "))
+}
+
+/// One gauge row: focus marker, name, target needle (or a blank track where
+/// the criterion has no target), numeric read-out, weight stops, weight word.
+fn gauge_line(
+    row: usize,
+    focus: usize,
+    name: &str,
+    target: Option<(f64, f64, f64)>,
+    value: &str,
+    weight: Option<Weight>,
+    th: &Theme,
+) -> Line<'static> {
+    let head = if row == focus {
+        th.accent().add_modifier(Modifier::BOLD)
+    } else {
+        th.muted()
+    };
+    let mut spans = vec![
+        Span::styled(if row == focus { "▸ " } else { "  " }, head),
+        Span::styled(format!("{name:<11}"), head),
+    ];
+    if let Some((t, min, max)) = target {
+        spans.extend(needle(t, min, max, 15, th));
+    } else {
+        spans.push(Span::styled(" ".repeat(15), th.gauge_track()));
+    }
+    spans.push(Span::styled(format!(" {value:>11}"), th.value()));
+    if let Some(w) = weight {
+        let filled = w.stop();
+        spans.push(Span::raw(" "));
+        if filled > 0 {
+            spans.push(Span::styled("▰".repeat(filled), th.gauge_fill()));
+        }
+        if filled < Weight::STOPS {
+            spans.push(Span::styled(
+                "▱".repeat(Weight::STOPS - filled),
+                th.gauge_track(),
+            ));
+        }
+        spans.push(Span::styled(format!(" {}", w.label()), head));
+    }
+    Line::from(spans)
+}
+
+/// The target on its slider axis: the track fills in the gauge ink up to the
+/// mark, and the mark itself is a glyph (`┼`), so the needle reads as a
+/// position even where two inks look the same.
+fn needle(target: f64, min: f64, max: f64, width: usize, th: &Theme) -> Vec<Span<'static>> {
+    let at = (((target - min) / (max - min)).clamp(0.0, 1.0) * (width - 1) as f64).round() as usize;
+    vec![
+        Span::styled("─".repeat(at), th.gauge_fill()),
+        Span::styled("┼", th.accent().add_modifier(Modifier::BOLD)),
+        Span::styled("─".repeat(width - 1 - at), th.gauge_track()),
+    ]
 }
 
 /// The word bar: a bottom strip echoing the keystrokes the user can still

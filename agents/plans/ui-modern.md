@@ -18,7 +18,7 @@ guessing. Owner scope (2026-12-16): whole app, tokens first; VHS tapes.
 | 1 | Screenshot pipeline: `vhs` in the dev shell, one tape per screen, PNGs under `target/screenshots/`, agent-readable | done |
 | 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | done |
 | 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | done |
-| 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | planned |
+| 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | done |
 | 5 | Practice / results / help restyle, then a screenshot review round per screen | planned |
 
 Cross-plan order on `feat/practice-stats`: **M1 → edit-model M1–M5 → this M2–M5
@@ -99,10 +99,13 @@ commits):
       not a reassignment. → landed; see *What M3 put in place* below. Also
       landed on this milestone (owner ask): a wrong space wears
       `Theme::wrong_block` (a `×` on the mistake ink), visible in text and bar.
-- [ ] M4: the five rows drawn as segmented gauges: the four stops as blocks
+- [x] M4: the five rows drawn as segmented gauges: the four stops as blocks
       with the active one filled in the accent, the target as a bell/needle
       with `60 words` style read-out, focus marked by a rule, not by colour
       alone (a colour-blind terminal and a 1-bit terminal must stay legible).
+      → landed: `gauge_line`/`needle` in `ui.rs`, `Weight::stop()` in core,
+      `Theme::gauge_track` role; `▸` + the words carry focus and value without
+      any colour.
 - [ ] M5: restyle practice (panel, word bar, progress), the results banner,
       the speed chart and help; re-run the tapes after each screen; keep
       every `ui/tests.rs` fixture green, extending them to assert the new
@@ -172,6 +175,17 @@ Also landed here (owner ask 2026-12-17): **a wrong space is visible at last**.
 A mistake on whitespace gets `Theme::wrong_block` — a `×` on the mistake ink
 as a *background*: coloured ink on an empty cell was invisible. Same mark in
 the practice panel and the word bar; `11-wrong-space.tape` frames it.
+
+## What M4 put in place (2026-12-17)
+
+The configuration overlay is no longer a list of words (M1 finding 1): every
+row is `▸ name ────┼────── 90 words ▰▰▱▱ preference`. The needle is a glyph at
+the target's position on its slider axis (window 10–400, length 10–500,
+difficulty 3–9 ch/word — the same numbers the arrows clamp to); the four
+weight stops fill `▰` up to `Weight::stop()` (core gained that index beside
+`label`/`next`). `Theme::gauge_track` is the empty half of every gauge. Focus
+is `▸` + bold, values are always also words — nothing here needs colour to be
+read. `reco_rows_are_gauges_needle_and_stops` pins the shape language.
 
 ## Notes / open questions
 

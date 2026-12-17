@@ -101,6 +101,7 @@ pub struct Theme {
     error: Ink,
     rule: Ink,
     gauge_fill: Ink,
+    gauge_track: Ink,
     chart_speed: Ink,
     chart_avg: Ink,
 }
@@ -118,6 +119,7 @@ impl Theme {
     const ERROR: Ink = Ink::new((243, 139, 169), Color::Red); // f38ba8
     const RULE: Ink = Ink::new((88, 91, 112), Color::DarkGray); // 585b70
     const GAUGE_FILL: Ink = Ink::new((137, 180, 250), Color::Cyan); // 89b4fa
+    const GAUGE_TRACK: Ink = Ink::new((88, 91, 112), Color::DarkGray); // 585b70
     const CHART_SPEED: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
     const CHART_AVG: Ink = Ink::new((249, 226, 175), Color::Yellow); // f9e2af
 
@@ -141,6 +143,7 @@ impl Theme {
             error: Self::ERROR,
             rule: Self::RULE,
             gauge_fill: Self::GAUGE_FILL,
+            gauge_track: Self::GAUGE_TRACK,
             chart_speed: Self::CHART_SPEED,
             chart_avg: Self::CHART_AVG,
         }
@@ -211,6 +214,14 @@ impl Theme {
         Style::new().fg(self.gauge_fill.at(self.depth))
     }
 
+    /// The empty half of a gauge: the track a needle crosses, the segments a
+    /// weight has not reached. It recedes so the gauge reads as a shape
+    /// before it reads as text.
+    #[must_use]
+    pub const fn gauge_track(&self) -> Style {
+        Style::new().fg(self.gauge_track.at(self.depth))
+    }
+
     /// The run's own speed trace.
     #[must_use]
     pub const fn chart_speed(&self) -> Style {
@@ -271,7 +282,12 @@ mod tests {
         // In the fallback the whole quiet half has to live inside one colour:
         // that is the point of keeping it away from the four meaningful roles.
         let th = Theme::at(Depth::Ansi16);
-        for quiet in [th.muted().fg, th.faint().fg, th.rule().fg] {
+        for quiet in [
+            th.muted().fg,
+            th.faint().fg,
+            th.rule().fg,
+            th.gauge_track().fg,
+        ] {
             assert_eq!(quiet, Some(Color::DarkGray));
         }
     }

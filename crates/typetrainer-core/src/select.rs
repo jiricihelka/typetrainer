@@ -57,6 +57,9 @@ pub enum Weight {
 }
 
 impl Weight {
+    /// How many stops the ladder has — the width the configuration screen
+    /// draws its segmented gauge with.
+    pub const STOPS: usize = 4;
     /// Additive weight of [`Weight::Advice`].
     pub const ADVICE: f64 = 0.5;
     /// Additive weight of [`Weight::Preference`] — one base weight.
@@ -90,6 +93,25 @@ impl Weight {
     #[must_use]
     pub const fn is_on(self) -> bool {
         !matches!(self, Self::Off)
+    }
+
+    /// Where this stop sits on the ladder, [`Weight::Off`] first — the number
+    /// of segments a gauge fills to show it.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::Weight;
+    /// assert_eq!(Weight::Off.stop(), 0);
+    /// assert_eq!(Weight::Preference.stop(), 2);
+    /// assert_eq!(Weight::Requirement.stop(), Weight::STOPS - 1);
+    /// ```
+    #[must_use]
+    pub const fn stop(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Advice => 1,
+            Self::Preference => 2,
+            Self::Requirement => 3,
+        }
     }
 
     /// Next stop up, wrapping — `↑` in the configuration screen.
