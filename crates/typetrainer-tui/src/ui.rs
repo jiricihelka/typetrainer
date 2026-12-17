@@ -201,9 +201,10 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
     let inner_w = usize::from(area.width.saturating_sub(2));
     let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme);
     // Heights decided arithmetically, never left to a shrinking `Layout`:
-    // stats 3 + gauge 1 + word bar 3 are fixed, and the gap row exists only
-    // when the text still fits with it — on a tiny terminal the panel keeps
-    // its floor instead of being squeezed to a border with no room inside.
+    // stats 3 + gauge 1 + word bar 3 are fixed and the panel takes what the
+    // text needs. The gap below it is a flexible slot — it absorbs all slack
+    // so the word bar stays pinned to the bottom of the tab, while its 0/1
+    // floor keeps the panel from being squeezed on a tiny terminal.
     let room = area.height.saturating_sub(7);
     let want = u16::try_from(lines.len())
         .unwrap_or(u16::MAX)
@@ -217,7 +218,7 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
             Constraint::Length(3),
             Constraint::Length(1),
             Constraint::Length(panel_h),
-            Constraint::Length(gap),
+            Constraint::Min(gap),
             Constraint::Length(3),
         ])
         .split(area);

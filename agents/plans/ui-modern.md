@@ -191,11 +191,12 @@ read. `reco_rows_are_gauges_needle_and_stops` pins the shape language.
 
 The practice tab now sizes itself to the run (M1 finding 2): `draw_practice`
 wraps the text once and gives the panel the rows it needs — stats 3, gauge 1
-and word bar 3 stay fixed, a gap row exists only while the text still fits
-with it, and the panel keeps a floor of 3 rows so even a 12-row terminal gets
-a border with room inside rather than a shrinking `Layout` eating the text
-first. A run longer than the panel scrolls with the cursor line *centred*,
-the way a modern typing view holds the line being typed.
+and word bar 3 stay fixed, the flexible gap under the panel absorbs all slack
+so the word bar stays pinned to the bottom of the tab, and the panel keeps a
+floor of 3 rows so even a 12-row terminal gets a border with room inside
+rather than a shrinking `Layout` eating the text first. A run longer than the
+panel scrolls with the cursor line *centred*, the way a modern typing view
+holds the line being typed.
 
 Truncation became a visible act (M1 finding 4): `ellipsize` cuts with `…` and
 guards the results provenance line (atlas-width aware — it takes the panel's
