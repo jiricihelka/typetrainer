@@ -16,7 +16,7 @@ guessing. Owner scope (2026-12-16): whole app, tokens first; VHS tapes.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Screenshot pipeline: `vhs` in the dev shell, one tape per screen, PNGs under `target/screenshots/`, agent-readable | done |
-| 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | planned |
+| 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | done |
 | 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | planned |
 | 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | planned |
 | 5 | Practice / results / help restyle, then a screenshot review round per screen | planned |
@@ -85,11 +85,13 @@ commits):
 - [x] M1: `tools/README.md` (contract + the VHS 2.0 syntax traps),
       `notes/screenshots.md` (the loop, what the agent remembers), pointer
       from `doc/architecture.md`.
-- [ ] M2: `ui/theme.rs` — `Fg`/`Style` constructors named for roles
+- [x] M2: `ui/theme.rs` — `Fg`/`Style` constructors named for roles
       (`Surface`, `Muted`, `Text`, `Accent`, `Ok`, `Warn`, `Error`, `Rule`)
       over one palette; replace every literal colour in `ui.rs` (start with
       `grep -c 'Color::' ui.rs` and end at 0 outside `theme.rs`); existing
-      `TestBackend` colour assertions move to theme constants.
+      `TestBackend` colour assertions move to theme constants. → landed; see
+      *What M2 put in place* below. `grep -c 'Color::'` outside `theme.rs` is
+      0, and `09-ansi-fallback.tape` records the fallback palette.
 - [ ] M3: a tab bar (practice · config · sources later · help) with a visible
       focus, rounded panels with real titles, and one footer pattern:
       dim key + description on the left, run status right. Existing keys keep
@@ -126,6 +128,26 @@ images made it obvious:
    on top of the plot; the axis reads `792 / 396 / 0`.
 6. Footer hints are lowercase grey prose (`esc config · bksp undo word`), with
    no key caps — they read as commentary, not as controls.
+
+## What M2 put in place (2026-12-17)
+
+`crates/typetrainer-tui/src/ui/theme.rs` is now the only file that names a
+colour. Roles, each a `Style`: `text` (the terminal's own default — a TUI that
+hard-codes light text disappears on a light terminal), `muted` (labels), `faint`
+(what has not been typed yet), `accent` (focus, the sliced-range tag, the why
+label), `ok`, `warn` (caps lock, paused clock, store warnings), `error`, `rule`
+(panel borders, via the shared `ui::panel`), `gauge_fill`, `chart_speed`,
+`chart_avg`; `value()` and `mistake()` are the two composites the screens use
+over and over. `App::theme` carries the resolved palette — every render function
+already took `&App`, so a test asserts against `app.theme.ok()` and stays true
+at either depth.
+
+One palette, two tables: the hex column is Catppuccin-Mocha-adjacent, the ANSI
+column is hand-picked (green / red / yellow / cyan for the four roles that carry
+meaning; one grey for everything quiet). `ui/tests.rs` pins the invariants — the
+four meaningful roles never share a colour at either depth, no role resolves to
+"no colour", both depths render the same symbols — and `09-ansi-fallback.tape`
+(`Env COLORTERM ""`) is the same frame as `02-typing` for the eye test.
 
 ## Notes / open questions
 

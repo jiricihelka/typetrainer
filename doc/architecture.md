@@ -64,18 +64,22 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     heuristic, clock expiry in `on_tick`. Entering config pauses the session
     clock; it stays frozen until the first keystroke back in practice.
   - `ui` — stateless draw: rounded panels with a stats row (dim labels,
-    bold values) and a `Gauge` progress bar; the practice area word-wraps
-    the text with green (correct) / red (wrong, showing the expected char)
-    per-character colour and a bold reversed cursor block on the first
-    untyped character; a bottom word bar echoes the current word being
-    typed (red from the first divergence; its title warns while a wrong
-    word refuses the space); the end screen is a near-fullscreen results
-    view — headline stats, a dim provenance line (id · author · license ·
-    source from the corpus metadata), a braille WPM chart (5 s sliding
-    average as an area filled to the zero baseline, axis labels, legend)
-    whose average-WPM line is painted by hand as one row of cell-centred
-    `⠶` glyphs, and an auto-sized "words you missed" panel listing every
-    miss; overlays (tested via `TestBackend`).
+    bold values) and a `Gauge` progress bar. No colour is named outside
+    `ui::theme`: the palette is resolved once at startup into **role**
+    tokens (`ok`, `error`, `warn`, `accent`, `muted`, `faint`, `rule`, …),
+    hex values when the terminal claims `COLORTERM=truecolor` and the
+    nearest of the 16 ANSI colours everywhere else. The practice area
+    word-wraps the text with the correct / mistake ink per character (a wrong
+    key shows the expected char) and a bold reversed cursor block on the
+    first untyped character; a bottom word bar echoes the current word being
+    typed, a wrong keystroke staying in the mistake ink until it is deleted;
+    the end screen is a near-fullscreen results view — headline stats, a dim
+    provenance line (id · author · license · source from the corpus
+    metadata), a braille WPM chart (5 s sliding average as an area filled to
+    the zero baseline, axis labels, legend) whose average-WPM line is painted
+    by hand as one row of cell-centred `⠶` glyphs, and an auto-sized "words
+    you missed" panel listing every miss; overlays (tested via
+    `TestBackend`).
 
 ## Corpus format
 

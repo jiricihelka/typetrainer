@@ -22,3 +22,6 @@ Everything about the tool (contract, how to add a tape) is in
   gap vanishes without a trace — both are exactly what `plans/edit-model.md`
   removes. A tape that cannot express a keystroke is a hint the keystroke
   should exist.
+- A colour change is **two** images: `02-typing` and `09-ansi-fallback` are the
+  same session with and without `COLORTERM`, which is the only way to see the
+  ANSI-16 half of `ui/theme.rs`. Read them as a pair (2026-12-17, M2).

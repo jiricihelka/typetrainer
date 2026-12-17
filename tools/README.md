@@ -33,6 +33,10 @@ junk to it, and the stats screen looks the same on every run.
   from there.
 - Relative paths (`./target/debug/typetrainer`, `target/screenshots/x.png`)
   because the VHS PTY inherits the script's cwd.
+- **Judge the fallback too**: `09-ansi-fallback.tape` re-runs the session of
+  `02-typing.tape` with `Env COLORTERM ""`, so the same frame exists at both
+  colour depths. Read the pair together — a palette change is only reviewed
+  once the 16-colour version is legible as well.
 
 ### VHS 2.0 syntax, the parts that cost an hour
 
@@ -51,6 +55,10 @@ junk to it, and the stats screen looks the same on every run.
   a line break with `Space` and reserve `Enter` for advancing.
 - `vhs validate <tape>` only parses; a tape can validate and still fail at run
   time (that is how the theme syntax bit us). The real check is the PNG.
+- `Env <NAME> <value>` sets the PTY's environment, which the typed command
+  inherits. `Env COLORTERM ""` (`09-ansi-fallback.tape`) is how the ANSI-16
+  palette is rendered: the app resolves its role tokens at startup from that
+  variable, so the fallback needs no flag and no test hook.
 
 ### Adding a screen
 

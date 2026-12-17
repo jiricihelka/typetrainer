@@ -22,6 +22,7 @@ use typetrainer_stats::score::{
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
+use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +151,9 @@ pub struct App {
     /// Caps-Lock heuristic state: active warning and current streak.
     pub caps_hint: bool,
     caps_streak: u32,
+    /// The palette, resolved once from the terminal at startup
+    /// (`ui/theme.rs`). Rendering reads roles from it and never names a colour.
+    pub theme: Theme,
     /// Whether the *current* session's attempt was already handed to the
     /// persistence hook (reset with every new session).
     history_recorded: bool,
@@ -222,6 +226,7 @@ impl App {
             why: None,
             caps_hint: false,
             caps_streak: 0,
+            theme: Theme::detect(),
             history_recorded: false,
             should_quit: false,
             rng,

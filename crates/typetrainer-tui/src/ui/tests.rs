@@ -12,6 +12,7 @@ use ratatui::style::{Color, Modifier};
 use super::*;
 use crate::app::tests::{corpus_with, stored_attempt};
 use crate::app::{App, Overlay, Screen};
+use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
     app_on("hello world")
@@ -86,16 +87,22 @@ fn footer_is_minimal_in_typing_mode() {
 
 #[test]
 fn typing_is_colored_per_character_and_the_cursor_leads() {
-    // 'a' correct -> green, 'b' hit wrong -> red (expected char shown),
-    // bold reversed block on the first untyped char, the rest dark gray.
+    // 'a' correct -> the ok ink, 'b' hit wrong -> the mistake ink (the expected
+    // char is what is shown), bold reversed block on the first untyped char,
+    // the text ahead in the faint ink. Asserted against the app's own palette,
+    // so the test says nothing about which depth the terminal claimed.
     let mut app = app_on("abcd");
     type_all(&mut app, "ax");
     let buf = buffer(&app, 100, 20);
     let y = 5; // stats panel 3 rows + gauge 1 + practice border 1
     assert_eq!(buf[(1, y)].symbol(), "a");
-    assert_eq!(buf[(1, y)].style().fg, Some(Color::Green));
+    assert_eq!(fg(&buf, 1, y), app.theme.ok().fg);
     assert_eq!(buf[(2, y)].symbol(), "b", "wrong char shows expected");
-    assert_eq!(buf[(2, y)].style().fg, Some(Color::Red));
+    assert_eq!(fg(&buf, 2, y), app.theme.error().fg);
+    assert!(
+        buf[(2, y)].style().add_modifier.contains(Modifier::BOLD),
+        "a mistake is heavier than plain text"
+    );
     let cursor = buf[(3, y)].style();
     assert!(
         cursor
@@ -103,7 +110,112 @@ fn typing_is_colored_per_character_and_the_cursor_leads() {
             .contains(Modifier::REVERSED | Modifier::BOLD),
         "cursor is the bold reversed block: {cursor:?}"
     );
-    assert_eq!(buf[(4, y)].style().fg, Some(Color::DarkGray));
+    assert_eq!(fg(&buf, 4, y), app.theme.faint().fg);
+}
+
+/// The foreground a cell was painted with.
+fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
+    buf[(x, y)].style().fg
+}
+
+#[test]
+fn every_token_in_the_palette_survives_both_depths() {
+    // The fallback is part of the design: the same roles have to be drawn on a
+    // 16-colour terminal, and none of them may collapse into "no colour" — a
+    // token that resolved to `None` would render as whatever came before it.
+    let app = app_fixture();
+    for depth in [Depth::Truecolour, Depth::Ansi16] {
+        let th = Theme::at(depth);
+        let roles = [
+            th.text(),
+            th.muted(),
+            th.faint(),
+            th.accent(),
+            th.ok(),
+            th.warn(),
+            th.error(),
+            th.rule(),
+            th.gauge_fill(),
+            th.chart_speed(),
+            th.chart_avg(),
+            th.value(),
+            th.mistake(),
+        ];
+        for role in roles {
+            assert!(role.fg.is_some(), "{depth:?}: a role must name a colour");
+        }
+        // The roles that carry meaning stay apart at either depth.
+        let apart = [th.ok().fg, th.error().fg, th.warn().fg, th.accent().fg];
+        for (i, a) in apart.iter().enumerate() {
+            for b in &apart[i + 1..] {
+                assert_ne!(a, b, "{depth:?} collides {a:?} with {b:?}");
+            }
+        }
+        // And the two depths really are two palettes, not one table.
+        assert_ne!(th.ok().fg, Theme::at(other(depth)).ok().fg);
+    }
+    // The app's own palette is the one its draws use (nothing re-resolves it).
+    assert!(app.theme.ok().fg.is_some());
+}
+
+/// The other depth.
+fn other(depth: Depth) -> Depth {
+    match depth {
+        Depth::Truecolour => Depth::Ansi16,
+        Depth::Ansi16 => Depth::Truecolour,
+    }
+}
+
+#[test]
+fn a_run_renders_the_same_words_at_both_depths() {
+    // The palette may change the ink and nothing else: same symbols, same
+    // layout, whether or not the terminal claimed truecolour.
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hx");
+    app.theme = Theme::at(Depth::Truecolour);
+    let colour = buffer(&app, 100, 20);
+    app.theme = Theme::at(Depth::Ansi16);
+    let fallback = buffer(&app, 100, 20);
+    // Row 1 is the wpm read-out: it is derived from the wall clock, so it
+    // differs between any two renders. Everywhere else the two depths must
+    // paint the same cells with different ink.
+    let cells = |buf: &Buffer| -> Vec<(u16, u16, String)> {
+        (0..buf.area().height)
+            .filter(|&y| y != 1)
+            .flat_map(|y| (0..buf.area().width).map(move |x| (x, y)))
+            .map(|(x, y)| (x, y, buf[(x, y)].symbol().to_owned()))
+            .collect()
+    };
+    assert_eq!(cells(&colour), cells(&fallback), "layout moved");
+    let inks = |buf: &Buffer| -> Vec<Option<Color>> {
+        (0..buf.area().height)
+            .flat_map(|y| (0..buf.area().width).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].style().fg)
+            .collect()
+    };
+    assert_ne!(inks(&colour), inks(&fallback), "the fallback must repaint");
+}
+
+#[test]
+fn panel_borders_recede_in_the_rule_ink() {
+    // Structure behind content (the M1 finding: screens had no depth): the
+    // border line is drawn in the palette's quietest ink, not the default.
+    let app = app_fixture();
+    let buf = buffer(&app, 100, 20);
+    let mut checked = 0;
+    for y in 0..buf.area().height {
+        for x in 0..buf.area().width {
+            let cell = &buf[(x, y)];
+            if matches!(cell.symbol(), "╭" | "─" | "│" | "╮" | "╰" | "╯") {
+                assert_eq!(cell.style().fg, app.theme.rule().fg, "border ink");
+                checked += 1;
+            }
+        }
+    }
+    assert!(
+        checked > 8,
+        "expected several bordered panels, saw {checked}"
+    );
 }
 
 #[test]
@@ -242,7 +354,7 @@ fn word_bar_aligns_after_a_paragraph_gap() {
         .expect("typed 't' is echoed");
     assert_ne!(
         buf[(x, y)].style().fg,
-        Some(Color::Red),
+        app.theme.error().fg,
         "a correct char after a sealed gap stays plain"
     );
 }
@@ -262,7 +374,11 @@ fn word_bar_marks_the_wrong_keystroke_red() {
     let x = (0..buf.area().width)
         .find(|&x| buf[(x, y)].symbol() == "x")
         .expect("typed 'x' is echoed");
-    assert_eq!(buf[(x, y)].style().fg, Some(Color::Red));
+    assert_eq!(fg(&buf, x, y), app.theme.error().fg);
+    assert!(
+        buf[(x, y)].style().add_modifier.contains(Modifier::BOLD),
+        "the mistake ink is heavier than the plain text beside it"
+    );
 }
 
 #[test]

@@ -3,14 +3,21 @@
 //! Two screens: `Practice` (typing) and `Config` (hotkeys + reference).
 //! Visual language (modern-TUI inspired): rounded panels, dim labels with
 //! bold values, a progress bar and one-line key hints. The practice view
-//! word-wraps the text; typed characters are green (correct) or red
-//! (wrong), the cursor is a bold reversed block on the first untyped
-//! character, and everything ahead of it is dark gray.
+//! word-wraps the text; typed characters are correct or wrong, the cursor is
+//! a bold reversed block on the first untyped character, and everything ahead
+//! of it recedes.
+//!
+//! Nothing in here names a colour. Every style comes from [`Theme`] — the
+//! palette the [`App`] resolved once at startup ([`theme`], `ui/theme.rs`) —
+//! so the whole app is retuned from one file and stays legible on a terminal
+//! that only has the 16 ANSI colours.
+
+pub(crate) mod theme;
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Margin, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
@@ -22,10 +29,19 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::aggregate::WeekStat;
 
 use crate::app::{App, Overlay, Screen};
+use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
 /// minus its two border columns): a line this long is shown in full.
 const PANEL_INNER_WIDTH: usize = 64;
+
+/// The frame every panel is drawn in: rounded corners, and a border in the
+/// palette's quietest ink so content — not structure — leads the eye.
+fn panel(app: &App) -> Block<'static> {
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(app.theme.rule())
+}
 
 pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
@@ -75,15 +91,10 @@ fn draw_results(frame: &mut Frame, app: &App) {
         width: area.width - 2 * mx,
         height: area.height - 2 * my,
     };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .title(Line::from(vec![
-            Span::styled(" results ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::styled(
-                format!("{} ", app.trial.title),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]));
+    let block = panel(app).title(Line::from(vec![
+        Span::styled(" results ", app.theme.value()),
+        Span::styled(format!("{} ", app.trial.title), app.theme.muted()),
+    ]));
     frame.render_widget(&block, rect);
     // The miss panel grows with its wrapped content so the whole list
     // fits; the chart keeps a usable minimum (headline + provenance +
@@ -110,7 +121,7 @@ fn draw_results(frame: &mut Frame, app: &App) {
     frame.render_widget(text_provenance(app), chunks[1]);
     frame.render_widget(personal_best(app).unwrap_or_default(), chunks[2]);
     let base = if let Some(w) = &app.why {
-        frame.render_widget(why_line(w), chunks[3]);
+        frame.render_widget(why_line(w, &app.theme), chunks[3]);
         4
     } else {
         3
@@ -120,7 +131,7 @@ fn draw_results(frame: &mut Frame, app: &App) {
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             " enter next text · s stats · esc config ",
-            Style::default().fg(Color::DarkGray),
+            app.theme.muted(),
         ))),
         chunks[base + 2],
     );
@@ -128,15 +139,10 @@ fn draw_results(frame: &mut Frame, app: &App) {
 
 /// The recommender's one-line story for this trial: dominant factor,
 /// rank among all scored candidates, and the slice's char range.
-fn why_line(w: &crate::app::WhyLine) -> Paragraph<'static> {
+fn why_line(w: &crate::app::WhyLine, th: &Theme) -> Paragraph<'static> {
     let end = w.start + w.len;
     Paragraph::new(Line::from(vec![
-        Span::styled(
-            " why ",
-            Style::default()
-                .add_modifier(Modifier::BOLD)
-                .fg(Color::Yellow),
-        ),
+        Span::styled(" why ", th.accent().add_modifier(Modifier::BOLD)),
         Span::styled(
             format!(
                 "{factor} · rank {rank}/{of} · chars {start}–{end}",
@@ -145,7 +151,7 @@ fn why_line(w: &crate::app::WhyLine) -> Paragraph<'static> {
                 of = w.of,
                 start = w.start,
             ),
-            Style::default().fg(Color::DarkGray),
+            th.muted(),
         ),
     ]))
 }
@@ -160,20 +166,12 @@ fn personal_best(app: &App) -> Option<Paragraph<'static>> {
     if now >= best {
         return Some(Paragraph::new(Line::from(Span::styled(
             format!(" personal best · {now:.1} wpm"),
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
+            app.theme.ok().add_modifier(Modifier::BOLD),
         ))));
     }
     Some(Paragraph::new(Line::from(vec![
-        Span::styled(
-            format!(" best {best:.1} wpm "),
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("· {:+.1} this run", now - best),
-            Style::default().fg(Color::DarkGray),
-        ),
+        Span::styled(format!(" best {best:.1} wpm "), app.theme.value()),
+        Span::styled(format!("· {:+.1} this run", now - best), app.theme.muted()),
     ])))
 }
 
@@ -213,7 +211,7 @@ fn text_provenance(app: &App) -> Paragraph<'static> {
     }
     Paragraph::new(Line::from(Span::styled(
         parts.join(" · "),
-        Style::default().fg(Color::DarkGray),
+        app.theme.muted(),
     )))
 }
 
@@ -227,9 +225,7 @@ fn result_headline(app: &App) -> Paragraph<'static> {
     Paragraph::new(Line::from(vec![
         Span::styled(
             format!("{head}  "),
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
+            app.theme.ok().add_modifier(Modifier::BOLD),
         ),
         Span::raw(format!(
             "{:.1} wpm · {:.1} raw · {:.1}% · {:.1}s",
@@ -265,8 +261,8 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
             format!("{:.1}s left", (f64::from(secs) - s.elapsed_secs()).max(0.0))
         }
     };
-    let label = |text: &str| Span::styled(text.to_owned(), Style::default().fg(Color::DarkGray));
-    let value = |text: String| Span::styled(text, Style::default().add_modifier(Modifier::BOLD));
+    let label = |text: &str| Span::styled(text.to_owned(), app.theme.muted());
+    let value = |text: String| Span::styled(text, app.theme.value());
     let stats = Line::from(vec![
         Span::raw(" "),
         label("wpm "),
@@ -279,17 +275,10 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
         value(clock),
     ]);
     Paragraph::new(stats).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
+        panel(app)
             .title(Line::from(vec![
-                Span::styled(
-                    format!(" {} ", app.trial.title),
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    app.trial.text_id.clone(),
-                    Style::default().fg(Color::DarkGray),
-                ),
+                Span::styled(format!(" {} ", app.trial.title), app.theme.value()),
+                Span::styled(app.trial.text_id.clone(), app.theme.muted()),
                 // Sliced trials (recommender picks) name their char range.
                 Span::styled(
                     if app.trial.start > 0 {
@@ -298,31 +287,38 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
                     } else {
                         String::new()
                     },
-                    Style::default().fg(Color::Yellow),
+                    app.theme.accent(),
                 ),
             ]))
-            .title(Line::from(format!(" {} ", app.mode.label())).alignment(Alignment::Right)),
+            .title(
+                Line::from(format!(" {} ", app.mode.label()))
+                    .style(app.theme.muted())
+                    .alignment(Alignment::Right),
+            ),
     )
 }
 
+/// The run's progress as a bar: the filled part in the gauge ink, the label and
+/// the unfilled remainder in the palette's quiet ink.
 fn progress_bar(app: &App) -> Gauge<'static> {
     Gauge::default()
         .use_unicode(true)
-        .gauge_style(Style::default().fg(Color::White))
-        .style(Style::default().fg(Color::DarkGray))
+        .gauge_style(app.theme.gauge_fill())
+        .style(app.theme.muted())
         .ratio(app.session.progress())
 }
 
 /// Style of one character: the cursor is the bold reversed block on the
-/// first untyped character; behind it green/red per keystroke outcome.
-fn char_style(session: &Session, abs: usize) -> Style {
+/// first untyped character; behind it the correct and wrong inks per keystroke
+/// outcome, ahead of it the ink for text that is still ahead.
+fn char_style(session: &Session, abs: usize, th: &Theme) -> Style {
     if abs == session.pos() && !session.is_finished() {
         Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
     } else {
         match session.typed_at(abs) {
-            Some(Typed::Correct) => Style::default().fg(Color::Green),
-            Some(Typed::Wrong) => Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-            None => Style::default().fg(Color::DarkGray),
+            Some(Typed::Correct) => th.ok(),
+            Some(Typed::Wrong) => th.mistake(),
+            None => th.faint(),
         }
     }
 }
@@ -331,7 +327,7 @@ fn char_style(session: &Session, abs: usize) -> Style {
 /// wrapped line holds the cursor. A line that overflows breaks after its
 /// last space (the tail moves whole to the next line, the space stays at
 /// the old line's end); a word longer than the line breaks mid-word.
-fn wrapped_lines(session: &Session, width: usize) -> (Vec<Line<'static>>, usize) {
+fn wrapped_lines(session: &Session, width: usize, th: &Theme) -> (Vec<Line<'static>>, usize) {
     let width = width.max(1);
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
     let mut cursor_line = 0usize;
@@ -358,7 +354,7 @@ fn wrapped_lines(session: &Session, width: usize) -> (Vec<Line<'static>>, usize)
         }
         rows.last_mut()
             .expect("one open row")
-            .push(Span::styled(c.to_string(), char_style(session, abs)));
+            .push(Span::styled(c.to_string(), char_style(session, abs, th)));
     }
     // An empty trailing row (from a final '\n') is noise.
     if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
@@ -370,14 +366,10 @@ fn wrapped_lines(session: &Session, width: usize) -> (Vec<Line<'static>>, usize)
 fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
     let inner_w = usize::from(area.width.saturating_sub(2));
     let inner_h = usize::from(area.height.saturating_sub(2)).max(1);
-    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w);
+    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme);
     let first = cursor_line.saturating_sub(inner_h.saturating_sub(2).max(1));
     let visible: Vec<Line<'static>> = lines.into_iter().skip(first).take(inner_h).collect();
-    Paragraph::new(visible).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(" practice "),
-    )
+    Paragraph::new(visible).block(panel(app).title(" practice "))
 }
 
 /// Draw the run's WPM as a braille chart: 5 s sliding average drawn as an
@@ -397,8 +389,8 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let avg = app.session.final_wpm();
     let x_max = elapsed.max(step);
     let y_max = (series.iter().copied().fold(avg, f64::max) * 1.1).max(10.0);
-    let dim = Style::default().fg(Color::DarkGray);
-    let yellow = Style::default().fg(Color::Yellow);
+    let dim = app.theme.muted();
+    let avg_line = app.theme.chart_avg();
     let names = vec!["wpm · 5 s avg".to_owned(), format!("avg {avg:.0}")];
     let y_labels = vec![
         Span::raw("0"),
@@ -412,7 +404,7 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
             .marker(Marker::Braille)
             .graph_type(GraphType::Area)
             .fill_to_y(0.0)
-            .style(Style::default().fg(Color::Green))
+            .style(app.theme.chart_speed())
             .data(&points),
         // Carries the avg legend entry only — the line itself is painted
         // over the chart by `paint_avg_line` (a `Chart` dataset always
@@ -420,7 +412,7 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
         Dataset::default()
             .name(names[1].clone())
             .marker(Marker::Braille)
-            .style(yellow)
+            .style(avg_line)
             .data(no_points),
     ];
     let chart = Chart::new(datasets)
@@ -441,7 +433,15 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
                 .labels(y_labels.clone()),
         );
     frame.render_widget(chart, area);
-    paint_avg_line(frame.buffer_mut(), area, &y_labels, &names, y_max, avg);
+    paint_avg_line(
+        frame.buffer_mut(),
+        area,
+        &y_labels,
+        &names,
+        y_max,
+        avg,
+        avg_line,
+    );
 }
 
 /// Paint the average-WPM line by hand: one row of `⠶` (braille dots
@@ -455,6 +455,7 @@ fn paint_avg_line(
     names: &[String],
     y_max: f64,
     avg: f64,
+    style: Style,
 ) {
     // Replicates `Chart`'s internal layout: the block title takes the
     // top row, the x labels and x axis the bottom two, the y labels and
@@ -495,7 +496,6 @@ fn paint_avg_line(
     if legend_w <= graph_w && legend_h <= graph_h && row < graph_y.saturating_add(legend_h) {
         end = end.saturating_sub(legend_w.min(graph_w));
     }
-    let style = Style::default().fg(Color::Yellow);
     for x in graph_x..end.max(graph_x) {
         buf[(x, row)].set_symbol("⠶").set_style(style);
     }
@@ -507,19 +507,14 @@ fn paint_avg_line(
 fn miss_panel(app: &App) -> Paragraph<'static> {
     let missed = app.session.misspelled_words();
     let content = if missed.is_empty() {
-        Line::from(Span::styled(
-            " clean run ",
-            Style::default().fg(Color::Green),
-        ))
+        Line::from(Span::styled(" clean run ", app.theme.ok()))
     } else {
         let text = missed.join(" · ");
-        Line::from(Span::styled(text, Style::default().fg(Color::Red)))
+        Line::from(Span::styled(text, app.theme.error()))
     };
-    Paragraph::new(content).wrap(Wrap { trim: true }).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(" words you missed "),
-    )
+    Paragraph::new(content)
+        .wrap(Wrap { trim: true })
+        .block(panel(app).title(" words you missed "))
 }
 
 /// The reference block under the hotkeys: how typing, colours, editing and the
@@ -542,8 +537,8 @@ fn legend(dim: Style, has_texts: bool) -> Vec<Line<'static>> {
 /// The config panel: current run at a glance, the hotkeys, and the key
 /// reference + colour legend (the former help screen folded in).
 fn config_panel(app: &App) -> Paragraph<'static> {
-    let dim = Style::default().fg(Color::DarkGray);
-    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let dim = app.theme.muted();
+    let bold = app.theme.value();
     let key = |k: &'static str, v: &'static str| {
         Line::from(vec![
             Span::styled(format!("  {k:<7}"), bold),
@@ -621,14 +616,10 @@ fn config_panel(app: &App) -> Paragraph<'static> {
     if let Some(warning) = &app.warning {
         lines.push(Line::from(Span::styled(
             format!("  {warning}"),
-            Style::default().fg(Color::Yellow),
+            app.theme.warn(),
         )));
     }
-    Paragraph::new(lines).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(" config — esc or enter to type "),
-    )
+    Paragraph::new(lines).block(panel(app).title(" config — esc or enter to type "))
 }
 
 /// The stats overlay (`s`): weekly trend, category rollups, the weakest
@@ -646,10 +637,11 @@ fn draw_stats(frame: &mut Frame, app: &App) {
     let body = Paragraph::new(lines)
         .scroll((app.stats_scroll.min(overflow), 0))
         .block(
-            Block::bordered()
-                .border_type(BorderType::Rounded)
-                .title(" stats ")
-                .title(Line::from(" ↑↓/jk/pg scroll · esc close ").alignment(Alignment::Right)),
+            panel(app).title(" stats ").title(
+                Line::from(" ↑↓/jk/pg scroll · esc close ")
+                    .style(app.theme.muted())
+                    .alignment(Alignment::Right),
+            ),
         );
     frame.render_widget(body, rect);
 }
@@ -657,8 +649,8 @@ fn draw_stats(frame: &mut Frame, app: &App) {
 /// The overlay's scrollable content: trend → categories → weakest
 /// situations → recent attempts (sections separated by blank rows).
 fn stats_lines(app: &App) -> Vec<Line<'static>> {
-    let dim = Style::default().fg(Color::DarkGray);
-    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let dim = app.theme.muted();
+    let bold = app.theme.value();
     let head = |text: &str| Line::from(Span::styled(format!(" {text}"), bold));
     let Some(snap) = &app.stats else {
         return vec![Line::from(Span::styled(" no attempt log loaded", dim))];
@@ -799,11 +791,9 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
     let row = |i: usize, label: &str, value: String, weight: Option<Weight>| {
         let marker = if d.row == i { "> " } else { "  " };
         let style = if d.row == i {
-            Style::default()
-                .add_modifier(Modifier::BOLD)
-                .fg(Color::White)
+            app.theme.accent().add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::DarkGray)
+            app.theme.muted()
         };
         let weight = weight.map_or(String::new(), |w| w.label().to_owned());
         Line::from(Span::styled(
@@ -822,13 +812,10 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
     }
     lines.push(Line::from(Span::styled(
         " tab row · ←/→ slider · ↑/↓ weight · enter toggles · esc applies",
-        Style::default().fg(Color::DarkGray),
+        app.theme.muted(),
     )));
-    Paragraph::new(lines).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(" recommendation configuration — nothing is excluded "),
-    )
+    Paragraph::new(lines)
+        .block(panel(app).title(" recommendation configuration — nothing is excluded "))
 }
 
 /// The word bar: a bottom strip echoing the keystrokes the user can still
@@ -855,18 +842,14 @@ fn typed_bar(app: &App, area: Rect) -> Paragraph<'static> {
             continue;
         }
         let style = if wrong {
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+            app.theme.mistake()
         } else {
-            Style::default()
+            app.theme.text()
         };
         spans.push(Span::styled(c.to_string(), style));
         cur_wrong = Some(wrong);
     }
-    Paragraph::new(Line::from(spans)).block(
-        Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(" typed · bksp undoes a key "),
-    )
+    Paragraph::new(Line::from(spans)).block(panel(app).title(" typed · bksp undoes a key "))
 }
 
 /// The history file location for the config panel, trimmed of the file
@@ -882,13 +865,10 @@ fn persist_path_note() -> Option<String> {
 fn practice_footer(app: &App) -> Paragraph<'static> {
     let mut spans = vec![Span::styled(
         " esc config · bksp undo key ",
-        Style::default().fg(Color::DarkGray),
+        app.theme.muted(),
     )];
     if matches!(app.mode, TrialMode::TimeTrial { .. }) && !app.session.is_finished() {
-        spans.push(Span::styled(
-            " ctrl-d finish ",
-            Style::default().fg(Color::DarkGray),
-        ));
+        spans.push(Span::styled(" ctrl-d finish ", app.theme.muted()));
     }
     let left = app.session.remaining_mistakes();
     if left > 0 && !app.session.is_finished() {
@@ -898,30 +878,19 @@ fn practice_footer(app: &App) -> Paragraph<'static> {
         } else {
             format!(" {left} mistake{plural} left · backspace to fix ")
         };
-        spans.push(Span::styled(
-            text,
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-        ));
+        spans.push(Span::styled(text, app.theme.mistake()));
     }
     if app.session.is_paused() {
-        spans.push(Span::styled(
-            " paused · type resumes ",
-            Style::default().fg(Color::Yellow),
-        ));
+        spans.push(Span::styled(" paused · type resumes ", app.theme.warn()));
     }
     if app.caps_hint {
         spans.push(Span::styled(
             "CAPS LOCK?",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            app.theme.warn().add_modifier(Modifier::BOLD),
         ));
     }
     if let Some(warning) = &app.warning {
-        spans.push(Span::styled(
-            format!("{warning} "),
-            Style::default().fg(Color::Yellow),
-        ));
+        spans.push(Span::styled(format!("{warning} "), app.theme.warn()));
     }
     Paragraph::new(Line::from(spans))
 }
