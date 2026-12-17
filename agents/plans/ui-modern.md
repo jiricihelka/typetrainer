@@ -214,6 +214,31 @@ the first hug layout left the panel with *zero* text rows (a shrinking
 `Min` squeezed it), so heights are arithmetic and `long_word_breaks_mid_word`
 holds the tiny-terminal case.
 
+## Owner follow-ups on the branch (2026-12-17)
+
+Four live requests landed after M5, all on `feat/practice-stats`:
+
+- The word bar is pinned to the *bottom* of the tab (flexible gap below a
+  short text), not trailing the panel (`45e2d61`).
+- A fifth relevance stop `priority` (1.75) between `preference` and
+  `requirement`; the gauge got `Weight::SEGMENTS` = one segment per
+  contributing stop, so `off` is empty and `requirement` fills the bar —
+  no cell nobody can reach (`03f3675`).
+- The configuration screen is a cursor-and-select screen: `↑/↓` walk the
+  cursor, `enter` selects (starting `off` rows at `preference`) and
+  deselects keeping the level; on a selected row `↑/↓` set relevance and
+  `←/→` step the slider — one bar char plain, a fifth on `shift`, three on
+  `ctrl`, nice numbers per axis (10/2/30 words, 0.5/0.1/1.5 ch/word).
+  Window and length share a 20–200 word axis, difficulty 3–9; saved
+  targets clamp on load (`RecoConfig::clamp_axes`). The keys that matter
+  live in the footer (browse vs edit variants) and a selected row gets a
+  one-line help at the bottom of the window.
+- `requirement` is decisive: a far miss pays a multiplicative
+  `REQUIRE_DAMP` damper (full miss → a twentieth of the metric;
+  `RecoConfig::shape_damp` → `Candidate::damp`), because one additive
+  2.5 term loses proportional sampling to the mass of mediocre slices —
+  a 20-word requirement kept serving 200+-word slices.
+
 ## Notes / open questions
 
 - **Palette: truecolour, with an ANSI-16 fallback** (owner decision

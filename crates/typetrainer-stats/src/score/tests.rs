@@ -217,9 +217,16 @@ fn shape(text_id: &'static str, length: f64, difficulty: f64) -> Candidate<'stat
         text_id,
         length,
         difficulty,
+        damp: 1.0,
         start: 0,
         len: 2,
     }
+}
+
+/// The same slice carrying a requirement damper (`shape` is undamped).
+fn damped(mut c: Candidate<'static>, damp: f64) -> Candidate<'static> {
+    c.damp = damp;
+    c
 }
 
 #[test]
@@ -258,8 +265,12 @@ fn a_requirement_miss_is_crushing_but_never_zero() {
     let seqs = TextSituations::build([("near", "qu"), ("far", "az")], &mut model);
     let mut k = kernel_of(&model);
     // A requirement at its target contributes its whole weight (2.5); a slice
-    // out of reach contributes the 0 its falloff underflowed to.
-    let cands = [shape("near", 2.5, 0.0), shape("far", 0.0, 0.0)];
+    // out of reach contributes the 0 its falloff underflowed to — and pays
+    // the requirement damper for it, which the app computed as 0.05.
+    let cands = [
+        shape("near", 2.5, 0.0),
+        damped(shape("far", 0.0, 0.0), 0.05),
+    ];
     let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
     let (hit, miss) = (scored[0].metric, scored[1].metric);
     assert!(hit > miss, "a criterion hit outranks a miss");
@@ -268,8 +279,36 @@ fn a_requirement_miss_is_crushing_but_never_zero() {
         "a slice missing every criterion is never excluded"
     );
     assert!(
-        (hit / miss - 3.5).abs() < 1e-9,
-        "3.5× the chance, not a certainty: soft but crushing"
+        hit / miss > 40.0,
+        "the additive term alone was 3.5×; with the damper the gap is wide: \
+         {hit} vs {miss}"
+    );
+}
+
+#[test]
+fn one_hit_outranks_a_mass_of_damped_misses() {
+    // The owner complaint (2026-12-17) at the metric level: twenty far
+    // 200+-word slices out-massed one on-target slice, because the additive
+    // requirement term is one voice against twenty summed weights. Damped,
+    // the lone hit outweighs the whole miss mass.
+    let mut model = Model::new(KeyboardProfile::default_us(), t());
+    let seqs = TextSituations::build([("a", "qu"), ("b", "az")], &mut model);
+    let mut k = kernel_of(&model);
+    k.set_prefs(Prefs {
+        weak: 0.0,
+        speed: 0.0,
+        nov: 1.0,
+    });
+    let miss = damped(shape("b", 0.0, 0.0), 0.05);
+    let cands: Vec<Candidate<'static>> = std::iter::once(shape("a", 2.5, 0.0))
+        .chain(std::iter::repeat_n(miss, 20))
+        .collect();
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    let hit = scored[0].metric;
+    let pool: f64 = scored[1..].iter().map(|s| s.metric).sum();
+    assert!(
+        hit > pool,
+        "one hit outweighs twenty misses: {hit} vs {pool}"
     );
 }
 

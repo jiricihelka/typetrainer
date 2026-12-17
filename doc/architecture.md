@@ -25,11 +25,14 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     far as a text is ever cut).
   - `select` — `Filter` (absolute categories/languages/include/exclude)
     + `RecoConfig` (five criteria, each a `Dial`: a target and a `Weight`
-    stop `off · advice · preference · requirement`), weighted sampling with
-    all-zero uniform fallback. Nothing in `RecoConfig` excludes a text:
-    `shape_score` (its `shape_terms` are the `length` and `difficulty`
-    contributions) decays quadratically away from each target and is added
-    onto a neutral `1`; the model-measured rows (`weakness`, `speed`,
+    stop `off · advice · preference · priority · requirement`), weighted
+    sampling with all-zero uniform fallback. Nothing in `RecoConfig` excludes
+    a text: `shape_score` (its `shape_terms` are the `length` and
+    `difficulty` contributions) decays quadratically away from each target
+    and is added onto a neutral `1`, while `shape_damp` multiplies a
+    `requirement` miss down towards a twentieth of its weight — the soft
+    filter that keeps a mass of far misses from out-sampling a hit; the
+    model-measured rows (`weakness`, `speed`,
     `novelty`) are weights the app hands to the stats kernel, which adds
     them as further terms of the same sum (`score::Prefs`, `score::Terms`).
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,

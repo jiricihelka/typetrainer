@@ -416,6 +416,12 @@ pub struct Candidate<'a> {
     pub length: f64,
     /// `difficulty` criterion's contribution, same shape as [`Self::length`].
     pub difficulty: f64,
+    /// The configuration's requirement damper for this slice
+    /// (`RecoConfig::shape_damp`): `1.0` unless a row is set to
+    /// `requirement` and the slice misses it, in which case well below `1`.
+    /// Multiplies the metric — the soft filter that keeps a far miss in the
+    /// pool but far behind any hit.
+    pub damp: f64,
     /// Char range of the slice inside the text.
     pub start: usize,
     /// Slice length in chars.
@@ -495,10 +501,14 @@ pub struct ScoredSlice<'a> {
 /// Each model layer normalizes over its own pool maximum, so a weight means
 /// the same strength on any corpus, and the sum hangs on a base of `1`: a
 /// slice no criterion wants still weighs `cool`, nothing is ever starved.
-/// With neither fit-driven row on, the kernel is not asked at all — a
-/// preference-only pick costs no fit. A cold pool (no attempts) gets zero
-/// weakness and zero speed, and a uniform novelty term, so its metric is
-/// `cool · (1 + shape)` exactly as a shape-only sampler would write it.
+/// The candidate's `damp` then multiplies the metric — the configuration's
+/// requirement damper, which is what stops a large mass of `requirement`
+/// misses from out-sampling the few slices that actually hit (an additive
+/// term alone loses that arithmetic). With neither fit-driven row on, the
+/// kernel is not asked at all — a preference-only pick costs no fit. A cold
+/// pool (no attempts) gets zero weakness and zero speed, and a uniform
+/// novelty term, so its metric is `cool · (1 + shape) · damp` exactly as a
+/// shape-only sampler would write it.
 #[must_use]
 pub fn selection_weights<'a>(
     cands: &[Candidate<'a>],
@@ -552,7 +562,7 @@ pub fn selection_weights<'a>(
         if max_nov > 0.0 {
             s.terms.nov = prefs.nov * nov_of(s.cand.text_id) / max_nov;
         }
-        s.metric = s.cool * (1.0 + s.terms.total());
+        s.metric = s.cool * (1.0 + s.terms.total()) * s.cand.damp;
     }
     scored
 }

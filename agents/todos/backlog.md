@@ -15,12 +15,17 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `doc/practice-stats.md`); plan: `plans/practice-stats.md`
 - [ ] `feat/recommendation-config` (runs on `feat/practice-stats`) — the
   filter overlay is a **recommendation configuration** now: five weighted
-  criteria (`off · advice · preference · requirement`) added into one metric
+  criteria (`off · advice · preference · priority · requirement`; a
+  `requirement` miss is dampened to a twentieth, so it is decisive yet
+  never a wall) added into one metric
   instead of range filters, every text cut into slices so a run is never an
   uncut text, and the criteria saved to `recommendation.json` — all five
   milestones done on the branch, awaiting owner review + merge together with
-  practice-stats (then the first tuning round on real history); docs:
-  `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
+  practice-stats (then the first tuning round on real history); the screen
+  is cursor-and-select now (`↑↓` cursor, `enter` picks; `shift`/`ctrl`
+  modifier steps — a live-terminal feel-check should confirm the modifiers
+  arrive, plain arrows work everywhere);
+  docs: `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
 - [ ] Scoped 2026-12-16 from the owner's `todo.md`, all three on
   `feat/practice-stats` (owner ruling: no further branches), in this order:
   `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free

@@ -35,6 +35,14 @@ pub const LENGTH_SPAN_RATIO: f64 = 0.5;
 pub const LENGTH_SPAN_MIN: f64 = 10.0;
 /// Difficulty falloff width, in characters per word.
 pub const DIFFICULTY_SPAN: f64 = 1.0;
+/// How hard a `requirement` row punishes a far miss: a text with no
+/// closeness at all keeps `1 - REQUIRE_DAMP` — a twentieth — of its weight.
+/// Soft, so a pool of only far texts still yields a pick, but decisive: one
+/// hit outweighs twenty equally cold far misses. (Owner ruling 2026-12-17,
+/// after a `requirement` length of 20 words kept offering 200+-word slices:
+/// the additive term alone loses to the sheer mass of mediocre candidates
+/// under proportional sampling.)
+pub const REQUIRE_DAMP: f64 = 0.95;
 
 /// How much one criterion counts.
 ///
@@ -55,8 +63,9 @@ pub enum Weight {
     /// a requirement.
     Priority,
     /// Near-mandatory: the largest weight, and still soft — a text that
-    /// misses every requirement outranks no text that hits one, but is
-    /// picked when nothing else exists.
+    /// misses every requirement is dampened by [`REQUIRE_DAMP`], so it
+    /// outranks no text that hits one, but is picked when nothing else
+    /// exists.
     Requirement,
 }
 
@@ -216,6 +225,35 @@ impl Dial {
             0.0
         }
     }
+
+    /// The multiplier a text pays on this row's account: `1.0` on a hit and
+    /// for every weight below [`Weight::Requirement`] — only a requirement
+    /// punishes a miss, and even a total miss keeps
+    /// `1 - REQUIRE_DAMP` of its weight, graded by the same [`falloff`]
+    /// shape the row adds with.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, Weight, REQUIRE_DAMP};
+    /// let req = Dial {
+    ///     weight: Weight::Requirement,
+    ///     target: 20.0,
+    /// };
+    /// assert_eq!(req.damp(20.0, 10.0), 1.0, "a hit pays nothing");
+    /// assert!((req.damp(4000.0, 10.0) - (1.0 - REQUIRE_DAMP)).abs() < 1e-12);
+    /// let pref = Dial {
+    ///     weight: Weight::Preference,
+    ///     ..req
+    /// };
+    /// assert_eq!(pref.damp(4000.0, 10.0), 1.0, "only a requirement damps");
+    /// ```
+    #[must_use]
+    pub fn damp(&self, value: f64, span: f64) -> f64 {
+        if self.weight == Weight::Requirement {
+            1.0 - REQUIRE_DAMP * (1.0 - falloff(value, self.target, span))
+        } else {
+            1.0
+        }
+    }
 }
 
 /// What a relevant text looks like: the five criteria the configuration
@@ -265,8 +303,9 @@ impl RecoConfig {
     }
 
     /// The part of a text's relevance its own properties decide: `1` plus the
-    /// weighted falloff of the two shape criteria. `1` when both are off, so
-    /// an untouched configuration weights every text alike.
+    /// weighted falloff of the two shape criteria, times the requirement
+    /// damper [`Self::shape_damp`]. `1` when both are off, so an untouched
+    /// configuration weights every text alike.
     ///
     /// ```
     /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
@@ -280,13 +319,24 @@ impl RecoConfig {
     /// let on_target = cfg.shape_score(60, 4.0);
     /// let far = cfg.shape_score(4000, 4.0);
     /// assert!(on_target > far, "a 4000-word run misses a 60-word target");
-    /// assert_eq!(far, 1.0, "out of reach = the neutral base, never below");
+    /// assert_eq!(far, 1.0, "a *preference* miss stops at the neutral base");
     /// assert_eq!(RecoConfig::default().shape_score(4000, 9.0), 1.0);
+    /// let req = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 60.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// assert!(
+    ///     req.shape_score(4000, 4.0) < 1.0,
+    ///     "a requirement miss falls below the base — dampened"
+    /// );
     /// ```
     #[must_use]
     pub fn shape_score(&self, words: usize, avg_word_len: f64) -> f64 {
         let (length, difficulty) = self.shape_terms(words, avg_word_len);
-        1.0 + length + difficulty
+        self.shape_damp(words, avg_word_len) * (1.0 + length + difficulty)
     }
 
     /// The same score split by row: the `length` and `difficulty` terms
@@ -322,13 +372,49 @@ impl RecoConfig {
         )
     }
 
+    /// The requirement damper for one text: [`Dial::damp`] over the two
+    /// shape rows, so only rows set to [`Weight::Requirement`] bite and a
+    /// text missing both pays both. It multiplies
+    /// [`RecoConfig::shape_score`] here and the stats scorer's metric there
+    /// (through [`crate`]'s candidate weight), which is what makes a
+    /// `requirement` decisive instead of merely loud.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight, REQUIRE_DAMP};
+    /// let cfg = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 20.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// assert_eq!(cfg.shape_damp(20, 4.0), 1.0, "a hit on the only req row");
+    /// assert!(
+    ///     (cfg.shape_damp(200, 4.0) - (1.0 - REQUIRE_DAMP)).abs() < 1e-12,
+    ///     "200 words against a 20-word requirement is a far miss"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn shape_damp(&self, words: usize, avg_word_len: f64) -> f64 {
+        let length = Dial {
+            target: self.length_target(),
+            ..self.length
+        };
+        let difficulty = Dial {
+            target: self.difficulty_target(),
+            ..self.difficulty
+        };
+        length.damp(words as f64, Self::length_span(length.target))
+            * difficulty.damp(avg_word_len, DIFFICULTY_SPAN)
+    }
+
     /// How long a practice run to offer: the length slider while it is on,
     /// otherwise the trial window.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "the clamped target is a word count inside 10..=500"
+        reason = "the clamped target is a word count inside 20..=200"
     )]
     pub fn slice_budget(&self, window_words: usize) -> usize {
         if self.length.weight.is_on() {

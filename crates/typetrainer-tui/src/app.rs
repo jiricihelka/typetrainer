@@ -617,6 +617,7 @@ impl App {
                     text_id: &entry.meta.id,
                     length,
                     difficulty,
+                    damp: self.config.shape_damp(s.words, entry.avg_word_len),
                     start: s.start,
                     len: s.len,
                 });

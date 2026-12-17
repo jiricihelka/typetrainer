@@ -50,10 +50,14 @@ Five named stops, no numbers to guess:
 | `requirement` | 2.5 | strongly, and still not a wall |
 
 Nothing is ever filtered out. A slice that misses every criterion keeps a
-base weight of `1` and can still be picked — a `requirement` miss makes it
-much less likely, not impossible. That is deliberate: a hard filter on a small
-library quietly starves the picker, and a pick you did not ask for is a
-cheaper mistake than a screen with nothing on it.
+base weight of `1` and can still be picked. A `requirement` miss pays twice:
+besides the (now small) additive term, the whole metric is multiplied by a
+**damper** — a total miss keeps only a twentieth of its weight — so a
+requirement is decisive even against a large mass of half-fitting slices,
+instead of merely loud. Still not a wall: a pool where everything misses is
+damped alike and a pick still happens. That is deliberate: a hard filter on
+a small library quietly starves the picker, and a pick you did not ask for
+is a cheaper mistake than a screen with nothing on it.
 
 ## The math
 
@@ -65,7 +69,8 @@ difficulty(σ)= w_difficulty · falloff(ch/word(t), target, 1.0)
 weakness(σ)  = w_weakness  · fit_w(σ) / max fit_w
 speed(σ)     = w_speed     · fit_v(σ) / max fit_v
 novelty(t)   = w_novelty   · nov(t) / max nov,   nov(t) = 1 / (1 + visits(t))
-metric(σ)    = cool(t) · (1 + length + difficulty + weakness + speed + novelty)
+damp(σ)      = Π over the rows set to requirement of (1 − 0.95 · (1 − falloff))
+metric(σ)    = cool(t) · (1 + length + difficulty + weakness + speed + novelty) · damp(σ)
 ```
 
 with `falloff(v, target, span) = exp(−((v − target)/span)²)` — a bell around
@@ -83,7 +88,11 @@ Why additive rather than multiplied: with weights as products, a
 other row; as terms, the same stops stay comparable, and a row you turned off
 is exactly absent (`0`) instead of silently rescaling the rest. When both
 model rows are off the model is not even asked — a preference-only pick costs
-no fit.
+no fit. The one exception is the `requirement` damper: a dart thrown
+proportionally at these metrics weighs one ideal slice against the summed
+mass of every mediocre one, and the additive term alone lost that fight —
+20-word requirements still served 200+-word slices. Punishing a far miss
+multiplicatively is what makes a requirement mean what it says.
 
 ## Where it is saved
 
@@ -118,8 +127,8 @@ length you want every session belongs in the command line.
 - Nothing you want ever appears: a row's weight is too strong relative to the
   others, or its target is off — move the target before the weight.
 - It keeps offering long runs when you asked for short ones: `length` is at
-  `advice`; try `preference`. The `window` row is the hard ceiling on what is
-  offered at all.
+  `advice`; raise it — `requirement` damps far misses to a twentieth. The
+  `window` row is the hard ceiling on what is offered at all.
 - You want to practise your mistakes and still see new material: `weakness`
   `requirement` with `novelty` at `advice`.
 - The why-line under the results banner names the row that won the pick

@@ -155,6 +155,7 @@ fn candidates(texts: &[(String, String)]) -> Vec<Candidate<'_>> {
                     text_id: id,
                     length: 0.0,
                     difficulty: 0.0,
+                    damp: 1.0,
                     start: s.start,
                     len: s.len,
                 })
@@ -329,6 +330,7 @@ fn score_slices_whole_corpus(b: &mut Bencher) {
                     text_id: id,
                     length: 0.0,
                     difficulty: 0.0,
+                    damp: 1.0,
                     start: s.start,
                     len: s.len,
                 })

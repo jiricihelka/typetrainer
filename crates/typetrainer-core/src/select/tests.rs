@@ -176,9 +176,66 @@ fn shape_score_prefers_the_target_but_never_excludes() {
         "a requirement miss loses to a hit"
     );
     assert!(
-        req.shape_score(100, 4.0) > 1.0,
-        "a reachable miss stays in the running — soft but crushing"
+        req.shape_score(4000, 4.0) <= 1.0 - REQUIRE_DAMP + 1e-9,
+        "a far miss is dampened to a twentieth of the neutral base"
     );
+    assert!(
+        req.shape_score(100, 4.0) > req.shape_score(4000, 4.0),
+        "the damper is graded — a near miss still outscores a far one"
+    );
+    assert!(
+        req.shape_score(100, 4.0) < cfg.shape_score(60, 4.0),
+        "a requirement miss, near or far, never outscores the hit"
+    );
+}
+
+#[test]
+fn requirement_damps_only_requirements() {
+    let damped = length_row(Weight::Requirement, 20.0);
+    let far = damped.shape_damp(200, 4.0);
+    assert!(
+        (far - (1.0 - REQUIRE_DAMP)).abs() < 1e-9,
+        "200 words against a 20-word requirement is a total miss"
+    );
+    assert_eq!(damped.shape_damp(20, 4.0), 1.0, "a hit pays nothing");
+    for w in [Weight::Advice, Weight::Preference, Weight::Priority] {
+        assert_eq!(
+            length_row(w, 20.0).shape_damp(200, 4.0),
+            1.0,
+            "{w:?} never damps — only requirement punishes"
+        );
+    }
+    assert_eq!(
+        length_row(Weight::Off, 20.0).shape_damp(200, 4.0),
+        1.0,
+        "an off row is invisible"
+    );
+}
+
+#[test]
+fn one_hit_beats_a_mass_of_far_misses() {
+    // The owner's complaint (2026-12-17): a length requirement of 20 words
+    // still served 200+-word slices, because proportional sampling weighs
+    // one hit against the summed mass of every far candidate. The damper
+    // must make a single hit outweigh twenty far misses put together.
+    let cfg = length_row(Weight::Requirement, 20.0);
+    let hit = cfg.shape_score(22, 4.0);
+    let miss = cfg.shape_score(200, 4.0);
+    assert!(
+        hit > 20.0 * miss,
+        "one hit outweighs twenty misses: {hit} vs {miss}"
+    );
+    let mut weights = vec![miss; 20];
+    let hit_idx = weights.len();
+    weights.push(hit);
+    let mut rng = SmallRng::seed_from_u64(7);
+    let mut hits = 0;
+    for _ in 0..200 {
+        if weighted_sample(&weights, &mut rng) == Some(hit_idx) {
+            hits += 1;
+        }
+    }
+    assert!(hits > 100, "the hit should take most darts, got {hits}/200");
 }
 
 #[test]
