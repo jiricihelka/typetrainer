@@ -259,7 +259,7 @@ fn long_paragraphs_wrap_at_spaces() {
 #[test]
 fn long_word_breaks_mid_word_instead_of_panicking() {
     let app = app_on(&format!("s {} ", "x".repeat(300)));
-    let buf = buffer(&app, 40, 12);
+    let buf = buffer(&app, 40, 14);
     let rows = lines(&buf);
     let xs = rows.iter().filter(|l| l.contains('x')).count();
     assert!(
@@ -489,7 +489,10 @@ fn end_screen_lists_misspelled_words_and_avg_line() {
         "the slip is listed:\n{screen}"
     );
     assert!(screen.contains("speed"), "{screen}");
-    assert!(screen.contains("avg"), "average line legend:\n{screen}");
+    assert!(
+        screen.contains("avg") && !screen.contains("5 s avg"),
+        "the average is titled, and no legend box floats over the plot:\n{screen}"
+    );
     assert!(
         screen.contains("books/en/t · cc0-1.0"),
         "provenance line (id · license):\n{screen}"

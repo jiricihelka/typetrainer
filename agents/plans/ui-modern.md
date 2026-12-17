@@ -19,7 +19,7 @@ guessing. Owner scope (2026-12-16): whole app, tokens first; VHS tapes.
 | 2 | Theme tokens: `ui/theme.rs` owns the palette; no literal `Color::*` left in `ui.rs` | done |
 | 3 | Shell: a tab bar replacing the Practice/Config two-state switch, one panel/footer language everywhere | done |
 | 4 | Criteria rows as gauges: segmented weight stops, target needle + numeric read-out | done |
-| 5 | Practice / results / help restyle, then a screenshot review round per screen | planned |
+| 5 | Practice / results / help restyle, then a screenshot review round per screen | done |
 
 Cross-plan order on `feat/practice-stats`: **M1 → edit-model M1–M5 → this M2–M5
 → source-selection**. M1 is first because every later change should be looked
@@ -106,10 +106,10 @@ commits):
       → landed: `gauge_line`/`needle` in `ui.rs`, `Weight::stop()` in core,
       `Theme::gauge_track` role; `▸` + the words carry focus and value without
       any colour.
-- [ ] M5: restyle practice (panel, word bar, progress), the results banner,
+- [x] M5: restyle practice (panel, word bar, progress), the results banner,
       the speed chart and help; re-run the tapes after each screen; keep
       every `ui/tests.rs` fixture green, extending them to assert the new
-      tab titles.
+      tab titles. → landed; see *What M5 put in place* below.
 - [ ] Gate per milestone: `cargo fmt --all --check`, `clippy --workspace
       --all-targets -- -D warnings`, `test --workspace`; `nix flake check`
       before the plan closes.
@@ -186,6 +186,32 @@ weight stops fill `▰` up to `Weight::stop()` (core gained that index beside
 `label`/`next`). `Theme::gauge_track` is the empty half of every gauge. Focus
 is `▸` + bold, values are always also words — nothing here needs colour to be
 read. `reco_rows_are_gauges_needle_and_stops` pins the shape language.
+
+## What M5 put in place (2026-12-17)
+
+The practice tab now sizes itself to the run (M1 finding 2): `draw_practice`
+wraps the text once and gives the panel the rows it needs — stats 3, gauge 1
+and word bar 3 stay fixed, a gap row exists only while the text still fits
+with it, and the panel keeps a floor of 3 rows so even a 12-row terminal gets
+a border with room inside rather than a shrinking `Layout` eating the text
+first. A run longer than the panel scrolls with the cursor line *centred*,
+the way a modern typing view holds the line being typed.
+
+Truncation became a visible act (M1 finding 4): `ellipsize` cuts with `…` and
+guards the results provenance line (atlas-width aware — it takes the panel's
+inner width), the config history path and the help history path.
+
+The results chart lost the ratatui legend altogether (M1 finding 5): only
+*named* datasets get legend rows, so nothing is named, no box floats over the
+plot, and the hand-drawn average line runs the graph's full width instead of
+dodging the box. Everything the chart says about itself is its title:
+`speed · avg 696 wpm` — and the progress gauge answers "how far" on its own
+now, with the percent inside the bar.
+
+The screenshot round also caught what fixtures had not: at a 12-row terminal
+the first hug layout left the panel with *zero* text rows (a shrinking
+`Min` squeezed it), so heights are arithmetic and `long_word_breaks_mid_word`
+holds the tiny-terminal case.
 
 ## Notes / open questions
 

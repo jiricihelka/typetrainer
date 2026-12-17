@@ -195,20 +195,40 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
 
 /// The typing screen: minimal keys, so the footer shows only the route out.
 fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
+    // Wrap once for the tab: the panel is exactly as tall as the text needs
+    // (M1 finding 2 — a 30-row border around four lines is a void, not a
+    // panel), and the word bar stays pinned to the bottom.
+    let inner_w = usize::from(area.width.saturating_sub(2));
+    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme);
+    // Heights decided arithmetically, never left to a shrinking `Layout`:
+    // stats 3 + gauge 1 + word bar 3 are fixed, and the gap row exists only
+    // when the text still fits with it — on a tiny terminal the panel keeps
+    // its floor instead of being squeezed to a border with no room inside.
+    let room = area.height.saturating_sub(7);
+    let want = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(2);
+    let want = want.max(3);
+    let gap = u16::from(want.saturating_add(1) <= room);
+    let panel_h = want.min(room.saturating_sub(gap));
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
             Constraint::Length(1),
-            Constraint::Min(5),
+            Constraint::Length(panel_h),
+            Constraint::Length(gap),
             Constraint::Length(3),
         ])
         .split(area);
 
     frame.render_widget(stats_panel(app), chunks[0]);
     frame.render_widget(progress_bar(app), chunks[1]);
-    frame.render_widget(practice_panel(app, chunks[2]), chunks[2]);
-    frame.render_widget(typed_bar(app, chunks[3]), chunks[3]);
+    frame.render_widget(
+        practice_panel(app, lines, cursor_line, chunks[2]),
+        chunks[2],
+    );
+    frame.render_widget(typed_bar(app, chunks[4]), chunks[4]);
     if app.session.is_finished() && app.overlay == Overlay::None {
         draw_results(frame, app, area);
     }
@@ -251,7 +271,7 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     constraints.extend([Constraint::Min(5), Constraint::Length(miss_h)]);
     let chunks = Layout::vertical(constraints).split(inner);
     frame.render_widget(result_headline(app), chunks[0]);
-    frame.render_widget(text_provenance(app), chunks[1]);
+    frame.render_widget(text_provenance(app, usize::from(inner.width)), chunks[1]);
     frame.render_widget(personal_best(app).unwrap_or_default(), chunks[2]);
     let base = if let Some(w) = &app.why {
         frame.render_widget(why_line(w, &app.theme), chunks[3]);
@@ -321,9 +341,23 @@ fn miss_height(app: &App, width: usize) -> u16 {
     rows.saturating_add(2)
 }
 
+/// Fit `text` into `width` columns, cutting on a **visible** edge: M1
+/// finding 4 — values chopped at the panel border read as content that
+/// simply ends, so an overlong value has to arrive with an ellipsis.
+fn ellipsize(text: String, width: usize) -> String {
+    if text.chars().count() <= width || width < 2 {
+        return text;
+    }
+    let mut cut: String = text.chars().take(width - 1).collect();
+    cut.push('…');
+    cut
+}
+
 /// One dim line naming the text and its origin (corpus metadata):
-/// `id · author · license · source`, skipping what the entry lacks.
-fn text_provenance(app: &App) -> Paragraph<'static> {
+/// `id · author · license · source`, skipping what the entry lacks. The
+/// attribution URL is the longest thing on the results screen, so it is the
+/// one that gets the ellipsis treatment.
+fn text_provenance(app: &App, width: usize) -> Paragraph<'static> {
     let entry = app
         .corpus
         .entries()
@@ -336,7 +370,7 @@ fn text_provenance(app: &App) -> Paragraph<'static> {
         parts.extend(entry.meta.source.iter().cloned());
     }
     Paragraph::new(Line::from(Span::styled(
-        parts.join(" · "),
+        ellipsize(parts.join(" · "), width),
         app.theme.muted(),
     )))
 }
@@ -428,14 +462,18 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
     )
 }
 
-/// The run's progress as a bar: the filled part in the gauge ink, the label and
-/// the unfilled remainder in the palette's quiet ink.
+/// The run's progress as a bar: the filled part in the gauge ink, the label
+/// and the unfilled remainder in the palette's quiet ink. The percentage
+/// rides inside the bar so the strip answers "how far" without a second
+/// read-out next to it.
 fn progress_bar(app: &App) -> Gauge<'static> {
+    let ratio = app.session.progress();
     Gauge::default()
         .use_unicode(true)
         .gauge_style(app.theme.gauge_fill())
         .style(app.theme.muted())
-        .ratio(app.session.progress())
+        .label(format!("{:.0}%", ratio * 100.0))
+        .ratio(ratio)
 }
 
 /// Style of one character: the cursor is the bold reversed block on the
@@ -528,11 +566,19 @@ fn wrapped_lines(session: &Session, width: usize, th: &Theme) -> (Vec<Line<'stat
     (rows.into_iter().map(Line::from).collect(), cursor_line)
 }
 
-fn practice_panel(app: &App, area: Rect) -> Paragraph<'static> {
-    let inner_w = usize::from(area.width.saturating_sub(2));
+fn practice_panel(
+    app: &App,
+    lines: Vec<Line<'static>>,
+    cursor_line: usize,
+    area: Rect,
+) -> Paragraph<'static> {
     let inner_h = usize::from(area.height.saturating_sub(2)).max(1);
-    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme);
-    let first = cursor_line.saturating_sub(inner_h.saturating_sub(2).max(1));
+    // A run that does not fit scrolls with the cursor line *centred* in the
+    // panel — the way a modern typing view holds the line being typed —
+    // instead of pinned to its bottom edge.
+    let first = cursor_line
+        .saturating_sub(inner_h / 2)
+        .min(lines.len().saturating_sub(inner_h));
     let visible: Vec<Line<'static>> = lines.into_iter().skip(first).take(inner_h).collect();
     Paragraph::new(visible).block(panel(app).title(" practice "))
 }
@@ -556,44 +602,27 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let y_max = (series.iter().copied().fold(avg, f64::max) * 1.1).max(10.0);
     let dim = app.theme.muted();
     let avg_line = app.theme.chart_avg();
-    // The average rides the title, not the legend: `Chart` hides a legend
-    // that does not fit its graph, and on short frames that used to swallow
-    // the only read-out of the run's average.
-    let name = "wpm · 5 s avg".to_owned();
-    // `paint_avg_line` dodges the legend box; its size follows the datasets,
-    // so the empty second name is part of the geometry, not decoration.
-    let names = vec![name.clone(), String::new()];
     let y_labels = vec![
         Span::raw("0"),
         Span::raw(format!("{:.0}", y_max / 2.0)),
         Span::raw(format!("{y_max:.0}")),
     ];
-    let no_points: &[(f64, f64)] = &[];
+    // No dataset is named, so ratatui draws no legend (only named datasets
+    // get a legend row) — and nothing floats over the plot, M1 finding 5.
+    // Everything the chart says about itself rides the title.
     let datasets = vec![
         Dataset::default()
-            .name(name.clone())
             .marker(Marker::Braille)
             .graph_type(GraphType::Area)
             .fill_to_y(0.0)
             .style(app.theme.chart_speed())
             .data(&points),
-        // Kept for nothing but the legend entry when it *does* fit — the
-        // line itself is painted over the chart by `paint_avg_line` (a
-        // `Chart` dataset always lands on one braille sub-row).
-        Dataset::default()
-            .name(String::new())
-            .marker(Marker::Braille)
-            .style(avg_line)
-            .data(no_points),
     ];
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
             Span::raw(" speed "),
             Span::styled(format!("· avg {avg:.0} wpm "), dim),
         ])))
-        // Always show the legend, even on small screens (Min is the
-        // "always show" exception to the ratio-based hiding).
-        .hidden_legend_constraints((Constraint::Min(0), Constraint::Min(0)))
         .x_axis(
             Axis::default()
                 .style(dim)
@@ -607,15 +636,7 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
                 .labels(y_labels.clone()),
         );
     frame.render_widget(chart, area);
-    paint_avg_line(
-        frame.buffer_mut(),
-        area,
-        &y_labels,
-        &names,
-        y_max,
-        avg,
-        avg_line,
-    );
+    paint_avg_line(frame.buffer_mut(), area, &y_labels, y_max, avg, avg_line);
 }
 
 /// Paint the average-WPM line by hand: one row of `⠶` (braille dots
@@ -626,7 +647,6 @@ fn paint_avg_line(
     buf: &mut Buffer,
     area: Rect,
     y_labels: &[Span],
-    names: &[String],
     y_max: f64,
     avg: f64,
     style: Style,
@@ -653,24 +673,7 @@ fn paint_avg_line(
         .count()
         .saturating_sub(1);
     let row = graph_y + u16::try_from(row).unwrap_or(graph_h - 1);
-    // Legend floats over the graph at the top-right (names + 2 padding),
-    // but `Chart` hides it when the graph is shorter or narrower than it
-    // (same condition as `Chart::layout`) — only dodge it when shown.
-    let legend_w = names
-        .iter()
-        .map(|n| n.chars().count())
-        .max()
-        .unwrap_or(0)
-        .saturating_add(2);
-    let legend_w = u16::try_from(legend_w).unwrap_or(graph_w);
-    let legend_h = u16::try_from(names.len())
-        .unwrap_or(u16::MAX)
-        .saturating_add(2);
-    let mut end = area.x.saturating_add(area.width);
-    if legend_w <= graph_w && legend_h <= graph_h && row < graph_y.saturating_add(legend_h) {
-        end = end.saturating_sub(legend_w.min(graph_w));
-    }
-    for x in graph_x..end.max(graph_x) {
+    for x in graph_x..area.x.saturating_add(area.width) {
         buf[(x, row)].set_symbol("⠶").set_style(style);
     }
 }
@@ -739,8 +742,9 @@ fn config_panel(app: &App) -> Paragraph<'static> {
     // Where the store is and how much it holds (fresh users see 0).
     let store = match persist_path_note() {
         Some(path) => format!(
-            "  history: {} attempts · {path} · --reset-history clears",
-            app.attempts.len()
+            "  history: {} attempts · {} · --reset-history clears",
+            app.attempts.len(),
+            ellipsize(path, 34)
         ),
         None => format!(
             "  history: {} attempts (store disabled)",
@@ -1113,7 +1117,11 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     ];
     if let Some(path) = persist_path_note() {
         lines.push(Line::from(Span::styled(
-            format!("  history: {} attempts · {path}", app.attempts.len()),
+            format!(
+                "  history: {} attempts · {}",
+                app.attempts.len(),
+                ellipsize(path, 34)
+            ),
             dim,
         )));
     }

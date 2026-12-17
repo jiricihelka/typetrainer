@@ -25,9 +25,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `feat/practice-stats` (owner ruling: no further branches), in this order:
   `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free
   editing, finish gate, keystroke progress, corpus section tags) ✅ →
-  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges) ← next →
-  `plans/source-selection.md` (sources tab, per-kind profiles). The rest of
-  that todo file (history tab, text→slice tree tab) stays unscheduled. Owner:
+  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges, restyle) ✅ →
+  `plans/source-selection.md` (sources tab, per-kind profiles) ← next. The
+  rest of that todo file (history tab, text→slice tree tab) stays unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
   a typo kept and finished-around, `Ctrl-D` in a time trial).
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
