@@ -309,6 +309,9 @@ fn reco_screen_edits_and_commits() {
     press(&mut app, KeyCode::Esc); // to config
     press(&mut app, KeyCode::Char('f'));
     assert_eq!(app.overlay, Overlay::Reco);
+    press(&mut app, KeyCode::Left); // unselected: the slider does not answer
+    assert_eq!(app.draft.window_words, 60, "arrows walk, they do not edit");
+    press(&mut app, KeyCode::Enter); // select the window row
     press(&mut app, KeyCode::Left); // window row: 60 -> 50
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.overlay, Overlay::None);
@@ -319,14 +322,23 @@ fn reco_screen_edits_and_commits() {
         RecoConfig::default(),
         "untouched criteria keep their weights"
     );
-    // Tab onto the length row: its slider moves, its weight climbs, esc applies.
+    // Cursor down to the length row, enter selects it at `preference`, the
+    // slider moves, esc applies.
     press(&mut app, KeyCode::Char('f'));
-    press(&mut app, KeyCode::Tab);
-    for _ in 0..3 {
-        press(&mut app, KeyCode::Right); // 60 -> 90 words
-    }
-    press(&mut app, KeyCode::Up);
-    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.length.weight,
+        Weight::Preference,
+        "selecting an off row starts it at preference"
+    );
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right); // 60 -> 90 words
+    press(&mut app, KeyCode::Up); // relevance, not the cursor: preference -> priority
+    assert_eq!(app.draft.cfg.length.weight, Weight::Priority);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.length.weight, Weight::Preference);
     assert_eq!(app.draft.window_words, 50, "the window row was left alone");
     press(&mut app, KeyCode::Esc);
     assert!(
@@ -336,6 +348,79 @@ fn reco_screen_edits_and_commits() {
     );
     assert_eq!(app.config.length.weight, Weight::Preference);
     assert_eq!(app.config.novelty.weight, Weight::Off, "still off");
+}
+
+#[test]
+fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Enter); // select the window row
+    let press_mods = |app: &mut App, code: KeyCode, mods: KeyModifiers| {
+        app.on_key(KeyEvent::new(code, mods));
+    };
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::NONE); // 60 + 10
+    assert_eq!(app.draft.window_words, 70);
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // + 2
+    assert_eq!(app.draft.window_words, 72);
+    press_mods(&mut app, KeyCode::Left, KeyModifiers::CONTROL); // - 30
+    assert_eq!(app.draft.window_words, 42);
+    // Clamped into the shared 20–200 axis.
+    for _ in 0..10 {
+        press_mods(&mut app, KeyCode::Right, KeyModifiers::CONTROL);
+    }
+    assert_eq!(app.draft.window_words, 200, "the axis tops out at 200");
+    // Length shares the axis and the steps; difficulty runs 3–9 ch/word.
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // 60 + 2 words
+    assert!(
+        (app.draft.cfg.length.target - 62.0).abs() < 1e-9,
+        "shift is a fifth of a bar char: {}",
+        app.draft.cfg.length.target
+    );
+    press(&mut app, KeyCode::Enter); // deselect — the cursor is free again
+    press(&mut app, KeyCode::Down); // difficulty row
+    press(&mut app, KeyCode::Enter);
+    let before = app.draft.cfg.difficulty.target;
+    press(&mut app, KeyCode::Right); // + 0.5 ch/word
+    assert!(
+        (app.draft.cfg.difficulty.target - (before + 0.5)).abs() < 1e-9,
+        "a plain arrow is half a character: {}",
+        app.draft.cfg.difficulty.target
+    );
+}
+
+#[test]
+fn selecting_keeps_the_level_and_frees_the_cursor() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down); // onto weakness, on by default
+    press(&mut app, KeyCode::Enter); // select — already on, level untouched
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    press(&mut app, KeyCode::Enter); // deselect, keeping the level
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Priority,
+        "deselecting is not switching off"
+    );
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Up); // the cursor answers now: 3 → 2 → 1 → 0
+    }
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    press(&mut app, KeyCode::Enter); // window row: select for its slider
+    press(&mut app, KeyCode::Left);
+    assert_eq!(
+        app.draft.window_words, 50,
+        "the cursor walked to the window"
+    );
 }
 
 #[test]
@@ -641,9 +726,14 @@ fn the_window_row_recuts_the_current_text() {
     assert_eq!(app.trial.text, "aa bb", "cut to the 2-word window");
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('f'));
-    press(&mut app, KeyCode::Up); // window row: 2 → 12 words
+    press(&mut app, KeyCode::Enter); // select the window row — its 2 is off-axis
+    assert_eq!(
+        app.draft.window_words, 20,
+        "a sub-axis window loads clamped"
+    );
+    press(&mut app, KeyCode::Right); // 20 → 30 words
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.window_words, 12, "the row committed");
+    assert_eq!(app.window_words, 30, "the row committed");
     assert_eq!(
         app.trial.text, "aa bb\n\ncc dd\n\nee ff",
         "applying the configuration re-cuts the run in hand"
@@ -656,9 +746,12 @@ fn weight_keys_walk_the_five_stops() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('f'));
     for _ in 0..3 {
-        press(&mut app, KeyCode::Tab); // window → length → difficulty → weakness
+        press(&mut app, KeyCode::Down); // window → length → difficulty → weakness
     }
     let before = app.draft.cfg.weakness;
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.draft.cfg.weakness, before, "unselected, nothing edits");
+    press(&mut app, KeyCode::Enter); // select the weakness row
     press(&mut app, KeyCode::Right);
     assert_eq!(app.draft.cfg.weakness, before, "a model row has no slider");
     press(&mut app, KeyCode::Up);
@@ -688,11 +781,15 @@ fn weight_keys_walk_the_five_stops() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.draft.cfg.weakness.weight,
-        Weight::Off,
-        "enter toggles off"
+        Weight::Preference,
+        "deselecting keeps the level"
     );
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference, "and on");
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Preference,
+        "and selecting an on row does not move it"
+    );
     press(&mut app, KeyCode::Esc);
     assert_eq!(
         app.config.weakness.weight,

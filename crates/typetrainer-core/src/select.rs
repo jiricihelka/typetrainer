@@ -15,18 +15,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::corpus::{Corpus, TextEntry};
 
-/// Length slider axis, in words of practice text.
-pub const LENGTH_MIN: f64 = 10.0;
+/// Trial-window slider axis, in words: how much text one run shows.
+pub const WINDOW_MIN: usize = 20;
+/// Upper end of the trial-window slider axis.
+pub const WINDOW_MAX: usize = 200;
+/// Length slider axis, in words of practice text. The window and the
+/// length share the 20–200 axis so both sliders read and move the same way.
+pub const LENGTH_MIN: f64 = 20.0;
 /// Upper end of the length slider axis.
-pub const LENGTH_MAX: f64 = 500.0;
-/// One `←`/`→` step of the length slider.
-pub const LENGTH_STEP: f64 = 10.0;
+pub const LENGTH_MAX: f64 = 200.0;
 /// Difficulty slider axis, in average characters per word.
 pub const DIFFICULTY_MIN: f64 = 3.0;
 /// Upper end of the difficulty slider axis.
 pub const DIFFICULTY_MAX: f64 = 9.0;
-/// One `←`/`→` step of the difficulty slider.
-pub const DIFFICULTY_STEP: f64 = 0.1;
 /// Length falloff width as a fraction of the target (so a 100-word target
 /// forgives roughly as much as a 20-word target is tight about).
 pub const LENGTH_SPAN_RATIO: f64 = 0.5;
@@ -355,7 +356,20 @@ impl RecoConfig {
     /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
     /// the note and practices on the defaults.
     pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str::<Saved>(src).map(Self::from)
+        serde_json::from_str::<Saved>(src)
+            .map(Self::from)
+            .map(|mut cfg| {
+                cfg.clamp_axes();
+                cfg
+            })
+    }
+
+    /// Bring slider targets back onto their axes. A file written under an
+    /// older, wider range loads sane: a target out of range clamps, nothing
+    /// errors.
+    pub fn clamp_axes(&mut self) {
+        self.length.target = self.length.target.clamp(LENGTH_MIN, LENGTH_MAX);
+        self.difficulty.target = self.difficulty.target.clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
     }
 
     /// Render the configuration for disk, pretty-printed: the file is meant

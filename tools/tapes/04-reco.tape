@@ -1,6 +1,8 @@
-# typetrainer — the recommendation configuration (`Esc` then `f`): five rows of
-# weighted criteria. Tab lands on the length row and a couple of nudges make
-# one row active, so the image shows both an off row and a live one.
+# typetrainer — the recommendation configuration (`Esc` then `f`): a cursor
+# and select screen. The cursor walks down to the length row, enter selects it
+# (starting it at `preference`), the slider moves and the relevance climbs to
+# `requirement`, so the image shows a selected row with its help line next to
+# off rows.
 Set Width 1000
 Set Height 620
 Set FontSize 14
@@ -16,7 +18,9 @@ Escape
 Sleep 0.4s
 Type "f"
 Sleep 0.6s
-Tab
+Down
+Sleep 0.2s
+Enter
 Sleep 0.2s
 Right 8
 Sleep 0.2s

@@ -21,15 +21,21 @@ property of the text: a slice's vocabulary is its text's vocabulary.)
 
 | Row | Measures | Target | Starts at |
 | --- | --- | --- | --- |
-| `window` | longest run to offer | words | `--window-words` (60) |
-| `length` | the run's own word count | words | off, 60 |
-| `difficulty` | average characters per word | chars/word | off, 5.0 |
+| `window` | longest run to offer | words, 20–200 | `--window-words` (60) |
+| `length` | the run's own word count | words, 20–200 | off, 60 |
+| `difficulty` | average characters per word | chars/word, 3–9 | off, 5.0 |
 | `weakness` | how often you mistype situations in the run | — | preference |
 | `speed` | how much slower than usual you are there | — | preference |
 | `novelty` | texts you have never finished | — | off |
 
-Keys: `tab` row · `←/→` target (`↑/↓` weight on the three model rows) ·
-`↑/↓` weight · `enter` toggles that row off and back on · `esc` applies.
+Keys: `↑/↓` move the cursor, `enter` selects the row under it (a row at
+`off` starts at `preference`); `enter` again deselects it and keeps the
+level. On a selected row the arrows change meaning: `↑/↓` set its relevance,
+`←/→` its slider — a plain arrow moves the needle one character of the bar,
+`shift` a fifth of one and `ctrl` three, rounded per axis to 10 / 2 / 30
+words and 0.5 / 0.1 / 1.5 ch/word. `esc` applies. The keys that matter are
+always in the footer, and a selected row explains itself at the bottom of
+the window.
 
 ## Weights
 

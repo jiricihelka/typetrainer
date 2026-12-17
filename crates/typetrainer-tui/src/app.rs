@@ -7,8 +7,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, DIFFICULTY_STEP, Filter, LENGTH_MAX, LENGTH_MIN, LENGTH_STEP,
-    RecoConfig, select, weighted_sample,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, WINDOW_MAX,
+    WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
@@ -93,11 +93,41 @@ pub struct Draft {
     /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
     /// [`RecoConfig::rows`] order.
     pub row: usize,
+    /// Whether the row under the cursor is *selected* — `enter` toggles it,
+    /// and only a selected row answers the arrows: `↑`/`↓` move its
+    /// relevance, `←`/`→` its slider. Unselected, the arrows walk the cursor.
+    pub edit: bool,
 }
 
 /// Consecutive shifted-letter misses that suggest the user has Caps Lock
 /// on (raw-mode terminals expose no real caps state, hence the heuristic).
 const CAPS_STREAK: u32 = 3;
+
+/// One plain `←`/`→` on the window and length sliders, in words: one
+/// character of the bar — the 20–200 axis over a bar of about that width —
+/// rounded to a nice number; `shift` a fifth of one, `ctrl` three.
+fn words_step(mods: KeyModifiers) -> u32 {
+    if mods.intersects(KeyModifiers::SHIFT) {
+        2
+    } else if mods.intersects(KeyModifiers::CONTROL) {
+        30
+    } else {
+        10
+    }
+}
+
+/// The same bar arithmetic on the difficulty axis (3–9 characters per
+/// word): one plain step is half a character, `shift` a fifth of that and
+/// `ctrl` three steps.
+fn difficulty_step(mods: KeyModifiers) -> f64 {
+    if mods.intersects(KeyModifiers::SHIFT) {
+        0.1
+    } else if mods.intersects(KeyModifiers::CONTROL) {
+        1.5
+    } else {
+        0.5
+    }
+}
 
 /// Weeks of history the stats overlay's trend covers.
 const TREND_WEEKS: usize = 8;
@@ -250,6 +280,7 @@ impl App {
                 window_words,
                 cfg: config,
                 row: 0,
+                edit: false,
             },
             history: Vec::new(),
             attempts: Vec::new(),
@@ -310,7 +341,7 @@ impl App {
     /// under the tab bar does.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
-            Overlay::Reco => self.on_reco_key(key.code),
+            Overlay::Reco => self.on_reco_key(key),
             Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
@@ -402,7 +433,15 @@ impl App {
             KeyCode::Char('p') => self.prev_text(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
-            KeyCode::Char('f') => self.overlay = Overlay::Reco,
+            KeyCode::Char('f') => {
+                self.draft = Draft {
+                    window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
+                    cfg: self.config,
+                    row: 0,
+                    edit: false,
+                };
+                self.overlay = Overlay::Reco;
+            }
             KeyCode::Char('s') => self.open_stats(),
             _ => {}
         }
@@ -643,22 +682,44 @@ impl App {
         self.load_entry(&id);
     }
 
-    /// Configuration screen keys: `Tab`/`Shift-Tab` pick the row, `←`/`→` move
-    /// its slider, `↑`/`↓` set its weight (`off · advice · preference ·
-    /// priority · requirement`), `enter` toggles it, `esc` applies. The window
-    /// row has no weight, so there the arrows step the window instead.
-    fn on_reco_key(&mut self, code: KeyCode) {
-        let rows = self.config.rows().len() + 1;
-        match code {
-            KeyCode::Tab => self.draft.row = (self.draft.row + 1) % rows,
-            KeyCode::BackTab => self.draft.row = (self.draft.row + rows - 1) % rows,
+    /// Configuration screen keys: `↑`/`↓` walk the cursor over the rows,
+    /// `enter` selects the row under the cursor (a criterion that was off is
+    /// selected at `preference`) or deselects it, keeping its level. On a
+    /// selected row the arrows change meaning: `↑`/`↓` walk its five relevance
+    /// stops (`off · advice · preference · priority · requirement`), `←`/`→`
+    /// step its slider. `esc` applies and closes. Unselected, the slider keys
+    /// do nothing; the window row has no relevance, so there `↑`/`↓` always
+    /// walk the cursor.
+    fn on_reco_key(&mut self, key: KeyEvent) {
+        match key.code {
             KeyCode::Esc => self.commit_config(),
-            KeyCode::Enter => self.toggle_weight(),
-            KeyCode::Up | KeyCode::Down => self.nudge_weight(matches!(code, KeyCode::Up)),
-            KeyCode::Left | KeyCode::Char('-') => self.nudge_value(-1),
-            KeyCode::Right | KeyCode::Char('+') => self.nudge_value(1),
+            KeyCode::Enter => self.toggle_select(),
+            KeyCode::Up | KeyCode::Down => {
+                let up = key.code == KeyCode::Up;
+                if self.draft.edit && self.criterion().is_some() {
+                    self.nudge_weight(up);
+                } else {
+                    self.move_cursor(up);
+                }
+            }
+            KeyCode::Left | KeyCode::Char('-') if self.draft.edit => {
+                self.nudge_value(false, key.modifiers);
+            }
+            KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
+                self.nudge_value(true, key.modifiers);
+            }
             _ => {}
         }
+    }
+
+    /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
+    fn move_cursor(&mut self, up: bool) {
+        let rows = self.config.rows().len() + 1;
+        self.draft.row = if up {
+            (self.draft.row + rows - 1) % rows
+        } else {
+            (self.draft.row + 1) % rows
+        };
     }
 
     /// The criterion the cursor is on (`None` on the window row).
@@ -666,48 +727,57 @@ impl App {
         self.draft.row.checked_sub(1)
     }
 
-    /// `enter`: off ↔ preference on the criterion under the cursor.
-    fn toggle_weight(&mut self) {
-        if let Some(idx) = self.criterion()
-            && let Some(weight) = self.draft.cfg.weight_of(idx)
+    /// `enter`: select the row under the cursor — a criterion at `off` is
+    /// selected at `preference`, the smallest real want — or deselect it,
+    /// keeping whatever level it was at. Selecting the window row is legal:
+    /// it has no relevance, only the slider to edit.
+    fn toggle_select(&mut self) {
+        self.draft.edit = !self.draft.edit;
+        if self.draft.edit
+            && let Some(idx) = self.criterion()
+            && self.draft.cfg.rows()[idx].1.weight == Weight::Off
         {
-            self.draft.cfg.set_weight(idx, weight.toggled());
+            self.draft.cfg.set_weight(idx, Weight::Preference);
         }
     }
 
-    /// `↑`/`↓`: one stop along the five weight stops; on the window row the
-    /// same keys grow or shrink the trial window.
+    /// Selected `↑`/`↓`: one stop along the five relevance stops. Only
+    /// criteria have a relevance — the window row never reaches here.
     fn nudge_weight(&mut self, up: bool) {
-        match self.criterion() {
-            Some(idx) => {
-                let weight = self.draft.cfg.rows()[idx].1.weight;
-                let next = if up { weight.next() } else { weight.prev() };
-                self.draft.cfg.set_weight(idx, next);
-            }
-            None => {
+        if let Some(idx) = self.criterion() {
+            let weight = self.draft.cfg.rows()[idx].1.weight;
+            let next = if up { weight.next() } else { weight.prev() };
+            self.draft.cfg.set_weight(idx, next);
+        }
+    }
+
+    /// Selected `←`/`→`: one step of the row's slider. A plain arrow moves
+    /// the needle one character of the bar, `shift` a fifth of one and `ctrl`
+    /// three — each axis rounds that bar arithmetic to nice numbers, so every
+    /// bar behaves the same way (owner key map, 2026-12-17). The window and
+    /// length rows share the 20–200 word axis; the model-driven rows have no
+    /// slider, only a relevance.
+    fn nudge_value(&mut self, up: bool, mods: KeyModifiers) {
+        match self.draft.row {
+            0 => {
+                let clamped = self.draft.window_words.clamp(WINDOW_MIN, WINDOW_MAX);
+                let step = words_step(mods) as usize;
                 self.draft.window_words = if up {
-                    (self.draft.window_words + 10).min(400)
+                    clamped.saturating_add(step).min(WINDOW_MAX)
                 } else {
-                    self.draft.window_words.saturating_sub(10).max(10)
+                    clamped.saturating_sub(step).max(WINDOW_MIN)
                 };
             }
-        }
-    }
-
-    /// `←`/`→`: one step of the row's slider. Only the window and the two
-    /// criteria with a target move; the model-driven rows have nothing to aim
-    /// at, only a weight.
-    fn nudge_value(&mut self, step: i32) {
-        let f = f64::from(step);
-        match self.draft.row {
-            0 => self.nudge_weight(step > 0),
             1 => {
+                let step = f64::from(words_step(mods));
+                let target = self.draft.cfg.length.target;
                 self.draft.cfg.length.target =
-                    (self.draft.cfg.length.target + LENGTH_STEP * f).clamp(LENGTH_MIN, LENGTH_MAX);
+                    if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
             }
             2 => {
-                self.draft.cfg.difficulty.target = (self.draft.cfg.difficulty.target
-                    + DIFFICULTY_STEP * f)
+                let step = difficulty_step(mods);
+                let target = self.draft.cfg.difficulty.target;
+                self.draft.cfg.difficulty.target = if up { target + step } else { target - step }
                     .clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
             }
             _ => {}

@@ -572,7 +572,9 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    let screen = lines(&buffer(&app, 100, 26)).join("\n");
+    // 30 rows: the manual grew the criteria-screen key map (2026-12-17) and
+    // the palette line sits at its bottom.
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -629,6 +631,33 @@ fn reco_rows_are_gauges_needle_and_stops() {
     app.draft.cfg.novelty.weight = Weight::Requirement;
     let screen = render(&app);
     assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
+}
+
+#[test]
+fn reco_footer_and_help_follow_the_selection() {
+    // Browsing shows the cursor keys and no help line; selecting a row opens
+    // the row's help at the bottom of the window and swaps the footer to the
+    // edit keys (owner request, 2026-12-17).
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('f').into());
+    let screen = render(&app);
+    assert!(screen.contains("[↑↓] row"), "{screen}");
+    assert!(screen.contains("[enter] select"), "{screen}");
+    assert!(screen.contains("[esc] apply"), "{screen}");
+    assert!(
+        !screen.contains("selected —"),
+        "nothing selected, no help:\n{screen}"
+    );
+    app.on_key(KeyCode::Down.into()); // onto the length row
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("selected — ↑/↓ relevance · ←/→ target words"),
+        "{screen}"
+    );
+    assert!(screen.contains("[enter] deselect"), "{screen}");
+    assert!(screen.contains("[←→] words"), "{screen}");
 }
 
 #[test]

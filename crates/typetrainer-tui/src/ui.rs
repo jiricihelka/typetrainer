@@ -25,7 +25,9 @@ use ratatui::widgets::{
     Axis, Block, BorderType, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
 use typetrainer_core::engine::{Session, Typed};
-use typetrainer_core::select::{DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, Weight};
+use typetrainer_core::select::{
+    DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
+};
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::aggregate::WeekStat;
 
@@ -121,13 +123,33 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         left.push(Span::styled(format!(" {what}"), th.muted()));
     };
     let done = app.session.is_finished();
-    match app.screen {
-        Screen::Practice if done => {
+    match (app.overlay, app.screen) {
+        // The configuration overlay owns the keyboard, so it owns the footer
+        // too — the keys that matter are never hidden behind the tab's.
+        (Overlay::Reco, _) => {
+            if app.draft.edit {
+                hint("enter", "deselect");
+                if app.draft.row != 0 && app.draft.row <= 2 {
+                    hint("↑↓", "relevance");
+                }
+                match app.draft.row {
+                    0 | 1 => hint("←→", "words"),
+                    2 => hint("←→", "ch/word"),
+                    3..=5 => hint("↑↓", "relevance"),
+                    _ => {}
+                }
+            } else {
+                hint("↑↓", "row");
+                hint("enter", "select");
+            }
+            hint("esc", "apply");
+        }
+        (_, Screen::Practice) if done => {
             hint("enter", "next text");
             hint("s", "stats");
             hint("tab", "tabs");
         }
-        Screen::Practice => {
+        (_, Screen::Practice) => {
             hint("esc", "config");
             hint("bksp", "undo a key");
             hint("tab", "tabs");
@@ -135,14 +157,14 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
                 hint("ctrl-d", "finish");
             }
         }
-        Screen::Config => {
+        (_, Screen::Config) => {
             hint("esc", "back to typing");
             hint("f", "criteria");
             hint("s", "stats");
             hint("?", "help");
             hint("q", "quit");
         }
-        Screen::Help => {
+        (_, Screen::Help) => {
             hint("esc", "back to typing");
             hint("s", "stats");
             hint("q", "quit");
@@ -410,7 +432,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    frame.render_widget(help_panel(app), centered_rect(72, 21, area));
+    // 25 rows: 23 content lines since the criteria-screen key map joined the
+    // manual (2026-12-17), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 25, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -949,20 +973,24 @@ fn age_ago(finished_at: i64, now: i64) -> String {
 ///
 /// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
-/// are the four relevance segments (`off` empty, `requirement` full). Every
-/// value is
-/// *also* a word or a number, so the row survives a terminal without the
-/// block glyphs, and the `▸` carries focus without relying on colour.
+/// are the four relevance segments (`off` empty, `requirement` full). `▸`
+/// is the cursor; `enter` selects the row it is on, which underlines it and
+/// opens a one-line help at the bottom of the window while the footer
+/// switches to the edit keys. Every value is *also* a word or a number, so
+/// the row survives a terminal without the block glyphs, and the `▸` carries
+/// focus without relying on colour.
 fn reco_panel(app: &App) -> Paragraph<'static> {
     let th = &app.theme;
     let d = &app.draft;
     // The window row is a trial parameter, not a criterion: needle and
-    // read-out, no weight. Its axis is the clamp in `App::nudge_weight`.
+    // read-out, no relevance. It shares the 20–200 word axis with length.
     let mut lines = vec![gauge_line(
-        0,
-        d.row,
+        RowCursor {
+            focused: d.row == 0,
+            selected: d.edit,
+        },
         "window",
-        Some((d.window_words as f64, 10.0, 400.0)),
+        Some((d.window_words as f64, WINDOW_MIN as f64, WINDOW_MAX as f64)),
         &format!("{} words", d.window_words),
         None,
         th,
@@ -980,8 +1008,10 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
             _ => (None, "measured".to_owned()),
         };
         lines.push(gauge_line(
-            i + 1,
-            d.row,
+            RowCursor {
+                focused: d.row == i + 1,
+                selected: d.edit,
+            },
             name,
             target,
             &value,
@@ -989,32 +1019,53 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
             th,
         ));
     }
-    lines.push(Line::from(Span::styled(
-        " tab row · ←/→ slider · ↑/↓ weight · enter toggles · esc applies",
-        th.muted(),
-    )));
+    if d.edit {
+        // Simple help for the row being edited — what its arrows do and what
+        // the criterion means, one line at the bottom of the window. The keys
+        // that apply or leave live in the footer.
+        let help = match d.row {
+            0 => "selected — ←/→ set how many words one run shows · enter deselects",
+            1 => "selected — ↑/↓ relevance · ←/→ target words · enter deselects",
+            2 => "selected — ↑/↓ relevance · ←/→ target ch/word · enter deselects",
+            3 => "selected — ↑/↓ relevance · the model measures the keys you miss",
+            4 => "selected — ↑/↓ relevance · the model measures your slowest keys",
+            _ => "selected — ↑/↓ relevance · texts you have not read weigh more",
+        };
+        lines.push(Line::from(Span::styled(help, th.muted())));
+    }
     Paragraph::new(lines)
         .block(panel(app).title(" recommendation configuration — nothing is excluded "))
 }
 
+/// Where the configuration cursor is: the row it marks, and whether `enter`
+/// has selected it for editing.
+#[derive(Debug, Clone, Copy)]
+struct RowCursor {
+    focused: bool,
+    selected: bool,
+}
+
 /// One gauge row: focus marker, name, target needle (or a blank track where
-/// the criterion has no target), numeric read-out, weight stops, weight word.
+/// the criterion has no target), numeric read-out, relevance segments,
+/// relevance word. The focused row is bold, and underlined while selected.
 fn gauge_line(
-    row: usize,
-    focus: usize,
+    cursor: RowCursor,
     name: &str,
     target: Option<(f64, f64, f64)>,
     value: &str,
     weight: Option<Weight>,
     th: &Theme,
 ) -> Line<'static> {
-    let head = if row == focus {
+    let mut head = if cursor.focused {
         th.accent().add_modifier(Modifier::BOLD)
     } else {
         th.muted()
     };
+    if cursor.focused && cursor.selected {
+        head = head.add_modifier(Modifier::UNDERLINED);
+    }
     let mut spans = vec![
-        Span::styled(if row == focus { "▸ " } else { "  " }, head),
+        Span::styled(if cursor.focused { "▸ " } else { "  " }, head),
         Span::styled(format!("{name:<11}"), head),
     ];
     if let Some((t, min, max)) = target {
@@ -1114,6 +1165,8 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("tab switch tabs · esc config · enter back to typing"),
         note("n / p text · m mode · r restart · f criteria · s stats"),
         note("? this help · q quit (from config or help)"),
+        note("f screen: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
+        note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
         Line::from(""),
         head("texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),
