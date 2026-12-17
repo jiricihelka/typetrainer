@@ -119,3 +119,81 @@ fn find_prefers_exact_then_prefix() {
     assert!(corpus.find("nope").is_none());
     assert!(!corpus.is_empty());
 }
+
+fn meta_of(category: &str, language: &str, tags: &[&str]) -> Metadata {
+    Metadata {
+        id: format!("{category}/{language}/x"),
+        title: "t".into(),
+        language: language.into(),
+        category: category.into(),
+        author: None,
+        year: None,
+        source: None,
+        license: None,
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn kind_rule_reads_the_shipped_shape() {
+    assert_eq!(meta_of("books", "en", &[]).kind(), Kind::Prose);
+    assert_eq!(meta_of("songs", "de", &[]).kind(), Kind::Prose);
+    assert_eq!(
+        meta_of("tech-docs", "en", &[]).kind(),
+        Kind::Prose,
+        "the CSS reference is read like English — stays prose (owner, 2026-12-16)"
+    );
+    assert_eq!(
+        meta_of("algorithms", "en", &[]).kind(),
+        Kind::Code,
+        "the algorithms category wins even in a natural language"
+    );
+    assert_eq!(meta_of("algorithms", "rust", &[]).kind(), Kind::Code);
+    assert_eq!(
+        meta_of("algorithms", "c", &[]).kind(),
+        Kind::Code,
+        "one-letter `c` is not an ISO 639-1 code"
+    );
+    assert_eq!(
+        meta_of("books", "bash", &[]).kind(),
+        Kind::Code,
+        "a four-letter language is programming, wherever it sits"
+    );
+    assert_eq!(
+        meta_of("tech-docs", "en", &["code"]).kind(),
+        Kind::Code,
+        "the tag escape hatch"
+    );
+    assert_eq!(
+        meta_of("algorithms", "rust", &["prose"]).kind(),
+        Kind::Prose,
+        "the tag wins both ways"
+    );
+}
+
+fn entry_of(category: &str, language: &str) -> TextEntry {
+    TextEntry {
+        meta: meta_of(category, language, &[]),
+        text: "one two".into(),
+        word_count: 2,
+        avg_word_len: 3.0,
+    }
+}
+
+#[test]
+fn value_tallies_are_busiest_first_then_alphabetical() {
+    let corpus = Corpus::for_tests(vec![
+        entry_of("books", "en"),
+        entry_of("books", "en"),
+        entry_of("songs", "en"),
+        entry_of("algorithms", "rust"),
+        entry_of("poetry", "de"),
+    ]);
+    assert_eq!(corpus.languages(), vec![("en", 3), ("de", 1), ("rust", 1)]);
+    assert_eq!(
+        corpus.categories(),
+        vec![("books", 2), ("algorithms", 1), ("poetry", 1), ("songs", 1)]
+    );
+    let none: [(&str, usize); 0] = [];
+    assert_eq!(Corpus::default().languages(), none);
+}

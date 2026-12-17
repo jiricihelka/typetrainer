@@ -14,7 +14,7 @@ Ends the state where `app.filter` exists but nothing in the app can change it.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | planned |
+| 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | done |
 | 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | planned |
 | 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | planned |
 | 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | planned |
