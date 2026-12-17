@@ -645,8 +645,8 @@ impl App {
 
     /// Configuration screen keys: `Tab`/`Shift-Tab` pick the row, `←`/`→` move
     /// its slider, `↑`/`↓` set its weight (`off · advice · preference ·
-    /// requirement`), `enter` toggles it, `esc` applies. The window row has no
-    /// weight, so there the arrows step the window instead.
+    /// priority · requirement`), `enter` toggles it, `esc` applies. The window
+    /// row has no weight, so there the arrows step the window instead.
     fn on_reco_key(&mut self, code: KeyCode) {
         let rows = self.config.rows().len() + 1;
         match code {
@@ -675,7 +675,7 @@ impl App {
         }
     }
 
-    /// `↑`/`↓`: one stop along the four weight stops; on the window row the
+    /// `↑`/`↓`: one stop along the five weight stops; on the window row the
     /// same keys grow or shrink the trial window.
     fn nudge_weight(&mut self, up: bool) {
         match self.criterion() {

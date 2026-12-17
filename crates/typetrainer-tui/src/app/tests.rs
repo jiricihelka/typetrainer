@@ -651,7 +651,7 @@ fn the_window_row_recuts_the_current_text() {
 }
 
 #[test]
-fn weight_keys_walk_the_four_stops() {
+fn weight_keys_walk_the_five_stops() {
     let mut app = app();
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('f'));
@@ -661,6 +661,12 @@ fn weight_keys_walk_the_four_stops() {
     let before = app.draft.cfg.weakness;
     press(&mut app, KeyCode::Right);
     assert_eq!(app.draft.cfg.weakness, before, "a model row has no slider");
+    press(&mut app, KeyCode::Up);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Priority,
+        "priority sits between preference and requirement"
+    );
     press(&mut app, KeyCode::Up);
     assert_eq!(app.draft.cfg.weakness.weight, Weight::Requirement);
     press(&mut app, KeyCode::Up);
@@ -675,6 +681,8 @@ fn weight_keys_walk_the_four_stops() {
         Weight::Requirement,
         "down wraps below off"
     );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
     press(&mut app, KeyCode::Down);
     assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
     press(&mut app, KeyCode::Enter);

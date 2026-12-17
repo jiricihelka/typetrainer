@@ -949,7 +949,8 @@ fn age_ago(finished_at: i64, now: i64) -> String {
 ///
 /// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
-/// are the four weight stops filled up to the active one. Every value is
+/// are the four relevance segments (`off` empty, `requirement` full). Every
+/// value is
 /// *also* a word or a number, so the row survives a terminal without the
 /// block glyphs, and the `▸` carries focus without relying on colour.
 fn reco_panel(app: &App) -> Paragraph<'static> {
@@ -1023,14 +1024,16 @@ fn gauge_line(
     }
     spans.push(Span::styled(format!(" {value:>11}"), th.value()));
     if let Some(w) = weight {
+        // One segment per contributing stop: `off` is empty, `requirement`
+        // full — there is no cell on the bar that no word can reach.
         let filled = w.stop();
         spans.push(Span::raw(" "));
         if filled > 0 {
             spans.push(Span::styled("▰".repeat(filled), th.gauge_fill()));
         }
-        if filled < Weight::STOPS {
+        if filled < Weight::SEGMENTS {
             spans.push(Span::styled(
-                "▱".repeat(Weight::STOPS - filled),
+                "▱".repeat(Weight::SEGMENTS - filled),
                 th.gauge_track(),
             ));
         }

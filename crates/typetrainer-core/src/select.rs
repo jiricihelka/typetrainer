@@ -50,6 +50,9 @@ pub enum Weight {
     Advice,
     /// A real want: one base weight.
     Preference,
+    /// A strong want: clearly heavier than a preference, one step short of
+    /// a requirement.
+    Priority,
     /// Near-mandatory: the largest weight, and still soft — a text that
     /// misses every requirement outranks no text that hits one, but is
     /// picked when nothing else exists.
@@ -59,11 +62,18 @@ pub enum Weight {
 impl Weight {
     /// How many stops the ladder has — the width the configuration screen
     /// draws its segmented gauge with.
-    pub const STOPS: usize = 4;
+    pub const STOPS: usize = 5;
+    /// Segments a relevance indicator draws: one per stop that can
+    /// contribute, so [`Weight::Off`] shows an empty bar and
+    /// [`Weight::Requirement`] a **full** one — never an unreachable last
+    /// cell (owner ruling, 2026-12-17).
+    pub const SEGMENTS: usize = Self::STOPS - 1;
     /// Additive weight of [`Weight::Advice`].
     pub const ADVICE: f64 = 0.5;
     /// Additive weight of [`Weight::Preference`] — one base weight.
     pub const PREFERENCE: f64 = 1.0;
+    /// Additive weight of [`Weight::Priority`].
+    pub const PRIORITY: f64 = 1.75;
     /// Additive weight of [`Weight::Requirement`].
     pub const REQUIREMENT: f64 = 2.5;
 
@@ -74,6 +84,7 @@ impl Weight {
             Self::Off => 0.0,
             Self::Advice => Self::ADVICE,
             Self::Preference => Self::PREFERENCE,
+            Self::Priority => Self::PRIORITY,
             Self::Requirement => Self::REQUIREMENT,
         }
     }
@@ -85,6 +96,7 @@ impl Weight {
             Self::Off => "off",
             Self::Advice => "advice",
             Self::Preference => "preference",
+            Self::Priority => "priority",
             Self::Requirement => "requirement",
         }
     }
@@ -102,7 +114,12 @@ impl Weight {
     /// # use typetrainer_core::select::Weight;
     /// assert_eq!(Weight::Off.stop(), 0);
     /// assert_eq!(Weight::Preference.stop(), 2);
-    /// assert_eq!(Weight::Requirement.stop(), Weight::STOPS - 1);
+    /// assert_eq!(Weight::Priority.stop(), 3);
+    /// assert_eq!(
+    ///     Weight::Requirement.stop(),
+    ///     Weight::SEGMENTS,
+    ///     "requirement fills the indicator"
+    /// );
     /// ```
     #[must_use]
     pub const fn stop(self) -> usize {
@@ -110,7 +127,8 @@ impl Weight {
             Self::Off => 0,
             Self::Advice => 1,
             Self::Preference => 2,
-            Self::Requirement => 3,
+            Self::Priority => 3,
+            Self::Requirement => 4,
         }
     }
 
@@ -120,7 +138,8 @@ impl Weight {
         match self {
             Self::Off => Self::Advice,
             Self::Advice => Self::Preference,
-            Self::Preference => Self::Requirement,
+            Self::Preference => Self::Priority,
+            Self::Priority => Self::Requirement,
             Self::Requirement => Self::Off,
         }
     }
@@ -132,7 +151,8 @@ impl Weight {
             Self::Off => Self::Requirement,
             Self::Advice => Self::Off,
             Self::Preference => Self::Advice,
-            Self::Requirement => Self::Preference,
+            Self::Priority => Self::Preference,
+            Self::Requirement => Self::Priority,
         }
     }
 

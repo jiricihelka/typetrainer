@@ -625,6 +625,10 @@ fn reco_rows_are_gauges_needle_and_stops() {
     );
     assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
     assert!(screen.contains("▱▱▱▱ off"), "{screen}");
+    // The top of the ladder lights every segment — nothing is unreachable.
+    app.draft.cfg.novelty.weight = Weight::Requirement;
+    let screen = render(&app);
+    assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
 }
 
 #[test]

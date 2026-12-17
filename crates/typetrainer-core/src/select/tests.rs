@@ -58,16 +58,18 @@ fn length_row(weight: Weight, target: f64) -> RecoConfig {
 fn weight_stops_are_ordered_and_labelled() {
     assert_eq!(Weight::Off.value(), 0.0);
     assert!(Weight::Advice.value() < Weight::Preference.value());
-    assert!(Weight::Preference.value() < Weight::Requirement.value());
+    assert!(Weight::Preference.value() < Weight::Priority.value());
+    assert!(Weight::Priority.value() < Weight::Requirement.value());
     assert_eq!(Weight::Requirement.label(), "requirement");
+    assert_eq!(Weight::Priority.label(), "priority");
     assert!(!Weight::Off.is_on() && Weight::Advice.is_on());
     assert_eq!(
-        Weight::Off.next().next().next().next(),
+        Weight::Off.next().next().next().next().next(),
         Weight::Off,
-        "four stops, so four steps wrap"
+        "five stops, so five steps wrap"
     );
     assert_eq!(Weight::Off.prev(), Weight::Requirement, "wraps down");
-    assert_eq!(Weight::Requirement.prev().prev().prev(), Weight::Off);
+    assert_eq!(Weight::Requirement.prev().prev().prev().prev(), Weight::Off);
     assert_eq!(Weight::Off.toggled(), Weight::Preference);
     assert_eq!(Weight::Requirement.toggled(), Weight::Off);
 }

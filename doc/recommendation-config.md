@@ -33,13 +33,14 @@ Keys: `tab` row · `←/→` target (`↑/↓` weight on the three model rows) �
 
 ## Weights
 
-Four named stops, no numbers to guess:
+Five named stops, no numbers to guess:
 
 | Stop | Weight | Reads as |
 | --- | --- | --- |
 | `off` | 0 | ignore this |
 | `advice` | 0.5 | a tie-breaker |
 | `preference` | 1.0 | what I like |
+| `priority` | 1.75 | a strong want, short of a wall |
 | `requirement` | 2.5 | strongly, and still not a wall |
 
 Nothing is ever filtered out. A slice that misses every criterion keeps a
