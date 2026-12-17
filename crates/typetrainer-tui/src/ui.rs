@@ -398,14 +398,17 @@ fn text_provenance(app: &App, width: usize) -> Paragraph<'static> {
     )))
 }
 
-/// "done  72.3 wpm · 65.1 raw · 98.2% · 42.1s" — the headline row.
+/// "done  72.3 wpm · 65.1 raw · 98.2% · 42.1s" — the headline row. A timed
+/// run may end with mistakes (the clock is the mode), so whatever is still
+/// wrong is named here in mistake ink — the result screen shows what the run
+/// left behind (owner ruling, 2026-12-18).
 fn result_headline(app: &App) -> Paragraph<'static> {
     let head = if app.session.is_early_finish() {
         "time!"
     } else {
         "done"
     };
-    Paragraph::new(Line::from(vec![
+    let mut spans = vec![
         Span::styled(
             format!("{head}  "),
             app.theme.ok().add_modifier(Modifier::BOLD),
@@ -417,7 +420,16 @@ fn result_headline(app: &App) -> Paragraph<'static> {
             app.session.accuracy() * 100.0,
             app.session.elapsed_secs(),
         )),
-    ]))
+    ];
+    let left = app.session.remaining_mistakes();
+    if left > 0 {
+        let plural = if left == 1 { "" } else { "s" };
+        spans.push(Span::styled(
+            format!(" · {left} mistake{plural} unfixed"),
+            app.theme.mistake().add_modifier(Modifier::BOLD),
+        ));
+    }
+    Paragraph::new(Line::from(spans))
 }
 
 /// The config tab: the current run at a glance and the keys that change it. The

@@ -698,6 +698,43 @@ fn finished_multi_line_run_shows_the_banner() {
 }
 
 #[test]
+fn a_timed_run_shows_its_leftovers_on_the_result_screen() {
+    // Owner ruling 2026-12-18: a time trial may end with mistakes — the
+    // clock is the mode — but the result screen must name what was left
+    // unfixed. The 0 s fixture expires on the first tick.
+    let corpus = corpus_with(&[("t", "hello world")]);
+    let mut app = App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::TimeTrial { secs: 0 },
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    app.on_key(KeyCode::Char('x').into()); // wrong at 'h'
+    app.on_key(KeyCode::Char('e').into());
+    app.on_tick(1000);
+    assert!(
+        app.session.is_finished() && app.session.is_early_finish(),
+        "the tick expired the run"
+    );
+    let screen = render(&app);
+    assert!(screen.contains("time!"), "{screen}");
+    assert!(screen.contains("1 mistake unfixed"), "{screen}");
+}
+
+#[test]
+fn a_clean_finish_names_no_leftovers() {
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    let screen = render(&app);
+    assert!(screen.contains("done"), "{screen}");
+    assert!(!screen.contains("unfixed"), "{screen}");
+}
+
+#[test]
 fn empty_text_renders_without_panicking() {
     // The corpus refuses empty texts, so force the edge case directly.
     let mut app = app_on("x");
