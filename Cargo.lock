@@ -1677,6 +1677,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "typetrainer-stats"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "typetrainer-core",
+]
+
+[[package]]
 name = "typetrainer-tui"
 version = "0.1.0"
 dependencies = [
@@ -1685,6 +1694,7 @@ dependencies = [
  "rand 0.9.5",
  "ratatui",
  "typetrainer-core",
+ "typetrainer-stats",
 ]
 
 [[package]]

@@ -5,5 +5,10 @@ Start here for anything that is neither code nor agent working memory
 
 - [`architecture.md`](architecture.md) — what the product is, crate layout,
   key map, roadmap context, open design questions.
+- [`recommendation-config.md`](recommendation-config.md) — the five weighted
+  criteria behind a pick (`f`), the math they add up to, the saved file.
+- [`practice-stats.md`](practice-stats.md) — the situation reduction v1
+  decision (lab table) and the post-merge tuning protocol behind the
+  weakness recommender.
 
 Keep files here short and dated decisions go to `agents/notes/decisions.md`.

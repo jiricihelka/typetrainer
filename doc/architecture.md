@@ -8,8 +8,10 @@ live in `agents/notes/decisions.md`.
 
 Typing practice on **real, pre-made texts** from a structured corpus. A
 trial shows a text; live wpm / raw / accuracy / clock update while typing;
-the results banner shows the score. Texts are picked by filters (absolute
-set filters + probabilistic sliders) — see `text-corpus`.
+the results banner shows the score. Texts are picked by absolute filters
+plus five weighted criteria, and the practice unit is always a **slice** —
+every text is cut into paragraph runs within the run's budget — so no text
+is ever served uncut. See `text-corpus` and `recommendation-config`.
 
 ## Crates
 
@@ -17,19 +19,40 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `corpus` — metadata sidecar types, validation (`build_entry`),
     `Corpus` merge-by-id, computed `word_count`/`avg_word_len`.
   - `trial` — `TrialMode` (`Whole` / `TimeTrial { secs }`),
-    `paragraph_window` (cuts only on blank lines), `build`.
+    `paragraph_window` (cuts only on blank lines), `build` (windows in both modes),
+    `slice_candidates` (every paragraph run within the mode's limit: words in
+    `Whole`, chars in `TimeTrial`; a paragraph is never split, so that is as
+    far as a text is ever cut).
   - `select` — `Filter` (absolute categories/languages/include/exclude)
-    + `Slider` (probabilistic linear decay), weighted sampling with
-    all-zero uniform fallback.
+    + `RecoConfig` (five criteria, each a `Dial`: a target and a `Weight`
+    stop `off · advice · preference · priority · requirement`), weighted
+    sampling with all-zero uniform fallback. Nothing in `RecoConfig` excludes
+    a text: `shape_score` (its `shape_terms` are the `length` and
+    `difficulty` contributions) decays quadratically away from each target
+    and is added onto a neutral `1`, while `shape_damp` multiplies a
+    `requirement` miss down towards a twentieth of its weight — the soft
+    filter that keeps a mass of far misses from out-sampling a hit; the
+    model-measured rows (`weakness`, `speed`,
+    `novelty`) are weights the app hands to the stats kernel, which adds
+    them as further terms of the same sum (`score::Prefs`, `score::Terms`).
   - `engine` — `Session` keystroke ledger; `wpm` counts correct keys,
     `raw_wpm` every keystroke; clock starts on first keystroke and
     `pause`/`resume` freeze it (config screen); `finish_now`/
     `is_early_finish` drive time trials; per-position `typed_at`
     (green/red), `typed_text` (word bar) and `progress` (bar) back the
-    practice view. A word seals only when typed 100% — at its trailing
-    whitespace every other key is refused until backspace fixes the word,
-    and one space keystroke writes the whole whitespace run (paragraph
-    gaps included); backspace undoes only within the current word.
+    practice view. **Free editing**: the run is a stack of `Stroke`s (what
+    was pressed, which target cells it wrote), the cursor is the end of the
+    last stroke, and backspace pops one — so nothing is ever refused and a
+    sealed word is not locked (`current_word` reports the editable region,
+    `typed_text` is the run in *engine keystroke units*, one character per
+    key). One whitespace keystroke writes a whole whitespace run, so a
+    paragraph gap costs one key and one backspace takes it back; a
+    non-whitespace key at a gap is a visible `Wrong` at that cell, not a
+    no-op. `progress` counts correct keystrokes against
+    `required_keystrokes` (non-space chars + whitespace runs), never the
+    character index. A run ends only when the text is written **and clean**
+    (`remaining_mistakes`, `first_mistake`, `try_finish`); the expired
+    time-trial clock is the one thing that still ends a dirty run.
     `misspelled_words` (ever-hit-wrong words) and `speed_series` over the
     pure `sliding_wpm` (5 s average) feed the end screen.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
@@ -39,23 +62,34 @@ set filters + probabilistic sliders) — see `text-corpus`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
-  - `app` — `App` state machine: two screens (`Practice`/`Config`) plus a
-    `Filter` overlay, history stack, mode cycling, filter drafts, caps-lock
-    heuristic, clock expiry in `on_tick`. Entering config pauses the session
-    clock; it stays frozen until the first keystroke back in practice.
-  - `ui` — stateless draw: rounded panels with a stats row (dim labels,
-    bold values) and a `Gauge` progress bar; the practice area word-wraps
-    the text with green (correct) / red (wrong, showing the expected char)
-    per-character colour and a bold reversed cursor block on the first
-    untyped character; a bottom word bar echoes the current word being
-    typed (red from the first divergence; its title warns while a wrong
-    word refuses the space); the end screen is a near-fullscreen results
-    view — headline stats, a dim provenance line (id · author · license ·
-    source from the corpus metadata), a braille WPM chart (5 s sliding
-    average as an area filled to the zero baseline, axis labels, legend)
-    whose average-WPM line is painted by hand as one row of cell-centred
-    `⠶` glyphs, and an auto-sized "words you missed" panel listing every
-    miss; overlays (tested via `TestBackend`).
+  - `app` — `App` state machine: a three-tab shell (`Practice` · `Config` ·
+    `Help`) plus an `Overlay` (`Reco`, `Stats`), a `Filter` draft, history
+    stack, mode cycling, caps-lock heuristic, clock expiry in `on_tick`.
+    `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
+    tab but `Practice` pauses the session clock — it stays frozen until the
+    first keystroke back in practice.
+  - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
+    alone), rounded panels with a stats row (dim labels, bold values) and a
+    `Gauge` progress bar, and one footer on every tab — key caps
+    (`[esc] config`) on the left, run status on the right. No colour is named
+    outside `ui::theme`: the palette is resolved once at startup into **role**
+    tokens (`ok`, `error`, `warn`, `accent`, `muted`, `faint`, `rule`, …),
+    hex values when the terminal claims `COLORTERM=truecolor` and the
+    nearest of the 16 ANSI colours everywhere else. The practice area
+    word-wraps the text with the correct / mistake ink per character (a wrong
+    key shows the expected char, a wrong *space* a filled `×` block — a
+    coloured space would be invisible); the cursor is a bold reversed block on
+    the first untyped character; a bottom word bar echoes the current word
+    being typed, a wrong keystroke staying in the mistake ink (or the block)
+    until it is deleted; the end screen is a results view inside the tab body
+    — headline stats, a dim provenance line (id · author · license · source
+    from the corpus metadata), a braille WPM chart (5 s sliding average as an
+    area filled to the zero baseline, axis labels, the average in the title)
+    whose average-WPM line is painted by hand as one row of cell-centred `⠶`
+    glyphs, and an auto-sized "words you missed" panel listing every miss;
+    the help tab is the app's manual (colours, free editing, the finish gate,
+    the key map, which palette loaded); overlays (all tested via
+    `TestBackend`).
 
 ## Corpus format
 
@@ -84,27 +118,38 @@ of leading/trailing whitespace at load.
 
 Plain letters belong to **typing**, so commands never bind letters while
 typing. The typing screen is deliberately minimal — `type` practice ·
-`bksp` undo within the current word · `Esc` → **config**. The config
-screen (where the session clock pauses) carries the hotkeys: `n` next
-text · `p` back through history · `m` cycle mode (whole/30/60/120s) ·
-`r` restart · `f` filter sliders (esc applies) · `enter`/`esc` back to
-typing · `q` quit; the former help screen is folded into config. `Ctrl-C`
-always quits; on the end screen `enter` starts the next text. A word
-seals only when typed perfectly: at its trailing whitespace every key
-but space is refused until `bksp` fixes the word, and one space writes
-the whole whitespace run (paragraph gaps included). The caps-lock warning
-is a heuristic (≥3 shifted-letter misses) — raw-mode terminals expose no
-real caps state.
+`bksp` deletes the last keystroke (crossing a space unseals the word before
+it) · `Tab`/`Shift-Tab` walk the tab bar · `Esc` → **config**. `enter` is a
+whitespace keystroke like space: it writes a line break while a run is live.
+`Ctrl-D` ends a *time trial* — but only a clean one. The config tab (where
+the session clock pauses) carries the run hotkeys: `n` next text · `p` back
+through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
+`f` recommendation configuration (esc applies and saves) · `s` stats ·
+`?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
+manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
+text. Nothing is silently refused while a run is live, and a run ends only
+when its text is typed **and** correct — the footer then counts what is left
+to fix. One whitespace keystroke writes a whole whitespace run (paragraph
+gaps included). The caps-lock warning is a heuristic (≥3 shifted-letter
+misses) — raw-mode terminals expose no real caps state.
 
 ## Build
 
 Nix flake (toolchain pinned via `rust-toolchain.toml`, vendor hash via
 `Cargo.lock`) — details in `agents/notes/nix-workflow.md`. `resources/` is
-embedded via `include_dir` and whitelisted in the flake `src` regex.
+embedded via `include_dir` and whitelisted in the flake `src` regex; `tools/`
+is the opposite case — developer tooling (the VHS screenshot pipeline,
+`tools/README.md`) that the package deliberately never sees.
 
 ## Open design questions
 
 - No-repeat sampling (Typre-style bag) if repetition annoys.
-- Persisted settings (TOML) and the XDG stats store — next features.
-- Whether `avg_word_len` means anything for code entries (users can
-  filter by category meanwhile).
+- Whether `avg_word_len` means anything for code entries — measured
+  2026-12-16 (code 4.78 chars/word, prose 4.37: nearly the same, so the
+  difference is *what* goes wrong, not how long the words are). Answered by
+  per-kind criteria and a source selector, `agents/plans/source-selection.md`.
+
+Answered since this list was written: persisted settings and the XDG stats
+store shipped as `recommendation.json` and `history.jsonl`
+(`doc/recommendation-config.md`), and filtering by category is a planned tab,
+not a CLI-only affair.

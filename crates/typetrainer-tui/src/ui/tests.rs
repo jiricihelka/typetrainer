@@ -10,8 +10,9 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier};
 
 use super::*;
-use crate::app::tests::corpus_with;
+use crate::app::tests::{corpus_with, stored_attempt};
 use crate::app::{App, Overlay, Screen};
+use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
     app_on("hello world")
@@ -23,6 +24,7 @@ fn app_on(text: &str) -> App {
     App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
         typetrainer_core::trial::TrialMode::Whole,
         60,
         Some("books/en/t"),
@@ -75,26 +77,48 @@ fn practice_area_shows_the_text() {
 
 #[test]
 fn footer_is_minimal_in_typing_mode() {
-    // Typing mode shows only the route to config — no F-key clutter.
+    // Typing mode shows only the route out — no F-key clutter.
     let app = app_fixture();
     let screen = render(&app);
-    assert!(screen.contains("esc config"), "{screen}");
+    assert!(screen.contains("[esc] config"), "{screen}");
     assert!(!screen.contains("f2"), "no F-keys in typing mode");
     assert!(!screen.contains("f5"), "no F-keys in typing mode");
 }
 
 #[test]
+fn the_tab_bar_marks_the_active_tab_and_walks_with_tab() {
+    let mut app = app_fixture();
+    let rows = lines(&buffer(&app, 100, 20));
+    let bar = rows[0].as_str();
+    assert!(bar.contains("▸practice"), "active tab:\n{bar}");
+    assert!(bar.contains("typetrainer"), "the version rides the bar");
+    app.on_key(KeyCode::Tab.into());
+    assert_eq!(app.screen, Screen::Config);
+    let rows = lines(&buffer(&app, 100, 20));
+    let bar = rows[0].as_str();
+    assert!(bar.contains("▸config"), "the marker moves with the tab");
+    app.on_key(KeyCode::BackTab.into());
+    assert_eq!(app.screen, Screen::Practice);
+}
+
+#[test]
 fn typing_is_colored_per_character_and_the_cursor_leads() {
-    // 'a' correct -> green, 'b' hit wrong -> red (expected char shown),
-    // bold reversed block on the first untyped char, the rest dark gray.
+    // 'a' correct -> the ok ink, 'b' hit wrong -> the mistake ink (the expected
+    // char is what is shown), bold reversed block on the first untyped char,
+    // the text ahead in the faint ink. Asserted against the app's own palette,
+    // so the test says nothing about which depth the terminal claimed.
     let mut app = app_on("abcd");
     type_all(&mut app, "ax");
     let buf = buffer(&app, 100, 20);
-    let y = 5; // stats panel 3 rows + gauge 1 + practice border 1
+    let y = 6; // tab bar 1 + stats panel 3 + gauge 1 + practice border 1
     assert_eq!(buf[(1, y)].symbol(), "a");
-    assert_eq!(buf[(1, y)].style().fg, Some(Color::Green));
+    assert_eq!(fg(&buf, 1, y), app.theme.ok().fg);
     assert_eq!(buf[(2, y)].symbol(), "b", "wrong char shows expected");
-    assert_eq!(buf[(2, y)].style().fg, Some(Color::Red));
+    assert_eq!(fg(&buf, 2, y), app.theme.error().fg);
+    assert!(
+        buf[(2, y)].style().add_modifier.contains(Modifier::BOLD),
+        "a mistake is heavier than plain text"
+    );
     let cursor = buf[(3, y)].style();
     assert!(
         cursor
@@ -102,7 +126,120 @@ fn typing_is_colored_per_character_and_the_cursor_leads() {
             .contains(Modifier::REVERSED | Modifier::BOLD),
         "cursor is the bold reversed block: {cursor:?}"
     );
-    assert_eq!(buf[(4, y)].style().fg, Some(Color::DarkGray));
+    assert_eq!(fg(&buf, 4, y), app.theme.faint().fg);
+}
+
+/// The foreground a cell was painted with.
+fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
+    buf[(x, y)].style().fg
+}
+
+#[test]
+fn every_token_in_the_palette_survives_both_depths() {
+    // The fallback is part of the design: the same roles have to be drawn on a
+    // 16-colour terminal, and none of them may collapse into "no colour" — a
+    // token that resolved to `None` would render as whatever came before it.
+    let app = app_fixture();
+    for depth in [Depth::Truecolour, Depth::Ansi16] {
+        let th = Theme::at(depth);
+        let roles = [
+            th.text(),
+            th.muted(),
+            th.faint(),
+            th.accent(),
+            th.ok(),
+            th.warn(),
+            th.error(),
+            th.rule(),
+            th.gauge_fill(),
+            th.gauge_track(),
+            th.chart_speed(),
+            th.chart_avg(),
+            th.value(),
+            th.mistake(),
+            th.wrong_block(),
+        ];
+        for role in roles {
+            assert!(role.fg.is_some(), "{depth:?}: a role must name a colour");
+        }
+        assert!(
+            th.wrong_block().bg.is_some(),
+            "{depth:?}: the wrong-space block needs a background to be seen"
+        );
+        // The roles that carry meaning stay apart at either depth.
+        let apart = [th.ok().fg, th.error().fg, th.warn().fg, th.accent().fg];
+        for (i, a) in apart.iter().enumerate() {
+            for b in &apart[i + 1..] {
+                assert_ne!(a, b, "{depth:?} collides {a:?} with {b:?}");
+            }
+        }
+        // And the two depths really are two palettes, not one table.
+        assert_ne!(th.ok().fg, Theme::at(other(depth)).ok().fg);
+    }
+    // The app's own palette is the one its draws use (nothing re-resolves it).
+    assert!(app.theme.ok().fg.is_some());
+}
+
+/// The other depth.
+fn other(depth: Depth) -> Depth {
+    match depth {
+        Depth::Truecolour => Depth::Ansi16,
+        Depth::Ansi16 => Depth::Truecolour,
+    }
+}
+
+#[test]
+fn a_run_renders_the_same_words_at_both_depths() {
+    // The palette may change the ink and nothing else: same symbols, same
+    // layout, whether or not the terminal claimed truecolour.
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hx");
+    app.theme = Theme::at(Depth::Truecolour);
+    let colour = buffer(&app, 100, 20);
+    app.theme = Theme::at(Depth::Ansi16);
+    let fallback = buffer(&app, 100, 20);
+    // Row 2 is the wpm read-out and the last row the footer's run status:
+    // both are derived from the wall clock, so they differ between any two
+    // renders. Everywhere else the two depths must paint the same cells with
+    // different ink.
+    let cells = |buf: &Buffer| -> Vec<(u16, u16, String)> {
+        let last = buf.area().height - 1;
+        (0..buf.area().height)
+            .filter(|&y| y != 2 && y != last)
+            .flat_map(|y| (0..buf.area().width).map(move |x| (x, y)))
+            .map(|(x, y)| (x, y, buf[(x, y)].symbol().to_owned()))
+            .collect()
+    };
+    assert_eq!(cells(&colour), cells(&fallback), "layout moved");
+    let inks = |buf: &Buffer| -> Vec<Option<Color>> {
+        (0..buf.area().height)
+            .flat_map(|y| (0..buf.area().width).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].style().fg)
+            .collect()
+    };
+    assert_ne!(inks(&colour), inks(&fallback), "the fallback must repaint");
+}
+
+#[test]
+fn panel_borders_recede_in_the_rule_ink() {
+    // Structure behind content (the M1 finding: screens had no depth): the
+    // border line is drawn in the palette's quietest ink, not the default.
+    let app = app_fixture();
+    let buf = buffer(&app, 100, 20);
+    let mut checked = 0;
+    for y in 0..buf.area().height {
+        for x in 0..buf.area().width {
+            let cell = &buf[(x, y)];
+            if matches!(cell.symbol(), "╭" | "─" | "│" | "╮" | "╰" | "╯") {
+                assert_eq!(cell.style().fg, app.theme.rule().fg, "border ink");
+                checked += 1;
+            }
+        }
+    }
+    assert!(
+        checked > 8,
+        "expected several bordered panels, saw {checked}"
+    );
 }
 
 #[test]
@@ -122,7 +259,7 @@ fn long_paragraphs_wrap_at_spaces() {
 #[test]
 fn long_word_breaks_mid_word_instead_of_panicking() {
     let app = app_on(&format!("s {} ", "x".repeat(300)));
-    let buf = buffer(&app, 40, 12);
+    let buf = buffer(&app, 40, 14);
     let rows = lines(&buf);
     let xs = rows.iter().filter(|l| l.contains('x')).count();
     assert!(
@@ -165,24 +302,62 @@ fn bar_word(app: &App) -> String {
 }
 
 #[test]
-fn space_is_refused_until_the_word_is_perfect() {
+fn a_wrong_word_still_seals_and_the_footer_counts_the_slip() {
     let mut app = app_on("hi there you");
     type_all(&mut app, "hi therx"); // 'x' misses the final 'e'
     let screen = render(&app);
-    assert!(screen.contains("space refused"), "bar warns:\n{screen}");
-    type_all(&mut app, " ");
-    assert_eq!(bar_word(&app), "therx", "the refused space changed nothing");
-    app.on_key(KeyCode::Backspace.into());
-    type_all(&mut app, "e ");
-    assert_eq!(
-        bar_word(&app),
-        "",
-        "the perfect word sealed and emptied the bar"
-    );
     assert!(
-        !render(&app).contains("refused"),
-        "warning gone after sealing"
+        screen.contains("1 mistake left"),
+        "the footer counts what is open:\n{screen}"
     );
+    type_all(&mut app, " ");
+    assert_eq!(
+        app.session.pos(),
+        9,
+        "free editing: the space is not refused"
+    );
+    assert!(bar_word(&app).is_empty(), "the seal closed the word");
+    assert!(
+        !app.session.is_finished(),
+        "the run stays open while the slip is in it"
+    );
+
+    // Walk back to the slip and fix it: the bar shows the word coming back.
+    for _ in 0..3 {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    assert_eq!(app.session.pos(), 6);
+    assert_eq!(bar_word(&app), "the", "the word is editable again");
+    assert!(
+        !render(&app).contains("mistake left"),
+        "nothing is open any more"
+    );
+    type_all(&mut app, "re you");
+    assert!(app.session.is_finished(), "clean at the last cell");
+    assert!(render(&app).contains("done"));
+}
+
+#[test]
+fn one_backspace_brings_a_paragraph_gap_word_back() {
+    // Multi-paragraph fixture on purpose: the gap is two newlines and one
+    // keystroke, so the bar has to come back from the stroke stack, not from
+    // an index computed off the text. The text is longer than the typing so
+    // the run is still live while the user walks back.
+    let mut app = app_on("one\n\ntwo three");
+    type_all(&mut app, "one\ntwo");
+    assert!(!app.session.is_finished(), "still typing");
+    for _ in 0..3 {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    assert_eq!(app.session.pos(), 5, "back through the typed word");
+    assert!(bar_word(&app).is_empty(), "the cursor sits on the gap");
+    app.on_key(KeyCode::Backspace.into());
+    assert_eq!(
+        app.session.pos(),
+        3,
+        "one key takes the whole paragraph gap back"
+    );
+    assert_eq!(bar_word(&app), "one");
 }
 
 #[test]
@@ -203,7 +378,7 @@ fn word_bar_aligns_after_a_paragraph_gap() {
         .expect("typed 't' is echoed");
     assert_ne!(
         buf[(x, y)].style().fg,
-        Some(Color::Red),
+        app.theme.error().fg,
         "a correct char after a sealed gap stays plain"
     );
 }
@@ -223,7 +398,52 @@ fn word_bar_marks_the_wrong_keystroke_red() {
     let x = (0..buf.area().width)
         .find(|&x| buf[(x, y)].symbol() == "x")
         .expect("typed 'x' is echoed");
-    assert_eq!(buf[(x, y)].style().fg, Some(Color::Red));
+    assert_eq!(fg(&buf, x, y), app.theme.error().fg);
+    assert!(
+        buf[(x, y)].style().add_modifier.contains(Modifier::BOLD),
+        "the mistake ink is heavier than the plain text beside it"
+    );
+}
+
+#[test]
+fn a_wrong_space_is_marked_with_a_block_in_the_text() {
+    // A wrong space used to be coloured ink on empty paper — invisible. It now
+    // wears a glyph on a filled background (`Theme::wrong_block`).
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hix"); // 'x' where the space between the words sits
+    let buf = buffer(&app, 100, 20);
+    let y = 6; // tab bar + stats panel + gauge + practice border
+    let cell = &buf[(3, y)];
+    assert_eq!(cell.symbol(), "×", "the wrong space wears the mark");
+    assert_eq!(
+        cell.style().bg,
+        app.theme.wrong_block().bg,
+        "and sits on the mistake background"
+    );
+}
+
+#[test]
+fn a_stray_space_at_a_letter_is_marked_in_the_word_bar() {
+    // The mirror case: a space typed where a letter belongs. The bar echoes
+    // typed keys, and a coloured empty space would show nothing — the block
+    // says "a keystroke was spent here, and it was wrong".
+    let mut app = app_on("hi there");
+    type_all(&mut app, "hi the "); // a real space where 'r' belongs
+    let buf = buffer(&app, 100, 20);
+    let rows = lines(&buf);
+    let title = rows
+        .iter()
+        .position(|l| l.contains("typed"))
+        .expect("word bar has a title");
+    let y = u16::try_from(title + 1).expect("bar row fits u16");
+    let x = (0..buf.area().width)
+        .find(|&x| buf[(x, y)].symbol() == "×")
+        .expect("the wrong space shows as the block mark");
+    assert_eq!(
+        buf[(x, y)].style().bg,
+        app.theme.wrong_block().bg,
+        "same block as in the text"
+    );
 }
 
 #[test]
@@ -269,7 +489,10 @@ fn end_screen_lists_misspelled_words_and_avg_line() {
         "the slip is listed:\n{screen}"
     );
     assert!(screen.contains("speed"), "{screen}");
-    assert!(screen.contains("avg"), "average line legend:\n{screen}");
+    assert!(
+        screen.contains("avg") && !screen.contains("5 s avg"),
+        "the average is titled, and no legend box floats over the plot:\n{screen}"
+    );
     assert!(
         screen.contains("books/en/t · cc0-1.0"),
         "provenance line (id · license):\n{screen}"
@@ -326,29 +549,115 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
 }
 
 #[test]
-fn config_screen_lists_keys_and_legend() {
-    // Help is folded into the config screen: hotkeys + colour legend.
+fn config_tab_lists_the_run_and_its_keys() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
     assert_eq!(app.screen, Screen::Config);
     let screen = render(&app);
     assert!(screen.contains("next"), "lists next text hotkey:\n{screen}");
     assert!(screen.contains("cycle mode"), "lists mode hotkey");
-    assert!(screen.contains("filter"), "lists filters hotkey");
+    assert!(
+        screen.contains("configuration"),
+        "lists the configuration hotkey"
+    );
     assert!(screen.contains("quit"), "lists quit hotkey");
-    assert!(screen.contains("cursor"), "legend explains the cursor");
-    assert!(screen.contains("sealed"), "legend explains the word bar");
+    assert!(!screen.contains("reversed"), "the legend moved to help");
 }
 
 #[test]
-fn filter_overlay_shows_the_draft_rows() {
+fn help_tab_is_the_manual_and_opens_from_config() {
+    // `?` from config; the legend, editing rules and text sources live here
+    // now (root AGENTS.md: user help lives in the app).
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('?').into());
+    assert_eq!(app.screen, Screen::Help);
+    // 30 rows: the manual grew the criteria-screen key map (2026-12-17) and
+    // the palette line sits at its bottom.
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("reversed block = cursor"),
+        "legend explains the cursor:\n{screen}"
+    );
+    assert!(
+        screen.contains("free editing") && screen.contains("finish"),
+        "the manual covers free editing and the finish gate:\n{screen}"
+    );
+    assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
+    assert!(
+        screen.contains("palette"),
+        "the frame says which palette it got:\n{screen}"
+    );
+}
+
+#[test]
+fn reco_overlay_lists_the_window_and_the_five_criteria() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into()); // to config
-    app.on_key(KeyCode::Char('f').into()); // open filters
-    assert_eq!(app.overlay, Overlay::Filter);
+    app.on_key(KeyCode::Char('f').into()); // open the configuration screen
+    assert_eq!(app.overlay, Overlay::Reco);
     let screen = render(&app);
-    assert!(screen.contains("window size: 60 words"));
-    assert!(screen.contains("[off] word count low"));
+    assert!(screen.contains("window"), "{screen}");
+    assert!(screen.contains("length"), "{screen}");
+    assert!(screen.contains("difficulty"), "{screen}");
+    assert!(screen.contains("measured"), "{screen}");
+    assert!(screen.contains("preference"), "{screen}");
+    assert!(screen.contains("off"), "{screen}");
+    assert!(screen.contains("60 words"), "{screen}");
+    assert!(screen.contains("nothing is excluded"), "{screen}");
+    assert!(
+        screen.contains("▸ window"),
+        "cursor starts on the window row: {screen}"
+    );
+}
+
+#[test]
+fn reco_rows_are_gauges_needle_and_stops() {
+    // M4: every row can be read as a shape — three needles (window, length,
+    // difficulty), weight ladders filled to the active stop, words carrying
+    // the same values for any terminal.
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('f').into());
+    let screen = render(&app);
+    assert_eq!(
+        screen.matches('┼').count(),
+        3,
+        "one needle per targeted row:\n{screen}"
+    );
+    assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
+    assert!(screen.contains("▱▱▱▱ off"), "{screen}");
+    // The top of the ladder lights every segment — nothing is unreachable.
+    app.draft.cfg.novelty.weight = Weight::Requirement;
+    let screen = render(&app);
+    assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
+}
+
+#[test]
+fn reco_footer_and_help_follow_the_selection() {
+    // Browsing shows the cursor keys and no help line; selecting a row opens
+    // the row's help at the bottom of the window and swaps the footer to the
+    // edit keys (owner request, 2026-12-17).
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('f').into());
+    let screen = render(&app);
+    assert!(screen.contains("[↑↓] row"), "{screen}");
+    assert!(screen.contains("[enter] select"), "{screen}");
+    assert!(screen.contains("[esc] apply"), "{screen}");
+    assert!(
+        !screen.contains("selected —"),
+        "nothing selected, no help:\n{screen}"
+    );
+    app.on_key(KeyCode::Down.into()); // onto the length row
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("selected — ↑/↓ relevance · ←/→ target words"),
+        "{screen}"
+    );
+    assert!(screen.contains("[enter] deselect"), "{screen}");
+    assert!(screen.contains("[←→] words"), "{screen}");
 }
 
 #[test]
@@ -382,7 +691,9 @@ fn deep_cursor_in_a_long_line_scrolls_without_panicking() {
 #[test]
 fn finished_multi_line_run_shows_the_banner() {
     let mut app = app_on("aa bb\n\ncc dd");
-    type_all(&mut app, "aa bb\n\ncc dd");
+    // One newline keystroke writes the whole paragraph gap, so the next key is
+    // already the 'c'.
+    type_all(&mut app, "aa bb\ncc dd");
     assert!(render(&app).contains("done"));
 }
 
@@ -394,4 +705,194 @@ fn empty_text_renders_without_panicking() {
     let buf = buffer(&app, 60, 10);
     let screen: String = lines(&buf).join("\n");
     assert!(screen.contains("practice"), "{screen}");
+}
+
+#[test]
+fn footer_shows_a_pending_store_warning() {
+    let mut app = app_fixture();
+    app.warning = Some("history not saved: disk on fire".to_owned());
+    let screen = render(&app);
+    assert!(
+        screen.contains("history not saved: disk on fire"),
+        "footer must surface the warning"
+    );
+}
+
+#[test]
+fn config_panel_reports_the_history_store() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    let buf = buffer(&app, 100, 30);
+    let screen = lines(&buf).join("\n");
+    assert!(screen.contains("history: 0 attempts"), "{screen}");
+    app.warning = Some("history: 2 lines skipped".to_owned());
+    let buf = buffer(&app, 100, 30);
+    let screen = lines(&buf).join("\n");
+    assert!(screen.contains("history: 2 lines skipped"), "{screen}");
+}
+
+/// App on a multi-paragraph text with a 32-attempt log (two categories,
+/// one miss so the weakest list has content), stats overlay open.
+fn stats_app() -> App {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.attempts = (0..30)
+        .map(|i| stored_attempt("books/en/t", 1_000 + i, 30.0 + i as f64, Vec::new()))
+        .collect();
+    app.attempts.push(stored_attempt(
+        "books/en/t",
+        1_040,
+        20.0,
+        vec![
+            typetrainer_stats::history::KeyRecord::wrong(1.0, 1, 'x'),
+            typetrainer_stats::history::KeyRecord::correct(2.0, 1),
+        ],
+    ));
+    app.attempts
+        .push(stored_attempt("songs/en/u", 1_050, 44.0, Vec::new()));
+    app.now = 2_000;
+    app.screen = Screen::Config;
+    app.on_key(KeyCode::Char('s').into());
+    app
+}
+
+#[test]
+fn stats_overlay_renders_every_section() {
+    let app = stats_app();
+    assert_eq!(app.overlay, Overlay::Stats);
+    let screen = lines(&buffer(&app, 100, 40)).join("\n");
+    assert!(screen.contains("wpm by week"), "trend:\n{screen}");
+    assert!(
+        screen.contains(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']),
+        "sparkline drawn:\n{screen}"
+    );
+    assert!(screen.contains("categories"), "{screen}");
+    assert!(
+        screen.contains("books") && screen.contains("songs"),
+        "both categories:\n{screen}"
+    );
+    assert!(screen.contains("weakest"), "{screen}");
+    assert!(screen.contains("need"), "rank rows carry need:\n{screen}");
+    assert!(screen.contains("recent attempts"), "{screen}");
+    assert!(
+        screen.contains("44.0 wpm"),
+        "newest run listed first:\n{screen}"
+    );
+    assert!(
+        !screen.contains("30.0 wpm"),
+        "only the newest runs are listed:\n{screen}"
+    );
+}
+
+#[test]
+fn stats_overlay_scrolls_to_the_bottom() {
+    let mut app = stats_app();
+    let top = lines(&buffer(&app, 100, 24)).join("\n");
+    assert!(top.contains("32 attempts"), "header at the top:\n{top}");
+    assert!(
+        !top.contains("54.0 wpm"),
+        "the oldest listed run is below the fold:\n{top}"
+    );
+    app.on_key(KeyCode::End.into()); // renderer clamps the overshoot
+    let bottom = lines(&buffer(&app, 100, 24)).join("\n");
+    assert!(bottom.contains("54.0 wpm"), "clamped at the end:\n{bottom}");
+    assert!(
+        !bottom.contains("32 attempts"),
+        "the header scrolled out:\n{bottom}"
+    );
+}
+
+#[test]
+fn stats_overlay_on_an_empty_log_is_friendly() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    app.on_key(KeyCode::Char('s').into());
+    assert_eq!(app.overlay, Overlay::Stats);
+    let screen = render(&app);
+    assert!(screen.contains("no attempts recorded yet"), "{screen}");
+}
+
+#[test]
+fn results_screen_shows_the_personal_best_delta() {
+    let mut app = app_on("hello world");
+    app.attempts
+        .push(stored_attempt("books/en/t", 10, 1e12, Vec::new()));
+    type_all(&mut app, "hello world");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(screen.contains("best 1000000000000.0 wpm"), "{screen}");
+    assert!(screen.contains("this run"), "delta shown:\n{screen}");
+}
+
+#[test]
+fn results_screen_celebrates_a_new_personal_best() {
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(screen.contains("personal best"), "{screen}");
+}
+
+/// A finished run whose trial came from the recommender.
+fn why_app() -> App {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.why = Some(crate::app::WhyLine {
+        factor: "weaknesses",
+        rank: 2,
+        of: 40,
+        start: 10,
+        len: 5,
+    });
+    type_all(&mut app, "aa bb\ncc dd\nee ff");
+    app
+}
+
+#[test]
+fn results_screen_shows_the_why_line() {
+    let app = why_app();
+    let screen = render(&app);
+    assert!(screen.contains("why"), "{screen}");
+    assert!(
+        screen.contains("weaknesses · rank 2/40 · chars 10–15"),
+        "the recommender explains the pick:\n{screen}"
+    );
+}
+
+#[test]
+fn results_screen_omits_the_why_line_without_a_story() {
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    let screen = render(&app);
+    assert!(screen.contains("done"), "{screen}");
+    assert!(
+        !screen.contains("rank "),
+        "no why line when nothing explained the pick:\n{screen}"
+    );
+}
+
+#[test]
+fn config_screen_shows_the_weighted_criteria() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("picks by weakness preference · speed preference"),
+        "{screen}"
+    );
+    assert!(screen.contains("keyboard us-qwerty"), "{screen}");
+    assert!(
+        screen.contains("recommendation configuration"),
+        "f legend: {screen}"
+    );
+    assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
+}
+
+#[test]
+fn practice_title_marks_a_sliced_trial() {
+    let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
+    app.trial.start = 10; // pretend the recommender cut this passage
+    let screen = render(&app);
+    assert!(
+        screen.contains("·10–29"),
+        "slice range in the title:\n{screen}"
+    );
 }

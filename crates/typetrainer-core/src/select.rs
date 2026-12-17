@@ -1,85 +1,645 @@
-//! Text selection: absolute set filters, then probabilistic slider weights.
+//! Recommendation configuration: which texts are in play, and what a
+//! relevant one looks like.
 //!
-//! The user's rule: which text *sets* to use is absolute (categories,
-//! languages, id include/exclude); continuous properties (word count, avg
-//! word length) only bias the sampling probability and never exclude a
-//! text on their own.
+//! Two layers, deliberately different in kind. **Set filters** (`Filter`) are
+//! absolute: a category, language or id prefix either admits a text or does
+//! not. **Criteria** ([`RecoConfig`]) are never absolute: each is a slider
+//! (a target value) plus a [`Weight`] (`off · advice · preference ·
+//! requirement`), and distance from the target only lowers a text's weight.
+//! A criterion at `requirement` still cannot exclude anything — if every text
+//! misses, the closest ones simply weigh most. That is what keeps a pick from
+//! ever failing while some text survives the set filters.
 
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 use crate::corpus::{Corpus, TextEntry};
 
-/// A probabilistic range for one numeric property.
+/// Trial-window slider axis, in words: how much text one run shows.
+pub const WINDOW_MIN: usize = 20;
+/// Upper end of the trial-window slider axis.
+pub const WINDOW_MAX: usize = 200;
+/// Length slider axis, in words of practice text. The window and the
+/// length share the 20–200 axis so both sliders read and move the same way.
+pub const LENGTH_MIN: f64 = 20.0;
+/// Upper end of the length slider axis.
+pub const LENGTH_MAX: f64 = 200.0;
+/// Difficulty slider axis, in average characters per word.
+pub const DIFFICULTY_MIN: f64 = 3.0;
+/// Upper end of the difficulty slider axis.
+pub const DIFFICULTY_MAX: f64 = 9.0;
+/// Length falloff width as a fraction of the target (so a 100-word target
+/// forgives roughly as much as a 20-word target is tight about).
+pub const LENGTH_SPAN_RATIO: f64 = 0.5;
+/// Minimum length falloff width, so a tiny target still forgives a little.
+pub const LENGTH_SPAN_MIN: f64 = 10.0;
+/// Difficulty falloff width, in characters per word.
+pub const DIFFICULTY_SPAN: f64 = 1.0;
+/// How hard a `requirement` row punishes a far miss: a text with no
+/// closeness at all keeps `1 - REQUIRE_DAMP` — a twentieth — of its weight.
+/// Soft, so a pool of only far texts still yields a pick, but decisive: one
+/// hit outweighs twenty equally cold far misses. (Owner ruling 2026-12-17,
+/// after a `requirement` length of 20 words kept offering 200+-word slices:
+/// the additive term alone loses to the sheer mass of mediocre candidates
+/// under proportional sampling.)
+pub const REQUIRE_DAMP: f64 = 0.95;
+
+/// How much one criterion counts.
 ///
-/// Weight 1.0 inside `[low, high]`, decaying linearly to 0 at half a span
-/// beyond either edge (tolerance never below one unit, so a point-like
-/// slider still forgives a little).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Slider {
-    /// When false the slider is off and contributes weight 1.0.
-    pub enabled: bool,
-    /// Lower end of the preferred range (inclusive).
-    pub low: f64,
-    /// Upper end of the preferred range (inclusive).
-    pub high: f64,
+/// The stops are named after how they read in a sentence about the next pick
+/// ("you might try something longer" → `Advice`), and map to the additive
+/// weight in [`Weight::value`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Weight {
+    /// The criterion is ignored.
+    #[default]
+    Off,
+    /// A gentle lean: worth less than one whole base weight.
+    Advice,
+    /// A real want: one base weight.
+    Preference,
+    /// A strong want: clearly heavier than a preference, one step short of
+    /// a requirement.
+    Priority,
+    /// Near-mandatory: the largest weight, and still soft — a text that
+    /// misses every requirement is dampened by [`REQUIRE_DAMP`], so it
+    /// outranks no text that hits one, but is picked when nothing else
+    /// exists.
+    Requirement,
 }
 
-impl Default for Slider {
-    fn default() -> Self {
-        Self::off()
-    }
-}
+impl Weight {
+    /// How many stops the ladder has — the width the configuration screen
+    /// draws its segmented gauge with.
+    pub const STOPS: usize = 5;
+    /// Segments a relevance indicator draws: one per stop that can
+    /// contribute, so [`Weight::Off`] shows an empty bar and
+    /// [`Weight::Requirement`] a **full** one — never an unreachable last
+    /// cell (owner ruling, 2026-12-17).
+    pub const SEGMENTS: usize = Self::STOPS - 1;
+    /// Additive weight of [`Weight::Advice`].
+    pub const ADVICE: f64 = 0.5;
+    /// Additive weight of [`Weight::Preference`] — one base weight.
+    pub const PREFERENCE: f64 = 1.0;
+    /// Additive weight of [`Weight::Priority`].
+    pub const PRIORITY: f64 = 1.75;
+    /// Additive weight of [`Weight::Requirement`].
+    pub const REQUIREMENT: f64 = 2.5;
 
-impl Slider {
-    /// A slider that biases nothing.
+    /// The number this stop contributes to a score.
     #[must_use]
-    pub const fn off() -> Self {
-        Self {
-            enabled: false,
-            low: 0.0,
-            high: 0.0,
+    pub const fn value(self) -> f64 {
+        match self {
+            Self::Off => 0.0,
+            Self::Advice => Self::ADVICE,
+            Self::Preference => Self::PREFERENCE,
+            Self::Priority => Self::PRIORITY,
+            Self::Requirement => Self::REQUIREMENT,
         }
     }
 
-    /// A slider preferring values in `low..=high`.
+    /// The word the screen shows for this stop.
     #[must_use]
-    pub const fn new(low: f64, high: f64) -> Self {
-        Self {
-            enabled: true,
-            low,
-            high,
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Advice => "advice",
+            Self::Preference => "preference",
+            Self::Priority => "priority",
+            Self::Requirement => "requirement",
         }
     }
 
-    /// Sampling weight of `value`: 1.0 inside the range, falling linearly
-    /// to 0 half a span outside, 0 beyond that; 1.0 when off.
+    /// Whether this stop contributes anything.
+    #[must_use]
+    pub const fn is_on(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// Where this stop sits on the ladder, [`Weight::Off`] first — the number
+    /// of segments a gauge fills to show it.
     ///
     /// ```
-    /// # use typetrainer_core::select::Slider;
-    /// let s = Slider::new(40.0, 80.0); // span 40, tolerance 20
-    /// assert_eq!(s.weight(60.0), 1.0); // inside: full weight
-    /// assert_eq!(s.weight(90.0), 0.5); // halfway to the falloff edge
-    /// assert_eq!(s.weight(100.0), 0.0); // at/beyond 100: zero
-    /// assert_eq!(Slider::off().weight(9999.0), 1.0);
+    /// # use typetrainer_core::select::Weight;
+    /// assert_eq!(Weight::Off.stop(), 0);
+    /// assert_eq!(Weight::Preference.stop(), 2);
+    /// assert_eq!(Weight::Priority.stop(), 3);
+    /// assert_eq!(
+    ///     Weight::Requirement.stop(),
+    ///     Weight::SEGMENTS,
+    ///     "requirement fills the indicator"
+    /// );
     /// ```
     #[must_use]
-    pub fn weight(&self, value: f64) -> f64 {
-        if !self.enabled {
-            return 1.0;
+    pub const fn stop(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Advice => 1,
+            Self::Preference => 2,
+            Self::Priority => 3,
+            Self::Requirement => 4,
         }
-        let tol = ((self.high - self.low) / 2.0).max(1.0);
-        let outside = if value < self.low {
-            self.low - value
-        } else if value > self.high {
-            value - self.high
+    }
+
+    /// Next stop up, wrapping — `↑` in the configuration screen.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Advice,
+            Self::Advice => Self::Preference,
+            Self::Preference => Self::Priority,
+            Self::Priority => Self::Requirement,
+            Self::Requirement => Self::Off,
+        }
+    }
+
+    /// Next stop down, wrapping — `↓` in the configuration screen.
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Off => Self::Requirement,
+            Self::Advice => Self::Off,
+            Self::Preference => Self::Advice,
+            Self::Priority => Self::Preference,
+            Self::Requirement => Self::Priority,
+        }
+    }
+
+    /// `enter` shortcut: off ↔ [`Weight::Preference`].
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        if self.is_on() {
+            Self::Off
         } else {
-            0.0
-        };
-        (1.0 - outside / tol).clamp(0.0, 1.0)
+            Self::Preference
+        }
     }
 }
 
-/// Selection criteria: absolute predicates plus probabilistic sliders.
+/// Quadratic distance from a target, in `(0, 1]` — `1` exactly at `target`,
+/// `1/e` at one `span` away. In `f64` it underflows to `0` past a dozen spans,
+/// which is harmless: [`RecoConfig::shape_score`] adds the terms onto a base
+/// of `1`, so the smallest weight a text can carry is the neutral one.
+///
+/// ```
+/// # use typetrainer_core::select::falloff;
+/// assert_eq!(falloff(60.0, 60.0, 30.0), 1.0); // on target
+/// assert!((falloff(90.0, 60.0, 30.0) - (-1.0_f64).exp()).abs() < 1e-12); // one span
+/// assert!(falloff(150.0, 60.0, 30.0) > 0.0); // three spans still count
+/// ```
+#[must_use]
+pub fn falloff(value: f64, target: f64, span: f64) -> f64 {
+    let d = (value - target) / span.max(f64::EPSILON);
+    (-(d * d)).exp()
+}
+
+/// One criterion: where it should sit and how much that matters.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Dial {
+    /// How much this criterion counts.
+    pub weight: Weight,
+    /// The value the criterion pulls towards. Unused by the criteria the
+    /// model measures (`weakness`, `speed`, `novelty`), where more of the
+    /// measured quantity is always the direction.
+    pub target: f64,
+}
+
+impl Dial {
+    /// A criterion that counts for nothing, parked at `target`.
+    #[must_use]
+    pub const fn off(target: f64) -> Self {
+        Self {
+            weight: Weight::Off,
+            target,
+        }
+    }
+
+    /// Weighted falloff of `value`: `0.0` when off, else
+    /// `weight.value() · falloff(value, target, span)`.
+    #[must_use]
+    pub fn contribution(&self, value: f64, span: f64) -> f64 {
+        if self.weight.is_on() {
+            self.weight.value() * falloff(value, self.target, span)
+        } else {
+            0.0
+        }
+    }
+
+    /// The multiplier a text pays on this row's account: `1.0` on a hit and
+    /// for every weight below [`Weight::Requirement`] — only a requirement
+    /// punishes a miss, and even a total miss keeps
+    /// `1 - REQUIRE_DAMP` of its weight, graded by the same [`falloff`]
+    /// shape the row adds with.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, Weight, REQUIRE_DAMP};
+    /// let req = Dial {
+    ///     weight: Weight::Requirement,
+    ///     target: 20.0,
+    /// };
+    /// assert_eq!(req.damp(20.0, 10.0), 1.0, "a hit pays nothing");
+    /// assert!((req.damp(4000.0, 10.0) - (1.0 - REQUIRE_DAMP)).abs() < 1e-12);
+    /// let pref = Dial {
+    ///     weight: Weight::Preference,
+    ///     ..req
+    /// };
+    /// assert_eq!(pref.damp(4000.0, 10.0), 1.0, "only a requirement damps");
+    /// ```
+    #[must_use]
+    pub fn damp(&self, value: f64, span: f64) -> f64 {
+        if self.weight == Weight::Requirement {
+            1.0 - REQUIRE_DAMP * (1.0 - falloff(value, self.target, span))
+        } else {
+            1.0
+        }
+    }
+}
+
+/// What a relevant text looks like: the five criteria the configuration
+/// screen tunes, four of which start off (the two model-driven ones start
+/// on, so a fresh user still gets a weakness-driven pick).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecoConfig {
+    /// Length of the practice run, in words.
+    pub length: Dial,
+    /// Difficulty as average word length, in characters.
+    pub difficulty: Dial,
+    /// How much the model's weakness signal counts.
+    pub weakness: Dial,
+    /// How much the model's slowness signal counts.
+    pub speed: Dial,
+    /// How much unseen texts are preferred.
+    pub novelty: Dial,
+}
+
+impl RecoConfig {
+    /// Where the length slider starts.
+    pub const LENGTH_TARGET: f64 = 60.0;
+    /// Where the difficulty slider starts.
+    pub const DIFFICULTY_TARGET: f64 = 5.0;
+
+    /// Format version written into the saved configuration. Nothing reads it
+    /// yet: unknown keys are ignored, so a newer file still loads.
+    pub const FILE_VERSION: u32 = 1;
+
+    /// Falloff width of the length criterion at `target` words.
+    #[must_use]
+    pub const fn length_span(target: f64) -> f64 {
+        (target * LENGTH_SPAN_RATIO).max(LENGTH_SPAN_MIN)
+    }
+
+    /// Length target, clamped into the axis so a hand-edited or truncated
+    /// file cannot ask for a zero-word run.
+    #[must_use]
+    pub fn length_target(&self) -> f64 {
+        self.length.target.clamp(LENGTH_MIN, LENGTH_MAX)
+    }
+
+    /// Difficulty target, clamped into the axis (see [`Self::length_target`]).
+    #[must_use]
+    pub fn difficulty_target(&self) -> f64 {
+        self.difficulty.target.clamp(DIFFICULTY_MIN, DIFFICULTY_MAX)
+    }
+
+    /// The part of a text's relevance its own properties decide: `1` plus the
+    /// weighted falloff of the two shape criteria, times the requirement
+    /// damper [`Self::shape_damp`]. `1` when both are off, so an untouched
+    /// configuration weights every text alike.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
+    /// let cfg = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Preference,
+    ///         target: 60.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let on_target = cfg.shape_score(60, 4.0);
+    /// let far = cfg.shape_score(4000, 4.0);
+    /// assert!(on_target > far, "a 4000-word run misses a 60-word target");
+    /// assert_eq!(far, 1.0, "a *preference* miss stops at the neutral base");
+    /// assert_eq!(RecoConfig::default().shape_score(4000, 9.0), 1.0);
+    /// let req = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 60.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// assert!(
+    ///     req.shape_score(4000, 4.0) < 1.0,
+    ///     "a requirement miss falls below the base — dampened"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn shape_score(&self, words: usize, avg_word_len: f64) -> f64 {
+        let (length, difficulty) = self.shape_terms(words, avg_word_len);
+        self.shape_damp(words, avg_word_len) * (1.0 + length + difficulty)
+    }
+
+    /// The same score split by row: the `length` and `difficulty` terms
+    /// (each `weight · falloff`, `0` while that row is off), whose sum is
+    /// [`RecoConfig::shape_score`] minus its neutral base. The why-line needs
+    /// them apart to name the criterion that moved a pick.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
+    /// let cfg = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Advice,
+    ///         target: 60.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let (length, difficulty) = cfg.shape_terms(60, 4.0);
+    /// assert_eq!((length, difficulty), (Weight::ADVICE, 0.0));
+    /// ```
+    #[must_use]
+    pub fn shape_terms(&self, words: usize, avg_word_len: f64) -> (f64, f64) {
+        let length = Dial {
+            target: self.length_target(),
+            ..self.length
+        };
+        let difficulty = Dial {
+            target: self.difficulty_target(),
+            ..self.difficulty
+        };
+        (
+            length.contribution(words as f64, Self::length_span(length.target)),
+            difficulty.contribution(avg_word_len, DIFFICULTY_SPAN),
+        )
+    }
+
+    /// The requirement damper for one text: [`Dial::damp`] over the two
+    /// shape rows, so only rows set to [`Weight::Requirement`] bite and a
+    /// text missing both pays both. It multiplies
+    /// [`RecoConfig::shape_score`] here and the stats scorer's metric there
+    /// (through [`crate`]'s candidate weight), which is what makes a
+    /// `requirement` decisive instead of merely loud.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight, REQUIRE_DAMP};
+    /// let cfg = RecoConfig {
+    ///     length: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 20.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// assert_eq!(cfg.shape_damp(20, 4.0), 1.0, "a hit on the only req row");
+    /// assert!(
+    ///     (cfg.shape_damp(200, 4.0) - (1.0 - REQUIRE_DAMP)).abs() < 1e-12,
+    ///     "200 words against a 20-word requirement is a far miss"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn shape_damp(&self, words: usize, avg_word_len: f64) -> f64 {
+        let length = Dial {
+            target: self.length_target(),
+            ..self.length
+        };
+        let difficulty = Dial {
+            target: self.difficulty_target(),
+            ..self.difficulty
+        };
+        length.damp(words as f64, Self::length_span(length.target))
+            * difficulty.damp(avg_word_len, DIFFICULTY_SPAN)
+    }
+
+    /// How long a practice run to offer: the length slider while it is on,
+    /// otherwise the trial window.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the clamped target is a word count inside 20..=200"
+    )]
+    pub fn slice_budget(&self, window_words: usize) -> usize {
+        if self.length.weight.is_on() {
+            self.length_target().round() as usize
+        } else {
+            window_words.max(1)
+        }
+    }
+
+    /// Read back a saved configuration. Tolerant by design — every field has
+    /// a default and unknown keys are ignored — so a partial file, a future
+    /// one, or one edited by hand all load: `{"novelty":{"weight":"advice"}}`
+    /// is a complete file whose other four rows are the built-in defaults.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{RecoConfig, Weight};
+    /// let cfg = RecoConfig::from_json(r#"{"novelty":{"weight":"advice"}}"#)
+    ///     .expect("one row is a whole file");
+    /// assert_eq!(cfg.novelty.weight, Weight::Advice);
+    /// assert_eq!(cfg.weakness.weight, Weight::Preference, "unmentioned rows default");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
+    /// the note and practices on the defaults.
+    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str::<Saved>(src)
+            .map(Self::from)
+            .map(|mut cfg| {
+                cfg.clamp_axes();
+                cfg
+            })
+    }
+
+    /// Bring slider targets back onto their axes. A file written under an
+    /// older, wider range loads sane: a target out of range clamps, nothing
+    /// errors.
+    pub fn clamp_axes(&mut self) {
+        self.length.target = self.length.target.clamp(LENGTH_MIN, LENGTH_MAX);
+        self.difficulty.target = self.difficulty.target.clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
+    }
+
+    /// Render the configuration for disk, pretty-printed: the file is meant
+    /// to be read and hand-edited.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
+    /// let cfg = RecoConfig {
+    ///     novelty: Dial {
+    ///         weight: Weight::Requirement,
+    ///         target: 0.0,
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let text = cfg.to_json().expect("names and numbers");
+    /// assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] if the configuration cannot be written as JSON;
+    /// its fields are enum names and numbers, so in practice it does not fail.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&Saved::from(*self))
+    }
+
+    /// `  length preference · weakness preference` for the config screen —
+    /// the criteria that are on, empty string when none are.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        for (name, dial) in self.rows() {
+            if dial.weight.is_on() {
+                parts.push(format!("{name} {}", dial.weight.label()));
+            }
+        }
+        parts.join(" · ")
+    }
+
+    /// The five criteria in screen order, for rendering and key handling.
+    #[must_use]
+    pub fn rows(&self) -> [(&'static str, Dial); 5] {
+        [
+            ("length", self.length),
+            ("difficulty", self.difficulty),
+            ("weakness", self.weakness),
+            ("speed", self.speed),
+            ("novelty", self.novelty),
+        ]
+    }
+
+    /// Set one row's weight (screen order, `0..5`); other rows untouched.
+    pub fn set_weight(&mut self, row: usize, weight: Weight) {
+        let target = |dial: Dial| Dial { weight, ..dial };
+        match row {
+            0 => self.length = target(self.length),
+            1 => self.difficulty = target(self.difficulty),
+            2 => self.weakness = target(self.weakness),
+            3 => self.speed = target(self.speed),
+            _ => self.novelty = target(self.novelty),
+        }
+    }
+
+    /// Row `row`'s weight, or `None` for a row without one (the trial
+    /// window) and for an out-of-range row.
+    #[must_use]
+    pub fn weight_of(&self, row: usize) -> Option<Weight> {
+        self.rows().get(row).map(|(_, dial)| dial.weight)
+    }
+
+    /// Whether row `row` has a slider value to move (the two shape rows).
+    #[must_use]
+    pub fn has_target(&self, row: usize) -> bool {
+        row < 2
+    }
+}
+
+impl Default for RecoConfig {
+    fn default() -> Self {
+        Self {
+            length: Dial::off(Self::LENGTH_TARGET),
+            difficulty: Dial::off(Self::DIFFICULTY_TARGET),
+            weakness: Dial {
+                weight: Weight::Preference,
+                target: 0.0,
+            },
+            speed: Dial {
+                weight: Weight::Preference,
+                target: 0.0,
+            },
+            novelty: Dial::off(0.0),
+        }
+    }
+}
+
+/// One saved criterion: its weight, plus the target for the rows that have
+/// one. The model-measured rows are saved weight-only, so the file never
+/// shows a number the trainer ignores.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SavedRow {
+    weight: Weight,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<f64>,
+}
+
+/// The saved form of [`RecoConfig`]:
+///
+/// ```json
+/// {"v":1,"length":{"weight":"off","target":60},"difficulty":{"weight":"off","target":5},
+///  "weakness":{"weight":"preference"},"speed":{"weight":"preference"},"novelty":{"weight":"off"}}
+/// ```
+///
+/// A separate type rather than the config's own derives, so the model rows can
+/// omit their target and so a missing row means "the built-in default" in one
+/// place: the container's `#[serde(default)]` fills it from
+/// [`RecoConfig::default`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    v: u32,
+    length: SavedRow,
+    difficulty: SavedRow,
+    weakness: SavedRow,
+    speed: SavedRow,
+    novelty: SavedRow,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self::from(RecoConfig::default())
+    }
+}
+
+impl From<RecoConfig> for Saved {
+    fn from(cfg: RecoConfig) -> Self {
+        let shape = |dial: Dial| SavedRow {
+            weight: dial.weight,
+            target: Some(dial.target),
+        };
+        let model = |dial: Dial| SavedRow {
+            weight: dial.weight,
+            target: None,
+        };
+        Self {
+            v: RecoConfig::FILE_VERSION,
+            length: shape(cfg.length),
+            difficulty: shape(cfg.difficulty),
+            weakness: model(cfg.weakness),
+            speed: model(cfg.speed),
+            novelty: model(cfg.novelty),
+        }
+    }
+}
+
+impl From<Saved> for RecoConfig {
+    fn from(saved: Saved) -> Self {
+        let defaults = Self::default();
+        let dial = |row: SavedRow, default: Dial| Dial {
+            weight: row.weight,
+            target: row.target.unwrap_or(default.target),
+        };
+        Self {
+            length: dial(saved.length, defaults.length),
+            difficulty: dial(saved.difficulty, defaults.difficulty),
+            // Nothing to restore there: those rows are measured by the model.
+            weakness: Dial {
+                weight: saved.weakness.weight,
+                ..defaults.weakness
+            },
+            speed: Dial {
+                weight: saved.speed.weight,
+                ..defaults.speed
+            },
+            novelty: Dial {
+                weight: saved.novelty.weight,
+                ..defaults.novelty
+            },
+        }
+    }
+}
+
+/// Absolute predicates: which texts are in play at all. Everything about
+/// *how much* a text is wanted lives in [`RecoConfig`] instead.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
     /// Allowed category names; empty = all categories.
@@ -90,10 +650,6 @@ pub struct Filter {
     pub include: Vec<String>,
     /// Excluded id prefixes; wins over `include`.
     pub exclude: Vec<String>,
-    /// Preferred word-count range (probabilistic).
-    pub word_count: Slider,
-    /// Preferred average word length (probabilistic).
-    pub avg_word_len: Slider,
 }
 
 impl Filter {
@@ -114,26 +670,23 @@ impl Filter {
         }
         false
     }
-
-    /// Probabilistic weight of a surviving entry (product of sliders).
-    #[must_use]
-    pub fn weight(&self, entry: &TextEntry) -> f64 {
-        self.word_count.weight(entry.word_count as f64)
-            * self.avg_word_len.weight(entry.avg_word_len)
-    }
 }
 
 /// Pick one corpus entry: absolute filters, then weighted sampling of the
 /// survivors with `rng` (sampling *with* replacement — a text can repeat).
 ///
-/// If every survivor weighs 0 (all sliders on, nothing near the ranges)
-/// the choice falls back to uniform, so selection never fails while some
-/// text survives the absolute filters. Returns `None` only when the
+/// Weights are the config's [`RecoConfig::shape_score`]: the model-driven
+/// criteria are not this function's business (they need a history, and the
+/// startup pick runs before one is read). If every survivor weighs the same
+/// the dart is uniform; if the weights somehow sum to nothing
+/// [`weighted_sample`] falls back to uniform, so selection never fails while
+/// some text survives the absolute filters. Returns `None` only when the
 /// absolute filters reject the whole corpus.
 #[must_use]
 pub fn select<'c>(
     corpus: &'c Corpus,
     filter: &Filter,
+    config: &RecoConfig,
     rng: &mut impl Rng,
 ) -> Option<&'c TextEntry> {
     let survivors: Vec<&TextEntry> = corpus
@@ -144,24 +697,47 @@ pub fn select<'c>(
     if survivors.is_empty() {
         return None;
     }
-    let total: f64 = survivors.iter().map(|entry| filter.weight(entry)).sum();
-    let index = if total > 0.0 {
+    let weights: Vec<f64> = survivors
+        .iter()
+        .map(|entry| config.shape_score(entry.word_count, entry.avg_word_len))
+        .collect();
+    let index = weighted_sample(&weights, rng)?;
+    survivors.get(index).copied()
+}
+
+/// Sample an index with probability ∝ `weights[i]`: a dart at the
+/// cumulative sums. Empty input is `None`; a total weight of 0 (or NaN —
+/// never trust broken weights to starve the pool) falls back to uniform.
+///
+/// ```
+/// # use typetrainer_core::select::weighted_sample;
+/// # use rand::{SeedableRng, rngs::SmallRng};
+/// let mut rng = SmallRng::seed_from_u64(1);
+/// assert_eq!(weighted_sample(&[], &mut rng), None);
+/// // A lone positive weight always wins the dart.
+/// assert_eq!(weighted_sample(&[0.0, 3.0], &mut rng), Some(1));
+/// // Zero total falls back to uniform over the index range.
+/// assert!(matches!(weighted_sample(&[0.0, 0.0], &mut rng), Some(0) | Some(1)));
+/// ```
+#[must_use]
+pub fn weighted_sample(weights: &[f64], rng: &mut impl Rng) -> Option<usize> {
+    if weights.is_empty() {
+        return None;
+    }
+    let total: f64 = weights.iter().sum();
+    if total.is_finite() && total > 0.0 {
         // Cumulative scan: throw a dart at `[0, total)`.
         let mut dart = rng.random_range(0.0..total);
-        let mut chosen = survivors.len() - 1;
-        for (i, entry) in survivors.iter().enumerate() {
-            let w = filter.weight(entry);
+        for (i, &w) in weights.iter().enumerate() {
             if dart < w {
-                chosen = i;
-                break;
+                return Some(i);
             }
             dart -= w;
         }
-        chosen
+        Some(weights.len() - 1)
     } else {
-        rng.random_range(0..survivors.len())
-    };
-    survivors.get(index).copied()
+        Some(rng.random_range(0..weights.len()))
+    }
 }
 
 #[cfg(test)]

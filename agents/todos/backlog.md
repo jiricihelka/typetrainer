@@ -6,12 +6,38 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 - [ ] `feat/text-corpus` — corpus format + loader, trials (whole/time,
   paragraph windows), set + probabilistic slider filters, bundled English
-  corpus — implemented on the branch (all milestones), awaiting owner
-  review + manual TUI run; plan: `plans/text-corpus.md`
-- [ ] `feat/run-stats` — per-word / leading-3 / trailing-1 / per-key
-  mistakes+speed stats, record & learn switches, JSON store under XDG
-- [ ] `feat/recommender` — next-text scoring from the stats axes above,
-  blended with filter probabilities
+  corpus — merged to main (9355d5d); still awaiting owner live feel-check
+  in a real terminal: plan: `plans/text-corpus.md`
+- [ ] `feat/practice-stats` — history store, stats views, weakness
+  recommender (sliced picks), M4 reduction lab + `--stats-lab` tuning
+  feed — all four milestones done on the branch, awaiting owner review +
+  merge (then: first real-data tuning iteration per
+  `doc/practice-stats.md`); plan: `plans/practice-stats.md`
+- [ ] `feat/recommendation-config` (runs on `feat/practice-stats`) — the
+  filter overlay is a **recommendation configuration** now: five weighted
+  criteria (`off · advice · preference · priority · requirement`; a
+  `requirement` miss is dampened to a twentieth, so it is decisive yet
+  never a wall) added into one metric
+  instead of range filters, every text cut into slices so a run is never an
+  uncut text, and the criteria saved to `recommendation.json` — all five
+  milestones done on the branch, awaiting owner review + merge together with
+  practice-stats (then the first tuning round on real history); the screen
+  is cursor-and-select now (`↑↓` cursor, `enter` picks; `shift`/`ctrl`
+  modifier steps — a live-terminal feel-check should confirm the modifiers
+  arrive, plain arrows work everywhere);
+  docs: `doc/recommendation-config.md`; plan: `plans/recommendation-config.md`
+- [ ] Scoped 2026-12-16 from the owner's `todo.md`, all three on
+  `feat/practice-stats` (owner ruling: no further branches), in this order:
+  `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free
+  editing, finish gate, keystroke progress, corpus section tags) ✅ →
+  `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges, restyle) ✅ →
+  `plans/source-selection.md` (sources tab, per-kind profiles) ← next. The
+  rest of that todo file (history tab, text→slice tree tab) stays unscheduled. Owner:
+  the edit model wants a live-terminal feel-check (backspace across a space,
+  a typo kept and finished-around, `Ctrl-D` in a time trial).
+- [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
+  per-word/per-key stats store and `feat/recommender` next-text scoring
+  — both are implemented there in richer form (situation model)
 - [ ] Corpus growth: English pass done — 108 texts across 9 categories with
   a lint gate (milestone 6 + song drops incl. modern CC lyrics,
   2026-12-15); remaining: more
@@ -20,6 +46,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Product
 
+- [ ] `Tab` jumps to the next mistake (consumes the new
+  `Session::first_mistake()`): under free editing a slip can sit anywhere
+  behind the cursor, and fixing an early one currently means backspacing over
+  everything after it. Accepted cost for now — see `plans/edit-model.md`
+- [ ] Practice footer when a run is stuck at its last cell: point at the word
+  that is wrong, not just the count (`08-gate.png` is that state)
 - [ ] In-app user help: `?` help overlay grows with each feature (policy:
   user help lives in-app, see AGENTS.md "Documentation")
 - [ ] No-repeat trial sampling (Typre-style bag) if repetition annoys in
@@ -29,8 +61,6 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Engineering
 
-- [ ] UI tests with `ratatui::backend::TestBackend` (render fixed buffer,
-  assert cells) — pattern set in plans/text-corpus.md step 3.2
 - [ ] Add `LICENSE` (repo currently has none) and set `meta.license` in flake
 - [ ] Consider a CI workflow that only runs `nix flake check`
 - [ ] Cross-check other systems occasionally: `nix flake check --all-systems`
@@ -40,3 +70,5 @@ Format: `- [ ] item` — check off when done, add date when finished.
 - [x] Timed vs whole-text mode decision → both, as trial modes (2026-12-15)
 - [x] Text selection story → corpus filters (2026-12-15)
 - [x] Word-list generation mode → dropped, real texts only (2026-12-15)
+- [x] UI tests with `ratatui::backend::TestBackend` — pattern used
+  throughout text-corpus + practice-stats (2026-12-16)

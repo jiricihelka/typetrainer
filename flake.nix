@@ -61,7 +61,7 @@
 
             # Hash of the crate dependency tree, derived from Cargo.lock.
             # Refresh procedure: agents/notes/nix-workflow.md.
-            cargoHash = "sha256-uFZB9T95U/qui1FbjQkMh7GH1u7SJfSnEeP1qw+8Y74=";
+            cargoHash = "sha256-AJGvLsw3xIFHk/BJjq1vKoUVFKE5hf0VRcqmLxTJmmU=";
 
             # Put the pinned toolchain first on PATH so its cargo/rustc win
             # over the stable ones from rustPlatform.
@@ -130,6 +130,9 @@
               pkgs.pkg-config
               pkgs.git
               pkgs.nixfmt
+              # Terminal screenshots of the TUI (tools/screenshots.sh); a dev
+              # tool only — the package and checks never touch it.
+              pkgs.vhs
             ];
 
             RUST_BACKTRACE = "1";

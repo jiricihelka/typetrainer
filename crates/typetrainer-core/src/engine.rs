@@ -4,6 +4,48 @@
 
 use std::time::Instant;
 
+/// One recorded keystroke of the ledger: when in the run (`at_secs`,
+/// pauses excluded), which text index it faced (`pos`, the index of the
+/// *expected* char) and the outcome. `typed` is stored only on a miss —
+/// a correct keystroke pressed the expected char by definition. Backspaces
+/// are not logged; they carry no target situation. Positions are always
+/// whole-text indices, so the log survives backspaces and (later) slices.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeyStamp {
+    /// Seconds since the first keystroke, pauses excluded.
+    pub at_secs: f64,
+    /// Index of the expected char this keystroke faced.
+    pub pos: usize,
+    /// Whether the expected char was hit.
+    pub correct: bool,
+    /// What was pressed — `Some` only on a miss.
+    pub typed: Option<char>,
+}
+
+impl KeyStamp {
+    /// A keystroke that hit its expected char.
+    #[must_use]
+    pub const fn hit(at_secs: f64, pos: usize) -> Self {
+        Self {
+            at_secs,
+            pos,
+            correct: true,
+            typed: None,
+        }
+    }
+
+    /// A keystroke that missed; `typed` is what was actually pressed.
+    #[must_use]
+    pub const fn miss(at_secs: f64, pos: usize, typed: char) -> Self {
+        Self {
+            at_secs,
+            pos,
+            correct: false,
+            typed: Some(typed),
+        }
+    }
+}
+
 /// Outcome of the keystroke registered at one character position; drives
 /// the green/red per-character coloring in the practice view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +56,34 @@ pub enum Typed {
     Wrong,
 }
 
+/// One committed keystroke: what was pressed and which part of the target it
+/// wrote.
+///
+/// The stack of strokes is the run. The cursor sits at the end of the last
+/// stroke, and a backspace removes the last stroke — which is what makes
+/// editing free: a gap keystroke is a single stroke spanning every character
+/// of the whitespace run, so one backspace unseals a whole gap and brings the
+/// previous word back. Nothing is refused and nothing is silently dropped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Stroke {
+    /// The character the user pressed. A gap keystroke stores the whitespace
+    /// character that sealed the run.
+    input: char,
+    /// First target index this stroke wrote.
+    start: usize,
+    /// One past the last target index it wrote: the whole whitespace run for a
+    /// gap keystroke, otherwise `start + 1`.
+    end: usize,
+    /// Whether the stroke hit its target at `start`. A gap keystroke always
+    /// does — any whitespace character writes any whitespace run.
+    correct: bool,
+    /// True for the keystroke that *sealed* a whitespace run: it is the seam
+    /// the word bar counts back from, and the only stroke that wrote more than
+    /// one character. A wrong key landing on a gap is not a seal — it belongs
+    /// to the word being typed, and to the bar with it.
+    gap: bool,
+}
+
 /// One typing run over a fixed text: cursor, keystroke ledger and rates.
 pub struct Session {
     text: String,
@@ -21,9 +91,13 @@ pub struct Session {
     /// Per-position outcome of the most recent keystroke there (`None` =
     /// not typed yet; backspace clears the entry for the retry).
     typed: Vec<Option<Typed>>,
+    /// The run as a stack of keystrokes, oldest first; `pos` is the end of the
+    /// last one.
+    strokes: Vec<Stroke>,
     /// Exactly what the user hit, in order (backspace pops it; the retry
     /// re-appends). A gap keystroke stands for a whole whitespace run, so
-    /// input and text indices line up only within the current word.
+    /// input and text indices line up only within the current word — which is
+    /// why the word bar asks for [`Session::current_word`] instead of counting.
     input: String,
     /// Index of the next expected character; also the cursor position.
     pos: usize,
@@ -34,12 +108,16 @@ pub struct Session {
     /// Word char ranges (`start..end` into `chars`), computed at load,
     /// backing the misspelled-word report.
     words: Vec<(usize, usize)>,
+    /// Keystrokes a perfect run needs: one per non-whitespace character, one
+    /// per whitespace run. [`Session::progress`] counts against this, so the
+    /// bar moves in keystrokes and a paragraph gap cannot make it jump.
+    required_keys: usize,
     /// Per-word "at least one keystroke here ever missed" flags, parallel
     /// to `words`. History, not final state: a word fixed with backspace
     /// and sealed perfectly is still on the list.
     word_missed: Vec<bool>,
-    /// Keystroke timeline `(elapsed_secs, correct)` for the speed graph.
-    keylog: Vec<(f64, bool)>,
+    /// Keystroke timeline for the speed graph and the stats history.
+    keylog: Vec<KeyStamp>,
     /// Set while the clock is paused (config screen); the instant it stopped.
     paused_at: Option<Instant>,
     /// Total paused time before the current pause (if any).
@@ -55,12 +133,15 @@ impl Session {
         let typed = vec![None; chars.len()];
         let words = word_ranges(&chars);
         let word_missed = vec![false; words.len()];
+        let required_keys = required_keystrokes(&chars);
         Self {
             typed,
+            strokes: Vec::new(),
             input: String::new(),
             chars,
             text,
             pos: 0,
+            required_keys,
             correct_keys: 0,
             incorrect_keys: 0,
             started_at: None,
@@ -103,14 +184,21 @@ impl Session {
         self.typed.get(index).copied().flatten()
     }
 
-    /// Share of the text the cursor has passed (0..=1).
+    /// Share of the run's keystrokes that are written **and correct**
+    /// (0..=1).
+    ///
+    /// Counted in keystroke units, not character indices: a paragraph gap is
+    /// one key and one unit of the total, so the bar moves evenly instead of
+    /// jumping over whitespace. A wrong keystroke that is still on the stack
+    /// counts as nothing, which is why the bar can sit behind the cursor and
+    /// only reaches 1.0 once the text is clean.
     #[must_use]
     pub fn progress(&self) -> f64 {
-        if self.chars.is_empty() {
-            0.0
-        } else {
-            self.pos as f64 / self.chars.len() as f64
+        if self.required_keys == 0 {
+            return 0.0;
         }
+        let done = self.strokes.iter().filter(|s| s.correct).count();
+        done as f64 / self.required_keys as f64
     }
 
     /// Whether the first keystroke has happened (clocks run from it).
@@ -132,9 +220,13 @@ impl Session {
         self.is_finished() && self.pos < self.chars.len()
     }
 
-    /// End the run now, e.g. when a time-trial clock expires. Keys are not
-    /// accepted afterwards. A no-op before the first keystroke or after a
-    /// finish, so an idle trial never "runs down".
+    /// End the run now, unconditionally: the time-trial clock ran out. Keys
+    /// are not accepted afterwards. A no-op before the first keystroke or after
+    /// a finish, so an idle trial never "runs down".
+    ///
+    /// This bypasses the clean-text gate on purpose — in a timed trial the
+    /// clock is the mode and it ends the run. A key asking to end a run is
+    /// [`Session::try_finish`], which refuses while mistakes remain.
     pub fn finish_now(&mut self) {
         if self.started_at.is_some() && self.finished_at.is_none() {
             let now = Instant::now();
@@ -177,25 +269,25 @@ impl Session {
     }
 
     /// Register a printed-character keystroke at the cursor: count it as
-    /// correct or incorrect, advance the cursor, and finish at the end.
+    /// correct or incorrect, write one target cell, advance the cursor.
     /// The first keystroke also unpauses the clock (the delayed resume
     /// after a visit to the config screen). Keys after the text end are
     /// ignored.
     ///
-    /// A word only ends when it is **100% correct**: while the current
-    /// word holds any wrong keystroke, *nothing* is accepted at its
-    /// trailing whitespace — backspace is the way out. At the boundary a
-    /// whitespace keystroke is the only key that counts at all, and one
-    /// space writes the whole whitespace run (paragraph gaps included);
-    /// it counts as a single correct keystroke.
+    /// Nothing is refused: a key that misses its target is recorded as wrong
+    /// at that cell and stays there, visible and correctable, until a
+    /// backspace deletes it. In particular a non-whitespace key at a
+    /// whitespace gap is a *mistake*, not a no-op — the cursor moves one cell
+    /// into the gap, and the gap's remaining run is still open.
+    ///
+    /// A whitespace keystroke at a gap writes the whole run (paragraph gaps
+    /// included) as one correct keystroke. The run ends when the last cell is
+    /// written **and nothing is wrong** — see [`Session::remaining_mistakes`].
     pub fn on_char(&mut self, c: char) {
         if self.is_finished() || self.pos >= self.chars.len() {
             return;
         }
-        if self.chars[self.pos].is_whitespace() {
-            if !c.is_whitespace() || !self.current_word_is_correct() {
-                return;
-            }
+        if self.chars[self.pos].is_whitespace() && c.is_whitespace() {
             self.type_whitespace(c);
             return;
         }
@@ -209,47 +301,126 @@ impl Session {
             self.mark_missed(self.pos);
             Typed::Wrong
         };
-        self.typed[self.pos] = Some(outcome);
-        self.keylog
-            .push((self.elapsed_secs(), outcome == Typed::Correct));
+        let at = self.pos;
+        self.typed[at] = Some(outcome);
+        self.keylog.push(if outcome == Typed::Correct {
+            KeyStamp::hit(self.elapsed_secs(), at)
+        } else {
+            KeyStamp::miss(self.elapsed_secs(), at, c)
+        });
         self.input.push(c);
-        self.pos += 1;
-        if self.pos == self.chars.len() {
-            self.finished_at = Some(Instant::now());
-        }
+        self.strokes.push(Stroke {
+            input: c,
+            start: at,
+            end: at + 1,
+            correct: outcome == Typed::Correct,
+            gap: false,
+        });
+        self.pos = at + 1;
+        self.maybe_finish();
     }
 
     /// Seal the current word with a whitespace keystroke and consume the
     /// whole run of whitespace chars: the keystroke itself is one correct
     /// key, the remaining gap chars are marked correct without counting
-    /// as keystrokes.
+    /// as keystrokes. One stroke covers the run, so one backspace takes the
+    /// whole gap (and the word before it) back.
     fn type_whitespace(&mut self, c: char) {
         self.resume();
         self.started_at.get_or_insert_with(Instant::now);
         self.correct_keys += 1;
-        self.keylog.push((self.elapsed_secs(), true));
+        let start = self.pos;
+        self.keylog.push(KeyStamp::hit(self.elapsed_secs(), start));
         while self.pos < self.chars.len() && self.chars[self.pos].is_whitespace() {
             self.typed[self.pos] = Some(Typed::Correct);
             self.pos += 1;
         }
         self.input.push(c);
-        if self.pos == self.chars.len() {
+        self.strokes.push(Stroke {
+            input: c,
+            start,
+            end: self.pos,
+            correct: true,
+            gap: true,
+        });
+        self.maybe_finish();
+    }
+
+    /// The **current word** as the user is editing it, oldest keystroke
+    /// first: everything on top of the stack back to (but not including) the
+    /// gap keystroke that sealed the last word. Empty at a fresh word.
+    ///
+    /// This is the region a backspace can still reach one keystroke at a
+    /// time; the word bar renders it, so the bar's content never decides what
+    /// can be edited — it only reports the top of the stack.
+    #[must_use]
+    pub fn current_word(&self) -> Vec<(char, Typed)> {
+        let mut word: Vec<(char, Typed)> = self
+            .strokes
+            .iter()
+            .rev()
+            .take_while(|s| !s.gap)
+            .map(|s| {
+                (
+                    s.input,
+                    if s.correct {
+                        Typed::Correct
+                    } else {
+                        Typed::Wrong
+                    },
+                )
+            })
+            .collect();
+        word.reverse();
+        word
+    }
+
+    /// Cells the cursor has passed that are still wrong — the finish gate and
+    /// the footer's "N mistakes left". Mistakes later deleted by a backspace
+    /// drop out of this count (they stay in the accuracy ledger and in
+    /// [`Session::misspelled_words`], which are history).
+    #[must_use]
+    pub fn remaining_mistakes(&self) -> usize {
+        self.typed
+            .iter()
+            .take(self.pos)
+            .filter(|&&slot| slot == Some(Typed::Wrong))
+            .count()
+    }
+
+    /// Index of the first cell still wrong, if any — where to point the user
+    /// when the run will not close.
+    #[must_use]
+    pub fn first_mistake(&self) -> Option<usize> {
+        self.typed
+            .iter()
+            .take(self.pos)
+            .position(|&slot| slot == Some(Typed::Wrong))
+    }
+
+    /// End the run when the text is written and clean; otherwise it stays
+    /// open, so a run can never end with a mistake in it.
+    fn maybe_finish(&mut self) {
+        if self.pos == self.chars.len() && self.remaining_mistakes() == 0 {
             self.finished_at = Some(Instant::now());
         }
     }
 
-    /// Whether every keystroke of the **current word** — the input after
-    /// the last whitespace — hit its target. A fresh word (or a word-less
-    /// spot, e.g. right after a gap) counts as correct, so consecutive
-    /// gaps seal freely.
-    fn current_word_is_correct(&self) -> bool {
-        let input: Vec<char> = self.input.chars().collect();
-        let after = input
-            .iter()
-            .rposition(|c| c.is_whitespace())
-            .map_or(0, |i| i + 1);
-        let word_len = input.len() - after;
-        (self.pos - word_len..self.pos).all(|i| self.typed[i] == Some(Typed::Correct))
+    /// Close the run by request (the finish key). Only a clean text closes it:
+    /// with mistakes left nothing happens, and the count is returned so a
+    /// caller can say why (the practice footer counts the same thing straight
+    /// off the session, so it ignores this). The expired time-trial clock does
+    /// **not** come through here — the clock is the mode and always ends its
+    /// run ([`Session::finish_now`]).
+    pub fn try_finish(&mut self) -> usize {
+        if self.is_finished() || self.started_at.is_none() {
+            return 0;
+        }
+        let left = self.remaining_mistakes();
+        if left == 0 {
+            self.finish_now();
+        }
+        left
     }
 
     /// Flag the word covering `pos` as misspelled (any keystroke there
@@ -285,6 +456,12 @@ impl Session {
             .collect()
     }
 
+    /// The full keystroke log, in order — the stats history's raw record.
+    #[must_use]
+    pub fn keylog(&self) -> &[KeyStamp] {
+        &self.keylog
+    }
+
     /// Sliding-average WPM samples over the run (see [`sliding_wpm`]),
     /// read at the current clock — the end-screen speed graph feeds on
     /// this with a 5 s window.
@@ -293,28 +470,33 @@ impl Session {
         sliding_wpm(&self.keylog, window, step, self.elapsed_secs())
     }
 
-    /// Move the cursor back for a retry. Keystroke totals are *not* rewound:
-    /// the next attempt is counted again, so accuracy reflects all keys hit.
-    /// The retried position's per-char marker clears until it is typed
-    /// again. Undo stops at the start of the **current word**: a completed
-    /// word (the space or newline that sealed it) can no longer be erased.
+    /// Delete the last keystroke: the cursor moves back to where that stroke
+    /// began and the cells it wrote are cleared until they are typed again.
+    ///
+    /// This is what makes editing free. Backspacing across a space unseals the
+    /// word before it and brings it back into [`Session::current_word`], and
+    /// one backspace undoes a whole paragraph gap because the gap was one
+    /// keystroke. Keystroke totals are *not* rewound: the next attempt is
+    /// counted again, so accuracy reflects every key ever hit.
     pub fn on_backspace(&mut self) {
-        if self.is_finished() || self.pos == 0 {
+        if self.is_finished() {
             return;
         }
-        if self.chars[self.pos - 1].is_whitespace() {
+        let Some(stroke) = self.strokes.pop() else {
             return;
-        }
-        self.pos -= 1;
-        if let Some(slot) = self.typed.get_mut(self.pos) {
+        };
+        for slot in &mut self.typed[stroke.start..stroke.end] {
             *slot = None;
         }
+        self.pos = stroke.start;
         self.input.pop();
     }
 
-    /// Exactly what the user hit so far, in order (backspace pops it, the
-    /// retry re-appends). One gap keystroke covers a whole whitespace run,
-    /// so input and text indices align only within the current word.
+    /// Exactly what the user hit so far, in order: one character per keystroke
+    /// on the stack (backspace pops it, the retry re-appends). A gap keystroke
+    /// is a single character standing for a whole whitespace run, so this is
+    /// the run in *engine keystroke units* — replay these keys and the engine
+    /// holds exactly this text.
     #[must_use]
     pub fn typed_text(&self) -> &str {
         &self.input
@@ -386,25 +568,60 @@ fn word_ranges(chars: &[char]) -> Vec<(usize, usize)> {
     ranges
 }
 
+/// Keystrokes a perfect run over `chars` needs: one per non-whitespace
+/// character, plus one for each run of whitespace — the space between two
+/// words and the two newlines of a paragraph gap each cost exactly one key.
+///
+/// ```
+/// use typetrainer_core::engine::required_keystrokes;
+///
+/// let keys = |s: &str| required_keystrokes(&s.chars().collect::<Vec<char>>());
+/// assert_eq!(keys("a b"), 3); // a, space, b
+/// assert_eq!(keys("a  b\n\n c"), 5); // the two gaps are one key each
+/// ```
+#[must_use]
+pub fn required_keystrokes(chars: &[char]) -> usize {
+    let mut keys = 0;
+    let mut in_gap = false;
+    for c in chars {
+        if c.is_whitespace() {
+            if !in_gap {
+                keys += 1;
+                in_gap = true;
+            }
+        } else {
+            keys += 1;
+            in_gap = false;
+        }
+    }
+    keys
+}
+
 /// Pure sliding-average WPM: for each bucket `t = step, 2·step, …` up to
 /// `until` (or a single bucket at `until` when none fit), the WPM of the
 /// correct events in the trailing window `[max(0, t - window), t]`.
 ///
 /// ```
-/// # use typetrainer_core::engine::sliding_wpm;
-/// let keys = [(0.0, true), (0.1, true), (0.2, true), (1.0, true), (1.1, true)];
+/// # use typetrainer_core::engine::{KeyStamp, sliding_wpm};
+/// let keys = [
+///     KeyStamp::hit(0.0, 0),
+///     KeyStamp::hit(0.1, 1),
+///     KeyStamp::hit(0.2, 2),
+///     KeyStamp::hit(1.0, 3),
+///     KeyStamp::hit(1.1, 4),
+/// ];
 /// // 3 correct keys by t=0.5, then 4 by t=1.0; `until` cuts off before 1.5.
 /// let series = sliding_wpm(&keys, 1.0, 0.5, 1.2);
 /// assert_eq!(series.len(), 2);
 /// assert!((series[0] - 72.0).abs() < 0.01);
 /// assert!((series[1] - 48.0).abs() < 0.01);
 /// // A run shorter than one bucket still yields a single sample.
-/// let one = sliding_wpm(&[(0.05, true)], 5.0, 0.2, 0.1);
+/// let one = sliding_wpm(&[KeyStamp::hit(0.05, 0)], 5.0, 0.2, 0.1);
 /// assert_eq!(one.len(), 1);
 /// assert!((one[0] - 120.0).abs() < 0.01);
 /// ```
 #[must_use]
-pub fn sliding_wpm(keys: &[(f64, bool)], window: f64, step: f64, until: f64) -> Vec<f64> {
+pub fn sliding_wpm(keys: &[KeyStamp], window: f64, step: f64, until: f64) -> Vec<f64> {
     if until <= 0.0 || step <= 0.0 || window <= 0.0 {
         return Vec::new();
     }
@@ -423,7 +640,7 @@ pub fn sliding_wpm(keys: &[(f64, bool)], window: f64, step: f64, until: f64) -> 
             let low = (t - window).max(0.0);
             let correct = keys
                 .iter()
-                .filter(|&&(secs, ok)| ok && secs >= low && secs <= t)
+                .filter(|key| key.correct && key.at_secs >= low && key.at_secs <= t)
                 .count();
             wpm_at(correct, t.min(window))
         })

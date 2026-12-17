@@ -1,0 +1,68 @@
+# tools/ — developer tooling
+
+Nothing in here ships with the binary: `nix build` never reads this directory
+(it is deliberately absent from the flake's `src` regex). Run tools from the
+repo root, inside the Nix dev shell.
+
+## `screenshots.sh` — real images of the TUI
+
+```sh
+nix develop -c bash tools/screenshots.sh      # -> target/screenshots/*.png
+```
+
+Each tape in `tapes/` boots the built binary in a real PTY (VHS), types a
+scripted session and writes one PNG. It exists because the UI is a visual
+artifact: a `TestBackend` assertion can prove a string is on screen but not
+that the screen looks good, and this repo's agent can *look at* a PNG.
+
+The script builds first, then points `$XDG_DATA_HOME` at a wiped
+`target/screenshots/data` and exports it — VHS passes its own environment to
+the shell it runs, so the app writes its attempt log and `recommendation.json`
+there. A recording therefore never reads your real history and never appends
+junk to it, and the stats screen looks the same on every run.
+
+### The contract a tape obeys
+
+- **Pin the content**: an explicit `--id`, plus `--mode`/`--seconds`/
+  `--window-words` where the screen depends on them. No random pick.
+- **Pin the canvas**: same `Set Width/Height/FontSize/Padding/Theme` in every
+  tape, so two images taken a month apart are comparable.
+- **Sleep instead of race**: `Sleep` after start (the app needs ~1 s to draw)
+  and after any burst of `Type`, then `Screenshot`.
+- **Exit cleanly**: `Escape` to the config screen, then `q` — `q` only quits
+  from there.
+- Relative paths (`./target/debug/typetrainer`, `target/screenshots/x.png`)
+  because the VHS PTY inherits the script's cwd.
+- **Judge the fallback too**: `09-ansi-fallback.tape` re-runs the session of
+  `02-typing.tape` with `Env COLORTERM ""`, so the same frame exists at both
+  colour depths. Read the pair together — a palette change is only reviewed
+  once the 16-colour version is legible as well.
+
+### VHS 2.0 syntax, the parts that cost an hour
+
+- **There is no `Run`** and no `--out`. Start the program like a person:
+  `Type "./target/debug/typetrainer --id recipes/en/vinaigrette"`, `Enter`.
+  Output comes from `Screenshot "<path>"` inside the tape; `-o` is for the
+  GIF/video the tapes deliberately do not produce.
+- `Screenshot` and `Type` arguments must be **quoted**; unquoted paths fail to
+  parse with a confusing `Invalid command:`.
+- `Set Theme` takes a **name** (`vhs themes`, e.g. `"Catppuccin Mocha"`). The
+  old inline `{background: '#…'}` form no longer parses.
+- `Type` types its string **literally**: a `\n` in it is a backslash and an
+  `n`, never a newline. Use `Space`/`Enter` commands to cross whitespace.
+- Inside typetrainer, `Space` and `Enter` both write a whitespace gap while a run
+  is live, but `Enter` also means *next text* on the end screen — so tapes seal
+  a line break with `Space` and reserve `Enter` for advancing.
+- `vhs validate <tape>` only parses; a tape can validate and still fail at run
+  time (that is how the theme syntax bit us). The real check is the PNG.
+- `Env <NAME> <value>` sets the PTY's environment, which the typed command
+  inherits. `Env COLORTERM ""` (`09-ansi-fallback.tape`) is how the ANSI-16
+  palette is rendered: the app resolves its role tokens at startup from that
+  variable, so the fallback needs no flag and no test hook.
+
+### Adding a screen
+
+Copy a tape, change the `Run` line to the flags that reach the screen, drive
+to it with `Type`/key commands, add the `Screenshot` path, and look at the
+result. Name the file `NN-<screen>.tape`: the number is the order the script
+renders them in and roughly the order of a session.

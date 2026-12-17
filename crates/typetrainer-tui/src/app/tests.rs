@@ -1,6 +1,7 @@
 //! Unit tests for [`super::App`].
 
 use typetrainer_core::corpus::RawSource;
+use typetrainer_core::select::Weight;
 
 use super::*;
 
@@ -43,6 +44,7 @@ fn app() -> App {
     App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::Whole,
         60,
         Some("books/en/one"),
@@ -53,6 +55,27 @@ fn app() -> App {
 
 fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::from(code));
+}
+
+/// A finished whole-text attempt over `id` (2 s clock, clean score
+/// line) shared by the stats-overlay tests in `app` and `ui`.
+pub(crate) fn stored_attempt(
+    id: &str,
+    finished_at: i64,
+    wpm: f64,
+    keys: Vec<typetrainer_stats::history::KeyRecord>,
+) -> Attempt {
+    Attempt {
+        finished_at,
+        text_id: id.to_owned(),
+        mode: typetrainer_stats::history::ModeTag::Whole,
+        start: 0,
+        len: 11,
+        dur_s: 2.0,
+        wpm,
+        acc: 0.9,
+        keys,
+    }
 }
 
 fn type_str(app: &mut App, text: &str) {
@@ -79,17 +102,49 @@ fn typing_the_whole_text_finishes_it_fully() {
 
 #[test]
 fn practice_mode_keeps_typing_and_esc_only() {
-    // Minimal hotkeys: function keys and Tab must do nothing while typing.
+    // While typing: function keys do nothing, and the only other keys are the
+    // ones the shell claims — `Tab` walks the tab bar instead of typing.
     let mut app = app();
-    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::F(2));
     press(&mut app, KeyCode::F(4));
-    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.screen, Screen::Practice, "F-keys do nothing");
     assert_eq!(app.trial.text_id, "books/en/one", "trial untouched");
     assert!(!app.should_quit);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Config, "tab leaves typing");
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Config, "esc is the one hotkey");
-    assert!(!app.should_quit, "esc no longer quits");
+    assert_eq!(app.screen, Screen::Practice, "esc is the way back");
+}
+
+#[test]
+fn tab_walks_the_bar_wrapping_and_pauses_the_clock() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('h'));
+    assert!(!app.session.is_paused(), "typing runs the clock");
+    press(&mut app, KeyCode::Tab); // practice -> config
+    press(&mut app, KeyCode::Tab); // config -> help
+    assert_eq!(app.screen, Screen::Help);
+    assert!(app.session.is_paused(), "any tab but practice pauses");
+    press(&mut app, KeyCode::Tab); // help -> practice (wrap)
+    assert_eq!(app.screen, Screen::Practice);
+    assert!(
+        app.session.is_paused(),
+        "returning keeps it frozen until the first keystroke"
+    );
+    press(&mut app, KeyCode::BackTab); // back into help (wrap the other way)
+    assert_eq!(app.screen, Screen::Help);
+    press(&mut app, KeyCode::Enter); // help leaves like the others
+    assert_eq!(app.screen, Screen::Practice);
+}
+
+#[test]
+fn help_opens_from_config_and_closes_like_a_tab() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('?'));
+    assert_eq!(app.screen, Screen::Help, "? opens the manual");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice);
 }
 
 #[test]
@@ -107,7 +162,20 @@ fn esc_returns_and_q_quits_from_config() {
 fn enter_on_the_end_screen_starts_the_next_text() {
     let mut app = app();
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.trial.text_id, "books/en/one", "enter is inert mid-run");
+    assert_eq!(
+        app.trial.text_id, "books/en/one",
+        "enter cannot advance mid-run"
+    );
+    assert_eq!(
+        app.session.pos(),
+        1,
+        "enter is a keystroke now: a newline where 'h' belongs"
+    );
+    assert!(
+        !app.session.is_finished(),
+        "and a mistake, so the run stays open"
+    );
+    app.session.restart();
     app.filter.include = vec!["books/en/two".to_owned()];
     type_str(&mut app, "hello world");
     assert!(app.session.is_finished());
@@ -186,32 +254,32 @@ fn switching_texts_reseats_the_session() {
     app.filter.include = vec!["books/en/two".to_owned()];
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('n'));
-    assert_eq!(
-        app.session.text(),
-        "aa bb\n\ncc dd",
-        "session follows trial"
-    );
+    assert_eq!(app.session.text(), app.trial.text, "session follows trial");
     assert_eq!(app.session.pos(), 0);
     assert_eq!(app.session.typed_text(), "", "the new run starts clean");
 }
 
 #[test]
-fn mode_cycle_rewindows_the_same_text() {
+fn every_mode_windows_the_text_it_loads() {
+    // Owner ruling: the unit of practice is a slice, so no mode serves an
+    // uncut text — whole mode cuts at a paragraph boundary too.
     let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::Whole,
         2,
         Some("books/en/cut"),
         SmallRng::seed_from_u64(1),
     )
     .expect("fixture");
-    assert_eq!(app.trial.text, "aa bb\n\ncc dd\n\nee ff", "whole = full");
+    assert_eq!(app.trial.text, "aa bb", "whole mode cuts to the window");
+    assert_eq!(app.trial.start, 0, "an explicit load starts at the top");
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('m'));
     assert_eq!(app.mode, TrialMode::TimeTrial { secs: 30 });
-    assert_eq!(app.trial.text, "aa bb", "time trial windows to 2 words");
+    assert_eq!(app.trial.text, "aa bb", "time trial windows the same way");
     assert_eq!(app.session.pos(), 0, "mode switch restarts the run");
 }
 
@@ -221,6 +289,7 @@ fn zero_second_time_trial_expires_on_next_tick() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
+        RecoConfig::default(),
         TrialMode::TimeTrial { secs: 0 },
         60,
         Some("books/en/long"),
@@ -229,27 +298,129 @@ fn zero_second_time_trial_expires_on_next_tick() {
     .expect("fixture");
     press(&mut app, KeyCode::Char('a'));
     assert!(!app.session.is_finished(), "only the tick expires it");
-    app.on_tick();
+    app.on_tick(1000);
     assert!(app.session.is_finished());
     assert!(app.session.is_early_finish());
 }
 
 #[test]
-fn filter_panel_esc_commits_and_closes() {
+fn reco_screen_edits_and_commits() {
     let mut app = app();
     press(&mut app, KeyCode::Esc); // to config
     press(&mut app, KeyCode::Char('f'));
-    assert_eq!(app.overlay, Overlay::Filter);
-    press(&mut app, KeyCode::Left); // window 60 -> 50
+    assert_eq!(app.overlay, Overlay::Reco);
+    press(&mut app, KeyCode::Left); // unselected: the slider does not answer
+    assert_eq!(app.draft.window_words, 60, "arrows walk, they do not edit");
+    press(&mut app, KeyCode::Enter); // select the window row
+    press(&mut app, KeyCode::Left); // window row: 60 -> 50
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.screen, Screen::Config, "esc leaves you on config");
+    assert_eq!(app.window_words, 50, "the window row committed");
     assert_eq!(
-        app.screen,
-        Screen::Config,
-        "esc from filters stays on config"
+        app.config,
+        RecoConfig::default(),
+        "untouched criteria keep their weights"
     );
-    assert_eq!(app.window_words, 50);
-    assert!(!app.filter.word_count.enabled, "untouched sliders stay off");
+    // Cursor down to the length row, enter selects it at `preference`, the
+    // slider moves, esc applies.
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.length.weight,
+        Weight::Preference,
+        "selecting an off row starts it at preference"
+    );
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right); // 60 -> 90 words
+    press(&mut app, KeyCode::Up); // relevance, not the cursor: preference -> priority
+    assert_eq!(app.draft.cfg.length.weight, Weight::Priority);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.length.weight, Weight::Preference);
+    assert_eq!(app.draft.window_words, 50, "the window row was left alone");
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        (app.config.length.target - 90.0).abs() < 1e-9,
+        "target {}",
+        app.config.length.target
+    );
+    assert_eq!(app.config.length.weight, Weight::Preference);
+    assert_eq!(app.config.novelty.weight, Weight::Off, "still off");
+}
+
+#[test]
+fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Enter); // select the window row
+    let press_mods = |app: &mut App, code: KeyCode, mods: KeyModifiers| {
+        app.on_key(KeyEvent::new(code, mods));
+    };
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::NONE); // 60 + 10
+    assert_eq!(app.draft.window_words, 70);
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // + 2
+    assert_eq!(app.draft.window_words, 72);
+    press_mods(&mut app, KeyCode::Left, KeyModifiers::CONTROL); // - 30
+    assert_eq!(app.draft.window_words, 42);
+    // Clamped into the shared 20–200 axis.
+    for _ in 0..10 {
+        press_mods(&mut app, KeyCode::Right, KeyModifiers::CONTROL);
+    }
+    assert_eq!(app.draft.window_words, 200, "the axis tops out at 200");
+    // Length shares the axis and the steps; difficulty runs 3–9 ch/word.
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // 60 + 2 words
+    assert!(
+        (app.draft.cfg.length.target - 62.0).abs() < 1e-9,
+        "shift is a fifth of a bar char: {}",
+        app.draft.cfg.length.target
+    );
+    press(&mut app, KeyCode::Enter); // deselect — the cursor is free again
+    press(&mut app, KeyCode::Down); // difficulty row
+    press(&mut app, KeyCode::Enter);
+    let before = app.draft.cfg.difficulty.target;
+    press(&mut app, KeyCode::Right); // + 0.5 ch/word
+    assert!(
+        (app.draft.cfg.difficulty.target - (before + 0.5)).abs() < 1e-9,
+        "a plain arrow is half a character: {}",
+        app.draft.cfg.difficulty.target
+    );
+}
+
+#[test]
+fn selecting_keeps_the_level_and_frees_the_cursor() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down); // onto weakness, on by default
+    press(&mut app, KeyCode::Enter); // select — already on, level untouched
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    press(&mut app, KeyCode::Enter); // deselect, keeping the level
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Priority,
+        "deselecting is not switching off"
+    );
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Up); // the cursor answers now: 3 → 2 → 1 → 0
+    }
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    press(&mut app, KeyCode::Enter); // window row: select for its slider
+    press(&mut app, KeyCode::Left);
+    assert_eq!(
+        app.draft.window_words, 50,
+        "the cursor walked to the window"
+    );
 }
 
 #[test]
@@ -263,4 +434,371 @@ fn config_filter_stays_within_config() {
     assert_eq!(app.overlay, Overlay::None);
     assert_eq!(app.screen, Screen::Config);
     assert!(!app.should_quit);
+}
+
+#[test]
+fn finished_trial_is_recorded_exactly_once() {
+    use typetrainer_stats::history::ModeTag;
+
+    let mut app = app();
+    assert!(
+        app.take_finished_attempt(1000).is_none(),
+        "unfinished session records nothing"
+    );
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+
+    let attempt = app.take_finished_attempt(4242).expect("finish records");
+    assert_eq!(attempt.text_id, "books/en/one");
+    assert_eq!(attempt.mode, ModeTag::Whole);
+    assert_eq!((attempt.start, attempt.len), (0, 11));
+    assert_eq!(attempt.keys.len(), 11, "every keystroke of the clean run");
+    assert_eq!(attempt.finished_at, 4242);
+    assert_eq!(app.attempts.len(), 1, "the live log sees the run too");
+    assert_eq!(app.best_wpm("books/en/one"), Some(attempt.wpm));
+    assert!(
+        app.take_finished_attempt(4243).is_none(),
+        "one record per session"
+    );
+
+    // The record survives the real codec as exactly one parseable line.
+    let file = std::env::temp_dir().join(format!(
+        "typetrainer-app-record-{}.jsonl",
+        std::process::id()
+    ));
+    // `append_to` really appends — start from a clean file even if a
+    // crashed earlier run left one behind under this pid.
+    let _ = std::fs::remove_file(&file);
+    crate::persist::append_to(&file, &attempt).expect("append");
+    let text = std::fs::read_to_string(&file).expect("read back");
+    assert_eq!(text.lines().count(), 1, "exactly one line");
+    let (loaded, warning) = crate::persist::load_from(std::path::Path::new(&file));
+    let _ = std::fs::remove_file(&file);
+    assert!(warning.is_none());
+    assert_eq!(loaded, vec![attempt]);
+}
+
+#[test]
+fn restarted_trial_records_again() {
+    let mut app = app();
+    type_str(&mut app, "hello world");
+    assert!(app.take_finished_attempt(1).is_some());
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('r')); // restart the run
+    press(&mut app, KeyCode::Esc); // back to typing
+    assert!(!app.session.is_finished());
+    type_str(&mut app, "hello world");
+    assert!(
+        app.take_finished_attempt(2).is_some(),
+        "a new session is a new attempt"
+    );
+}
+
+#[test]
+fn stats_overlay_opens_scrolls_and_closes() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::Stats, "s opens stats from config");
+    let total = app.stats.clone().expect("snapshot on open").total;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('j'));
+    assert_eq!(app.stats_scroll, 2);
+    press(&mut app, KeyCode::PageUp);
+    assert_eq!(app.stats_scroll, 0, "scroll clamps at the top");
+    press(&mut app, KeyCode::Char('q'));
+    assert_eq!(app.overlay, Overlay::None, "q closes the overlay");
+    assert!(!app.should_quit, "and does not quit from inside it");
+    assert_eq!(app.screen, Screen::Config, "back on the config screen");
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.stats_scroll, 0, "reopening rebuilds and resets scroll");
+    assert_eq!(app.stats.as_ref().expect("rebuilt").total, total);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.overlay, Overlay::None, "esc closes too");
+}
+
+#[test]
+fn stats_snapshot_aggregates_the_attempt_log() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = app();
+    // One miss on the 'h' of "hello world" (text books/en/one), 100 s
+    // before the clock the snapshot will read.
+    app.attempts.push(stored_attempt(
+        "books/en/one",
+        900,
+        40.0,
+        vec![KeyRecord::wrong(2.0, 0, 'x')],
+    ));
+    // The stats overlay reads the *live* model, and a log pushed by
+    // hand only reaches it through the app's own reload path — the one
+    // startup uses after loading the history file.
+    app.set_keyboard(KeyboardProfile::default_us());
+    app.now = 1_000;
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    let snap = app.stats.clone().expect("snapshot");
+    assert_eq!(snap.total, 1);
+    assert_eq!(snap.trend.len(), TREND_WEEKS);
+    assert_eq!(snap.trend[0].attempts, 1, "finished this week");
+    assert_eq!(snap.categories[0].category, "books");
+    assert_eq!(snap.recent[0].wpm, 40.0);
+    assert!(
+        snap.weakest
+            .iter()
+            .any(|s| s.situation.target == 'h' && s.fail == 1),
+        "the missed h ranks: {:?}",
+        snap.weakest
+    );
+}
+
+#[test]
+fn end_screen_offers_stats_but_typing_still_types() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::None, "mid-run s is a keystroke");
+    assert_eq!(app.session.pos(), 1, "and it went to the session");
+    // The 's' made the first word unsealable, so undo it before typing.
+    press(&mut app, KeyCode::Backspace);
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.overlay, Overlay::Stats, "on the end screen it opens");
+}
+
+#[test]
+fn cold_pick_repeats_from_the_same_seed() {
+    // The dart flies at the candidate list — every paragraph run of every
+    // surviving text, in corpus order — so the same seed must land on the
+    // same slice of the same text, and explain the pick by that pool.
+    let pairs = [
+        ("one", "hello world"),
+        ("two", "aa bb\n\ncc dd"),
+        ("three", "a few more words in this one"),
+    ];
+    let fixture = |seed| {
+        App::with_rng(
+            corpus_with(&pairs),
+            Filter::default(),
+            RecoConfig::default(),
+            TrialMode::Whole,
+            60,
+            Some("books/en/one"),
+            SmallRng::seed_from_u64(seed),
+        )
+        .expect("fixture")
+    };
+    for seed in [7u64, 11, 404] {
+        let mut app = fixture(seed);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('n'));
+        let mut again = fixture(seed);
+        press(&mut again, KeyCode::Esc);
+        press(&mut again, KeyCode::Char('n'));
+        assert_eq!(
+            (again.trial.text_id.as_str(), again.trial.start),
+            (app.trial.text_id.as_str(), app.trial.start),
+            "same seed, same slice"
+        );
+        assert!(
+            [
+                "aa bb",
+                "cc dd",
+                "aa bb\n\ncc dd",
+                "hello world",
+                "a few more words in this one"
+            ]
+            .contains(&app.trial.text.as_str()),
+            "a paragraph-edge cut, got {:?}",
+            app.trial.text
+        );
+        let why = app.why.clone().expect("a recommender pick explains itself");
+        assert_eq!(why.of, 5, "one candidate per paragraph run");
+        assert!((1..=5).contains(&why.rank), "rank within the pool");
+    }
+}
+
+#[test]
+fn time_mode_pick_lands_on_paragraph_slices() {
+    // 30 s at the default reference speed bands 150 chars — bigger than
+    // the fixture text, so every paragraph run is a candidate; whatever
+    // the dart picks must be one of them, cut at blank-line edges.
+    let mut app = App::with_rng(
+        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::TimeTrial { secs: 30 },
+        60,
+        Some("books/en/two"),
+        SmallRng::seed_from_u64(3),
+    )
+    .expect("fixture");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
+    let len = app.trial.text.chars().count();
+    let cut: String = "aa bb\n\ncc dd"
+        .chars()
+        .skip(app.trial.start)
+        .take(len)
+        .collect();
+    assert_eq!(app.trial.text, cut, "trial is the slice it claims to be");
+    assert!(
+        matches!(
+            (app.trial.start, app.trial.text.as_str()),
+            (0, "aa bb" | "aa bb\n\ncc dd") | (7, "cc dd")
+        ),
+        "paragraph-aligned only: ({}, {:?})",
+        app.trial.start,
+        app.trial.text
+    );
+    assert!(app.why.is_some(), "the pick comes with a why-line");
+}
+
+#[test]
+fn weakness_pulls_the_pick_to_the_failing_paragraph() {
+    use typetrainer_stats::history::KeyRecord;
+    let mut app = App::with_rng(
+        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::TimeTrial { secs: 30 },
+        60,
+        Some("books/en/two"),
+        SmallRng::seed_from_u64(11),
+    )
+    .expect("fixture");
+    // Fail hard on the first `d` of "cc dd" (char 10 of the FULL text).
+    app.attempts.push(stored_attempt(
+        "books/en/two",
+        900,
+        30.0,
+        vec![KeyRecord::wrong(1.0, 10, 'x')],
+    ));
+    app.now = 100_000;
+    app.set_keyboard(KeyboardProfile::default_us());
+    assert_eq!(app.seqs.len(), 1, "the text is indexed for scoring");
+    press(&mut app, KeyCode::Esc);
+    app.config.weakness.weight = Weight::Requirement; // drive the pick hard
+    let mut failing = 0;
+    let mut clean = 0;
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Char('n'));
+        match app.trial.text.as_str() {
+            "cc dd" | "aa bb\n\ncc dd" => failing += 1,
+            "aa bb" => clean += 1,
+            other => panic!("unexpected slice {other:?}"),
+        }
+    }
+    assert!(
+        failing > clean,
+        "the failing paragraph must win most darts: {failing} vs {clean}"
+    );
+}
+
+#[test]
+fn finished_trial_absorbs_into_the_model() {
+    let mut app = app();
+    app.set_keyboard(KeyboardProfile::default_us());
+    assert_eq!(app.seqs.len(), 3, "every text indexed");
+    assert!(app.model.events().is_empty(), "no attempts, no events");
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished());
+    app.take_finished_attempt(1000);
+    assert!(
+        !app.model.events().is_empty(),
+        "the finished run grew the live model in memory"
+    );
+}
+
+#[test]
+fn the_window_row_recuts_the_current_text() {
+    let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        2,
+        Some("books/en/cut"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("fixture");
+    assert_eq!(app.trial.text, "aa bb", "cut to the 2-word window");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Enter); // select the window row — its 2 is off-axis
+    assert_eq!(
+        app.draft.window_words, 20,
+        "a sub-axis window loads clamped"
+    );
+    press(&mut app, KeyCode::Right); // 20 → 30 words
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.window_words, 30, "the row committed");
+    assert_eq!(
+        app.trial.text, "aa bb\n\ncc dd\n\nee ff",
+        "applying the configuration re-cuts the run in hand"
+    );
+}
+
+#[test]
+fn weight_keys_walk_the_five_stops() {
+    let mut app = app();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('f'));
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down); // window → length → difficulty → weakness
+    }
+    let before = app.draft.cfg.weakness;
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.draft.cfg.weakness, before, "unselected, nothing edits");
+    press(&mut app, KeyCode::Enter); // select the weakness row
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.draft.cfg.weakness, before, "a model row has no slider");
+    press(&mut app, KeyCode::Up);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Priority,
+        "priority sits between preference and requirement"
+    );
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Requirement);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Off,
+        "wraps past the top"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Requirement,
+        "down wraps below off"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Preference,
+        "deselecting keeps the level"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.weakness.weight,
+        Weight::Preference,
+        "and selecting an on row does not move it"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.config.weakness.weight,
+        Weight::Preference,
+        "the draft is what got applied"
+    );
+    assert_eq!(
+        app.config.speed.weight,
+        Weight::Preference,
+        "its neighbour untouched"
+    );
 }

@@ -156,3 +156,56 @@ de-accented (English text; a future fr entry may keep its own keyboard's
 letters — extend the lint per language, do not globalize the exception).
 Sidecar metadata (e.g. Kipling's title "If—") is exempt: rendered, never
 typed.
+
+## 2026-12-16 — Why "no subagents" (restated; rule moved to AGENTS.md)
+
+An agent broke the 2026-12-15 directive because the rule lived only in this
+log, which sessions open on demand. Owner restated it *with the reason*: the
+host runs a self-hosted inference server with a **single LLM slot**, so
+child sessions never parallelize — they serialize, and each switch reloads
+the context. Consequences: (a) never delegate, work inline; (b) do **not**
+save tokens — reading whole files and verbose output is free here, while an
+idle server is wasted capacity; parallelize host-side commands instead.
+Rule now also in AGENTS.md "Gotchas" (always loaded).
+
+
+## 2026-12-16 — JSON codecs live with the domain type, not in the TUI
+
+`recommendation.json` is produced and read by `RecoConfig::from_json`/
+`to_json` in `typetrainer-core`, mirroring `KeyboardProfile::from_json` in
+stats; `typetrainer-tui::persist` keeps only the path rules (`resolve_named`,
+shared with the attempt log) and the file I/O. Reason: `serde`/`serde_json`
+are dependencies of core and stats but **not** of the TUI crate, and adding
+them there would touch `Cargo.lock` and force a flake `cargoHash` refresh for
+what is really a formatting concern. Deliberate side effect: the file has one
+shape (`Saved`/`SavedRow`, private to core), so `Dial`/`RecoConfig` dropped
+their `Serialize`/`Deserialize` derives, the three model rows save no
+`target`, and a row the file omits means "the built-in default" *including*
+its target — not a zero that the use site clamps to the axis minimum.
+
+## 2026-12-17 — Free editing, clean finish (the seal-the-word lock is gone)
+
+Owner requirement: replaying a (character | backspace) script on plain text
+must leave typetrainer holding the same text. The old model could not: a key
+at a gap while the word was wrong was dropped, and backspace could not cross a
+space. So the run became a stack of strokes — `pos` is the end of the last one,
+backspace pops one, and nothing is refused. What protects the user instead is
+the **finish gate**: a whole run ends only when the text is written and no cell
+is wrong (`remaining_mistakes`). Accepted cost: fixing an early mistake means
+backspacing back over everything after it.
+
+Consequences worth remembering:
+
+- A stroke records `gap: bool` (it sealed a whitespace run). That flag alone
+  defines the word bar's region and keeps "one gap = one keystroke" true in
+  both directions.
+- Progress counts correct keystrokes against `required_keystrokes`
+  (non-space chars + whitespace runs), so a paragraph gap moves the bar by one
+  unit and the bar **cannot** reach 1.0 on a dirty text.
+- Keystroke totals, `keylog` and `misspelled_words` stay *ever-hit* history:
+  deleting a mistake does not launder it out of accuracy or the weakness model.
+  Only the gate reads current state.
+- Timed trials keep their own rule: the expired clock ends the run even dirty
+  (the clock is the mode); `Ctrl-D` is the explicit finish and needs a clean
+  text. `Enter` became a whitespace keystroke — it used to be swallowed mid-run
+  (a tape could not type a line break, which is how we found it).

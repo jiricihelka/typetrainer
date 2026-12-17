@@ -16,6 +16,7 @@ include_dir = { workspace = true }
 rand = { workspace = true }
 ratatui = { workspace = true }
 typetrainer-core = { workspace = true }
+typetrainer-stats = { workspace = true }
 
 [lints]
 workspace = true

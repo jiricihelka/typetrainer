@@ -175,3 +175,9 @@ Gotchas:
   Matters if quote typography is ever restyled.
 - Post-pass audit: `git diff` greps for digit-initial caps and `\bI[a-z]`;
   residual `ill`/`gonna` regex hits are legit diction, not misses.
+
+## 2026-12-16 — scaffolding rules in the lint gate
+
+Song section markers (`[Verse 1]`) are now rejected by the gate and stripped
+from the 7 texts that shipped them: see `corpus-scaffolding.md`, which is where
+that rule and its code-shape caveat live.

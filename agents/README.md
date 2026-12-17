@@ -28,11 +28,20 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 
 | Path | What it is | Uses | Last useful |
 | --- | --- | --- | --- |
-| `notes/decisions.md` | Log of project decisions (why things are the way they are) | 0 | — |
+| `notes/decisions.md` | Log of project decisions (why things are the way they are) | 1 | 2026-12-16 |
+| `notes/agent-tooling.md` | Host/tooling gotchas: edit-tool drops long params, use perl; no python; one-LLM-slot cost model | 0 | — |
 | `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 1 | 2026-12-15 |
-| `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes | 1 | 2026-12-15 |
+| `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes; probing a package needs `legacyPackages` | 2 | 2026-12-16 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
+| `notes/rust-gotchas.md` | pinned-nightly traps: no `FRAC_1_E`, the `App` bool budget, doc examples in a bin crate | 0 | — |
+| `notes/screenshots.md` | the UI-judgement loop: `tools/screenshots.sh` → PNG → `read`; VHS 2.0 traps; tapes as key-map smoke tests | 1 | 2026-12-16 |
 | `notes/corpus-curation.md` | Gutenberg/Bandcamp recipes, hygiene, typography-pass gotchas | 2 | 2026-12-15 |
+| `notes/corpus-scaffolding.md` | Why `[Verse 1]`-style lines are banned, the shape-based lint rule, and why code keeps two blank lines | 0 | — |
 | `notes/text-corpus.md` | MERGED 2026-12-16: text-corpus plan/log — corpus format, trials, filters, 108-text seed | 0 | — |
 | `todos/backlog.md` | Open tasks for the project | 0 | — |
+| `plans/recommendation-config.md` | PLAN, 5/5 milestones done on `feat/practice-stats`: the recommendation configuration (5 weighted criteria, additive metric, every text sliced, `recommendation.json`) — awaits owner review/merge | 0 | — |
+| `plans/practice-stats.md` | ACTIVE PLAN: `feat/practice-stats` — M1–M4 done, branch awaits review/merge; reduction-lab decision + tuning protocol in `doc/practice-stats.md` | 0 | — |
+| `plans/ui-modern.md` | PLAN: VHS screenshot pipeline **done** (M1: `tools/`, 7 tapes, images reviewed); then theme tokens, tab shell, criteria gauges, whole-app restyle | 1 | 2026-12-16 |
+| `plans/edit-model.md` | PLAN **done** 2026-12-17 (`feat/practice-stats`): free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section tags; the replay property is a test | 1 | 2026-12-17 |
+| `plans/source-selection.md` | PLAN, last: sources tab (languages/categories) + per-kind prose/code profiles, config file v2 | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |
