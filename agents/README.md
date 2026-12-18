@@ -44,5 +44,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/ui-modern.md` | PLAN: VHS screenshot pipeline **done** (M1: `tools/`, 7 tapes, images reviewed); then theme tokens, tab shell, criteria gauges, whole-app restyle | 1 | 2026-12-16 |
 | `plans/edit-model.md` | PLAN **done** 2026-12-17 (`feat/practice-stats`): free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section tags; the replay property is a test | 1 | 2026-12-17 |
 | `notes/source-selection.md` | MERGED 2026-12-18 (PR #2): source-selection plan/log — sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch | 1 | 2026-12-18 |
-| `plans/history-binary.md` | PLAN **active** since 2026-12-18 (source-selection merged): history store — versioned binary append rows, one file per UTC day; v1 jsonl read once, renamed `.v1.bak` | 0 | — |
+| `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

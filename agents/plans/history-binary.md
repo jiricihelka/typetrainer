@@ -1,7 +1,7 @@
 # Plan: History binary store
 
-Status: **active** — `feat/source-selection` merged 2026-12-18 (PR #2),
-implementation started on `feat/history-binary`
+Status: **done** 2026-12-18 — all three milestones on `feat/history-binary`,
+awaiting owner review + merge (move to `notes/` after merging)
 Created: 2026-12-18
 
 ## Goal
@@ -15,9 +15,9 @@ once at startup, migrated into the new store, and renamed
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | `typetrainer-stats`: pure row codec (`encode_row` / `decode_rows` over byte buffers) + UTC day-name math (epoch seconds → `YYYY-MM-DD`), with tests | planned |
-| 2 | `typetrainer-tui` persist: day-file store — store-dir resolution, load-all-days sorted by name, append (header on create), reset — temp-dir tests | planned |
-| 3 | One-shot migration (jsonl → day files → rename `.v1.bak`), read-time dedup, env/CLI/help/doc updates, full gate | planned |
+| 1 | `typetrainer-stats`: pure row codec (`encode_row` / `decode_rows` over byte buffers) + UTC day-name math (epoch seconds → `YYYY-MM-DD`), with tests | done |
+| 2 | `typetrainer-tui` persist: day-file store — store-dir resolution, load-all-days sorted by name, append (header on create), reset — temp-dir tests | done |
+| 3 | One-shot migration (jsonl → day files → rename `.v1.bak`), read-time dedup, env/CLI/help/doc updates, full gate | done |
 
 ## Context
 
@@ -86,21 +86,21 @@ above is all the calendar the store needs.
 
 ## Steps
 
-- [ ] M1: stats row codec + day name (`src/history.rs` or a `row` submodule);
+- [x] M1: stats row codec + day name (`src/history.rs` or a `row` submodule);
       tests: full round trip (unicode id, typed char, zero keys), truncated
       tail keeps earlier rows + note, unknown version rejects the buffer,
       known epoch↔date fixtures (epoch day 0, a leap day, today).
       Verify: `cargo test -p typetrainer-stats`.
-- [ ] M2: persist store I/O: `history_dir()`, load-all (files sorted by name,
+- [x] M2: persist store I/O: `history_dir()`, load-all (files sorted by name,
       bytes concatenated through the tolerant decoder), append (one buffered
       write: header when creating + row), reset; temp-dir tests incl. an
       attempt landing in *yesterday's* file by timestamp.
       Verify: `cargo test -p typetrainer-tui`.
-- [ ] M3: migration + dedup wired into `load_history`; reset/help/docs;
+- [x] M3: migration + dedup wired into `load_history`; reset/help/docs;
       end-to-end temp-dir test: v1 fixture → attempts load, day files exist,
       jsonl renamed, a second load adds nothing and never re-migrates.
       Verify: `cargo test --workspace`.
-- [ ] Gate: `cargo fmt --all --check` · `clippy --workspace --all-targets
+- [x] Gate: `cargo fmt --all --check` · `clippy --workspace --all-targets
       -D warnings` · `test --workspace` · `nix flake check`.
 
 ## Notes / open questions
@@ -110,5 +110,11 @@ above is all the calendar the store needs.
   touched `persist.rs`/`persist/tests.rs`, in different areas, and the
   rebase confirmed the overlap was index-only.
 - `.bin` as the extension is a naming call, nothing depends on it.
+- Landed as `history/binary.rs` (the plan's "or a `row` submodule");
+  `resolve_dir` derives the default store from the **legacy file's parent**,
+  so a lone `$TYPETRAINER_HISTORY` dev override redirects the whole store.
+- The tui wrappers `load_from`/`append_to` were dropped as dead code (the
+  bin never needed them after migration); the public v1 codec stays exported
+  from `typetrainer_stats::history` (`parse_log`/`encode_line`) as planned.
 - `parse_log`/`encode_line` stay exported (the v1 reader is part of the
   public story: backups can always be re-imported by restoring the `.bak`).

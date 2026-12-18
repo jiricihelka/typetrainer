@@ -35,8 +35,8 @@ Format: `- [ ] item` — check off when done, add date when finished.
   cut from main after practice-stats merged; owner OK'd that branch
   2026-12-18). Corpus tags audited against the kind
   rule: the bundled corpus reads clean as-is, no retags (2026-12-18).
-  `plans/history-binary.md` (binary store, one file per day) is now
-  implemented on `feat/history-binary`. The
+  `plans/history-binary.md` implemented 2026-12-18 on `feat/history-binary`
+  (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
