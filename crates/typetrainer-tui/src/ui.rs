@@ -309,7 +309,7 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(text_provenance(app, usize::from(inner.width)), chunks[1]);
     frame.render_widget(personal_best(app).unwrap_or_default(), chunks[2]);
     let base = if let Some(w) = &app.why {
-        frame.render_widget(why_line(w, &app.theme), chunks[3]);
+        frame.render_widget(why_line(w, app.pool_mixed(), &app.theme), chunks[3]);
         4
     } else {
         3
@@ -320,13 +320,20 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The recommender's one-line story for this trial: dominant factor,
 /// rank among all scored candidates, and the slice's char range.
-fn why_line(w: &crate::app::WhyLine, th: &Theme) -> Paragraph<'static> {
+fn why_line(w: &crate::app::WhyLine, mixed: bool, th: &Theme) -> Paragraph<'static> {
     let end = w.start + w.len;
+    // With both kinds in the pool, say which profile did the ranking —
+    // `code · weakness · rank 3/5` ranks within the code slices only.
+    let kind = if mixed {
+        format!("{} · ", w.kind.label())
+    } else {
+        String::new()
+    };
     Paragraph::new(Line::from(vec![
         Span::styled(" why ", th.accent().add_modifier(Modifier::BOLD)),
         Span::styled(
             format!(
-                "{factor} · rank {rank}/{of} · chars {start}–{end}",
+                "{kind}{factor} · rank {rank}/{of} · chars {start}–{end}",
                 factor = w.factor,
                 rank = w.rank,
                 of = w.of,
@@ -1030,15 +1037,15 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
         None,
         th,
     ));
-    for (i, (name, dial)) in d.cfg.rows().into_iter().enumerate() {
+    for (i, (name, dial)) in d.rows.rows().into_iter().enumerate() {
         let (target, value) = match i {
             0 => (
-                Some((d.cfg.length.target, LENGTH_MIN, LENGTH_MAX)),
-                format!("{:.0} words", d.cfg.length.target),
+                Some((d.rows.length.target, LENGTH_MIN, LENGTH_MAX)),
+                format!("{:.0} words", d.rows.length.target),
             ),
             1 => (
-                Some((d.cfg.difficulty.target, DIFFICULTY_MIN, DIFFICULTY_MAX)),
-                format!("{:.1} ch/word", d.cfg.difficulty.target),
+                Some((d.rows.difficulty.target, DIFFICULTY_MIN, DIFFICULTY_MAX)),
+                format!("{:.1} ch/word", d.rows.difficulty.target),
             ),
             _ => (None, "measured".to_owned()),
         };
@@ -1068,8 +1075,15 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
         };
         lines.push(Line::from(Span::styled(help, th.muted())));
     }
-    Paragraph::new(lines)
-        .block(panel(app).title(" recommendation configuration — nothing is excluded "))
+    Paragraph::new(lines).block(
+        panel(app)
+            .title(" recommendation configuration — ")
+            .title(Line::from(Span::styled(
+                format!("{} ", app.draft.kind.label()),
+                app.theme.value().add_modifier(Modifier::BOLD),
+            )))
+            .title(" · nothing is excluded "),
+    )
 }
 
 /// The configuration overlay's mini tab row: the panel the keys are on is

@@ -25,6 +25,8 @@
 
 use std::collections::HashMap;
 
+use typetrainer_core::corpus::Kind;
+
 use crate::attribution;
 use crate::history::Attempt;
 use crate::model::{Impulses, Model, smeared};
@@ -166,7 +168,7 @@ pub struct Kernel {
     v_memo: Vec<f64>,
     seen: Vec<bool>,
     tun: Tunables,
-    prefs: Prefs,
+    kind_prefs: [Prefs; 2],
     medoid: medoid::Mode,
     /// Memory-side clusterings (computed eagerly when the gate is on;
     /// `None` = exact fallback: gate off, or ε unreachable).
@@ -209,16 +211,43 @@ impl Kernel {
             v_memo: vec![0.0; n],
             seen: vec![false; n],
             tun,
-            prefs: Prefs::default(),
+            kind_prefs: [Prefs::default(); 2],
             medoid,
             mem,
         }
     }
 
     /// How much the model-measured criteria count for one scoring run (the
-    /// configuration screen's `weakness` / `speed` / `novelty` rows).
+    /// configuration screen's `weakness` / `speed` / `novelty` rows) — the
+    /// same for both kinds, for callers that do not tell them apart.
     pub fn set_prefs(&mut self, prefs: Prefs) {
-        self.prefs = prefs;
+        self.kind_prefs = [prefs; 2];
+    }
+
+    /// The weights of one kind's model rows: the per-kind profiles of the
+    /// configuration screen, digested to numbers.
+    pub fn set_kind_prefs(&mut self, kind: Kind, prefs: Prefs) {
+        self.kind_prefs[Self::kind_index(kind)] = prefs;
+    }
+
+    /// The criterion weights in effect for one kind.
+    #[must_use]
+    pub fn kind_prefs(&self, kind: Kind) -> Prefs {
+        self.kind_prefs[Self::kind_index(kind)]
+    }
+
+    /// The prose weights — what a kernel that was never given a code
+    /// profile runs on.
+    #[must_use]
+    pub fn prefs(&self) -> Prefs {
+        self.kind_prefs[Self::kind_index(Kind::Prose)]
+    }
+
+    fn kind_index(kind: Kind) -> usize {
+        match kind {
+            Kind::Prose => 0,
+            Kind::Code => 1,
+        }
     }
 
     /// Whether the medoid clustering is active for this kernel (`Force`
@@ -232,12 +261,6 @@ impl Kernel {
     #[must_use]
     pub fn tunables(&self) -> Tunables {
         self.tun
-    }
-
-    /// The criterion weights in effect.
-    #[must_use]
-    pub fn prefs(&self) -> Prefs {
-        self.prefs
     }
 
     /// Kernel support sizes `(weakness, speed)` — with the candidate
@@ -410,6 +433,11 @@ fn cluster_side(
 pub struct Candidate<'a> {
     /// Corpus text the slice came from.
     pub text_id: &'a str,
+    /// Whether this slice is prose or code: it decides *which* profile the
+    /// model rows are weighted with and which pool the per-term maximums
+    /// are taken over, so 62 English songs cannot out-normalize 5 code
+    /// files (`plans/source-selection.md`).
+    pub kind: Kind,
     /// `length` criterion's contribution: `weight · falloff(words)` (0 when
     /// that row is off). Measured on the slice, because the slice is what
     /// gets practised.
@@ -498,17 +526,20 @@ pub struct ScoredSlice<'a> {
 /// Score every candidate: the model's fits, the text's history and the
 /// additive per-criterion [`Terms`].
 ///
-/// Each model layer normalizes over its own pool maximum, so a weight means
-/// the same strength on any corpus, and the sum hangs on a base of `1`: a
-/// slice no criterion wants still weighs `cool`, nothing is ever starved.
-/// The candidate's `damp` then multiplies the metric — the configuration's
-/// requirement damper, which is what stops a large mass of `requirement`
-/// misses from out-sampling the few slices that actually hit (an additive
-/// term alone loses that arithmetic). With neither fit-driven row on, the
-/// kernel is not asked at all — a preference-only pick costs no fit. A cold
-/// pool (no attempts) gets zero weakness and zero speed, and a uniform
-/// novelty term, so its metric is `cool · (1 + shape) · damp` exactly as a
-/// shape-only sampler would write it.
+/// Each model layer normalizes over its own maximum **within its kind**
+/// (prose · code, [`Candidate::kind`]) and is weighted by that kind's
+/// [`Prefs`] — a small code pool and a big song pool then each have their
+/// own champion, and the two profiles pull independently. The maxima hang
+/// the terms on a base of `1`: a slice no criterion wants still weighs
+/// `cool`, nothing is ever starved. The candidate's `damp` then multiplies
+/// the metric — the configuration's requirement damper, which is what stops
+/// a large mass of `requirement` misses from out-sampling the few slices
+/// that actually hit (an additive term alone loses that arithmetic). With
+/// neither fit-driven row on for a kind, its candidates ask the kernel
+/// nothing — a preference-only pick costs no fit. A cold pool (no attempts)
+/// gets zero weakness and zero speed, and a uniform novelty term, so its
+/// metric is `cool · (1 + shape) · damp` exactly as a shape-only sampler
+/// would write it.
 #[must_use]
 pub fn selection_weights<'a>(
     cands: &[Candidate<'a>],
@@ -518,11 +549,13 @@ pub fn selection_weights<'a>(
     now: f64,
 ) -> Vec<ScoredSlice<'a>> {
     let tun = kernel.tunables();
-    let prefs = kernel.prefs();
-    let fit_rows = prefs.wants_fit();
+    let prefs = [
+        kernel.kind_prefs(Kind::Prose),
+        kernel.kind_prefs(Kind::Code),
+    ];
     let mut scored: Vec<ScoredSlice> = Vec::with_capacity(cands.len());
     for c in cands {
-        let (fit_w, fit_v) = if fit_rows {
+        let (fit_w, fit_v) = if prefs[Kernel::kind_index(c.kind)].wants_fit() {
             seqs.get(c.text_id)
                 .map_or((0.0, 0.0), |seq| kernel.fit(seq, c.start, c.len))
         } else {
@@ -543,24 +576,41 @@ pub fn selection_weights<'a>(
             metric: 0.0,
         });
     }
-    let max_w = scored.iter().map(|s| s.fit_w).fold(0.0_f64, f64::max);
-    let max_v = scored.iter().map(|s| s.fit_v).fold(0.0_f64, f64::max);
     // `nov(t) = 1/(1 + visits)`: unseen texts top the scale. A corpus nobody
     // has tried normalizes to one constant, i.e. no pull at all.
     let nov_of = |id: &str| 1.0 / (1.0 + f64::from(history.visits(id)));
-    let max_nov = scored
-        .iter()
-        .map(|s| nov_of(s.cand.text_id))
-        .fold(0.0_f64, f64::max);
+    // The per-term maximums are per kind: the champion of a 5-file code
+    // pool must not be measured against the 62nd English song.
+    let max_of = |pick: &dyn Fn(&ScoredSlice) -> f64, kind: Kind| {
+        scored
+            .iter()
+            .filter(|s| s.cand.kind == kind)
+            .map(pick)
+            .fold(0.0_f64, f64::max)
+    };
+    let max = |kind: Kind| {
+        [
+            max_of(&|s| s.fit_w, kind),
+            max_of(&|s| s.fit_v, kind),
+            max_of(&|s| nov_of(s.cand.text_id), kind),
+        ]
+    };
+    let maxima = [
+        (Kind::Prose, max(Kind::Prose)),
+        (Kind::Code, max(Kind::Code)),
+    ];
     for s in &mut scored {
+        let kind = s.cand.kind;
+        let p = prefs[Kernel::kind_index(kind)];
+        let [max_w, max_v, max_nov] = maxima[Kernel::kind_index(kind)].1;
         if max_w > 0.0 {
-            s.terms.weak = prefs.weak * s.fit_w / max_w;
+            s.terms.weak = p.weak * s.fit_w / max_w;
         }
         if max_v > 0.0 {
-            s.terms.speed = prefs.speed * s.fit_v / max_v;
+            s.terms.speed = p.speed * s.fit_v / max_v;
         }
         if max_nov > 0.0 {
-            s.terms.nov = prefs.nov * nov_of(s.cand.text_id) / max_nov;
+            s.terms.nov = p.nov * nov_of(s.cand.text_id) / max_nov;
         }
         s.metric = s.cool * (1.0 + s.terms.total()) * s.cand.damp;
     }

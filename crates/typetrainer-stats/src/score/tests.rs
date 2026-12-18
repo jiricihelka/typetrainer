@@ -215,11 +215,21 @@ fn history_factor_settles_boosts_and_cools() {
 fn shape(text_id: &'static str, length: f64, difficulty: f64) -> Candidate<'static> {
     Candidate {
         text_id,
+        kind: Kind::Prose,
         length,
         difficulty,
         damp: 1.0,
         start: 0,
         len: 2,
+    }
+}
+
+/// The same slice as a *code* candidate — its kind's profile and pool then
+/// decide its terms, not the prose majority's.
+fn shape_code(text_id: &'static str) -> Candidate<'static> {
+    Candidate {
+        kind: Kind::Code,
+        ..shape(text_id, 0.0, 0.0)
     }
 }
 
@@ -548,5 +558,107 @@ fn clustered_fit_equals_exact_on_singleton_sides() {
     assert!(
         (exact.0 - forced.0).abs() < 1e-12 && (exact.1 - forced.1).abs() < 1e-12,
         "singleton clustering must be exact: {exact:?} vs {forced:?}"
+    );
+}
+
+#[test]
+fn a_kinds_rows_pull_only_that_kind() {
+    // `log` (prose) and `src` (code) both carry the logged `qu` miss; the
+    // prose weakness row is loud, the code one off. The code slice then gets
+    // no weakness term at all — the profiles do not bleed into each other.
+    // The code profile keeps a speed row on, so this test isolates the
+    // *weighting* per kind from the fit gating (tested separately).
+    let mut model = qu_fail_model();
+    let seqs = TextSituations::build([("log", "qu"), ("src", "qu")], &mut model);
+    let mut k = kernel_of(&model);
+    k.set_prefs(Prefs {
+        weak: 2.5,
+        speed: 0.0,
+        nov: 0.0,
+    });
+    k.set_kind_prefs(
+        Kind::Code,
+        Prefs {
+            weak: 0.0,
+            speed: 1.0,
+            nov: 0.0,
+        },
+    );
+    let cands = [shape("log", 0.0, 0.0), shape_code("src")];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    let (prose, code) = (&scored[0], &scored[1]);
+    assert!(
+        prose.fit_w > 0.0 && code.fit_w > 0.0,
+        "the code kind asks the kernel (its speed row is on) and both miss alike"
+    );
+    assert!(
+        (prose.terms.weak - 2.5).abs() < 1e-9,
+        "the prose row speaks at full weight within its kind"
+    );
+    assert_eq!(
+        code.terms.weak, 0.0,
+        "the code weakness row is off, so the term is 0"
+    );
+    assert!(
+        code.metric < prose.metric,
+        "and the code slice is not pulled"
+    );
+}
+
+#[test]
+fn each_kind_normalizes_over_its_own_maximum() {
+    // One shared pool maximum would divide the lone code slice by the prose
+    // pool's worst; with per-kind maxima each kind's worst slice gets its
+    // row's full weight — the weight means the same strength on both sides.
+    let mut model = qu_fail_model();
+    let seqs = TextSituations::build([("log", "qu"), ("mid", "qu"), ("src", "qu")], &mut model);
+    let mut k = kernel_of(&model);
+    k.set_prefs(Prefs {
+        weak: 1.0,
+        speed: 1.0,
+        nov: 1.0,
+    });
+    let cands = [
+        shape("log", 0.0, 0.0),
+        shape("mid", 0.0, 0.0),
+        shape_code("src"),
+    ];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    let prose_worst = scored[..2]
+        .iter()
+        .map(|s| s.terms.weak)
+        .fold(0.0_f64, f64::max);
+    let code = &scored[2];
+    assert!(prose_worst > 0.0);
+    assert!(
+        (prose_worst - 1.0).abs() < 1e-9,
+        "the prose worst carries the full row"
+    );
+    assert!(
+        (code.terms.weak - 1.0).abs() < 1e-9,
+        "the only code slice is its kind's worst, so it too carries the full row"
+    );
+}
+
+#[test]
+fn a_kind_with_its_rows_off_never_asks_the_kernel() {
+    // `set_prefs` lit both kinds; switching the code profile off must keep
+    // the prose fits computed while the code candidates stay at zero.
+    let mut model = qu_fail_model();
+    let seqs = TextSituations::build([("log", "qu"), ("src", "qu")], &mut model);
+    let mut k = kernel_of(&model);
+    k.set_prefs(Prefs {
+        weak: 1.0,
+        speed: 1.0,
+        nov: 0.0,
+    });
+    k.set_kind_prefs(Kind::Code, Prefs::default());
+    let cands = [shape("log", 0.0, 0.0), shape_code("src")];
+    let scored = selection_weights(&cands, &seqs, &TextHistory::default(), &mut k, NOW);
+    assert!(scored[0].fit_w > 0.0, "prose asks the kernel");
+    assert_eq!(
+        (scored[1].fit_w, scored[1].fit_v),
+        (0.0, 0.0),
+        "a kind with no fit rows costs no fit"
     );
 }

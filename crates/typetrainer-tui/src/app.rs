@@ -4,11 +4,11 @@
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use typetrainer_core::corpus::Corpus;
+use typetrainer_core::corpus::{Corpus, Kind};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, Settings, Sources,
-    WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, RowSet, Settings,
+    Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
@@ -132,12 +132,17 @@ pub struct SourceChips {
 }
 
 /// Editing state behind the configuration screen; committed on `Esc`.
+/// The screen tunes **one kind's profile** at a time — [`Draft::kind`]
+/// says which, and a commit writes [`Draft::rows`] back into that kind's
+/// slot of [`App::config`].
 #[derive(Debug, Clone)]
 pub struct Draft {
     /// Draft window size in words — row 0, a trial parameter with no weight.
     pub window_words: usize,
-    /// The five criteria being tuned.
-    pub cfg: RecoConfig,
+    /// The five criteria of the kind being tuned, as drafted.
+    pub rows: RowSet,
+    /// Which kind's profile the rows belong to (M4 puts a switch key on it).
+    pub kind: Kind,
     /// The language/category chips being toggled on the sources panel.
     pub sources: Sources,
     /// Which half of the overlay the keys belong to.
@@ -146,7 +151,7 @@ pub struct Draft {
     /// flattened languages-first.
     pub chip: usize,
     /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
-    /// [`RecoConfig::rows`] order.
+    /// [`RowSet::rows`] order.
     pub row: usize,
     /// Whether the row under the cursor is *selected* — `enter` toggles it,
     /// and only a selected row answers the arrows: `↑`/`↓` move its
@@ -220,9 +225,14 @@ pub struct WhyLine {
     /// Criterion that carried the winning slice (`length`, `difficulty`,
     /// `weakness`, `speed`, `novelty`, `settling`, `even`).
     pub factor: &'static str,
-    /// Rank of the chosen slice by metric (1 = strongest).
+    /// The kind the winning slice belongs to — named in the line when the
+    /// pool mixed prose and code, so `code · weakness` reads unambiguously.
+    pub kind: Kind,
+    /// Rank of the chosen slice by metric **within its kind**
+    /// (1 = strongest): the slice was scored against that kind's profile,
+    /// so only its kind-mates are the competition worth naming.
     pub rank: usize,
-    /// Total candidates that were scored.
+    /// Candidates scored within the winner's kind.
     pub of: usize,
     /// Char offset of the chosen slice in the full text.
     pub start: usize,
@@ -328,6 +338,7 @@ impl App {
         // The pool the tab will show is the one the (already merged — CLI
         // flags plus saved file, see `main.rs`) filter carries.
         let sources = Sources::from_filter(&filter);
+        let kind = entry.meta.kind();
         Some(Self {
             corpus,
             filter,
@@ -341,7 +352,8 @@ impl App {
             screen: Screen::default(),
             draft: Draft {
                 window_words,
-                cfg: config,
+                rows: config.for_kind(kind),
+                kind,
                 sources,
                 panel: DraftPanel::default(),
                 chip: 0,
@@ -500,9 +512,11 @@ impl App {
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
             KeyCode::Char('f') => {
+                let kind = self.trial_kind();
                 self.draft = Draft {
                     window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
-                    cfg: self.config,
+                    rows: self.config.for_kind(kind),
+                    kind,
                     sources: self.sources.clone(),
                     panel: DraftPanel::default(),
                     chip: 0,
@@ -644,15 +658,40 @@ impl App {
         let Some(entry) = self.corpus.find(id) else {
             return;
         };
-        self.trial = trial::build(entry, self.mode, self.slice_budget());
+        let budget = self.slice_budget_for(entry.meta.kind());
+        self.trial = trial::build(entry, self.mode, budget);
         self.why = None;
         self.restart_trial();
     }
 
-    /// How long a run to offer: the length criterion while it is on, else the
-    /// trial window (see [`RecoConfig::slice_budget`]).
-    fn slice_budget(&self) -> usize {
-        self.config.slice_budget(self.window_words)
+    /// The kind of the text the run is on (prose when the corpus lost it).
+    #[must_use]
+    pub fn trial_kind(&self) -> Kind {
+        self.corpus
+            .find(&self.trial.text_id)
+            .map_or(Kind::Prose, |entry| entry.meta.kind())
+    }
+
+    /// Whether the chosen pool still holds both kinds — then the why-line
+    /// names the kind whose profile made the pick.
+    #[must_use]
+    pub fn pool_mixed(&self) -> bool {
+        let (mut prose, mut code) = (false, false);
+        for entry in self.corpus.entries() {
+            if self.filter.passes(entry) {
+                match entry.meta.kind() {
+                    Kind::Prose => prose = true,
+                    Kind::Code => code = true,
+                }
+            }
+        }
+        prose && code
+    }
+
+    /// How long a run of *this* kind to offer: its length criterion while it
+    /// is on, else the trial window (see [`RowSet::slice_budget`]).
+    fn slice_budget_for(&self, kind: Kind) -> usize {
+        self.config.for_kind(kind).slice_budget(self.window_words)
     }
 
     /// The recommender's pick: paragraph-aligned slice candidates of
@@ -667,26 +706,31 @@ impl App {
             TrialMode::Whole => usize::MAX,
             TrialMode::TimeTrial { secs } => band_chars(secs, self.model.baseline(now)),
         };
-        let budget = self.slice_budget();
         let mut cands: Vec<Candidate> = Vec::new();
         let mut slices: Vec<Slice> = Vec::new();
         for entry in self.corpus.entries() {
             if !self.filter.passes(entry) {
                 continue;
             }
+            // The candidate belongs to its kind: the kind's profile scores
+            // it and its length row cuts the slice budget.
+            let kind = entry.meta.kind();
+            let rows = self.config.for_kind(kind);
+            let budget = rows.slice_budget(self.window_words);
             for s in trial::slice_candidates(&entry.text, self.mode, band, budget) {
                 // The criteria score the RUN, not the text it came from: in
                 // whole mode a 5 000-word text is a source of short runs like
                 // any other. Word count is the slice's own; average word
                 // length stays a property of the text (a slice's vocabulary is
                 // its text's, and per-slice rescanning costs a full corpus pass).
-                let (length, difficulty) = self.config.shape_terms(s.words, entry.avg_word_len);
+                let (length, difficulty) = rows.shape_terms(s.words, entry.avg_word_len);
                 slices.push(s);
                 cands.push(Candidate {
                     text_id: &entry.meta.id,
+                    kind,
                     length,
                     difficulty,
-                    damp: self.config.shape_damp(s.words, entry.avg_word_len),
+                    damp: rows.shape_damp(s.words, entry.avg_word_len),
                     start: s.start,
                     len: s.len,
                 });
@@ -697,11 +741,17 @@ impl App {
         }
         let history = TextHistory::from_attempts(&self.attempts);
         let mut kernel = score::Kernel::new(&self.model, now);
-        kernel.set_prefs(Prefs {
-            weak: self.config.weakness.weight.value(),
-            speed: self.config.speed.weight.value(),
-            nov: self.config.novelty.weight.value(),
-        });
+        for kind in [Kind::Prose, Kind::Code] {
+            let rows = self.config.for_kind(kind);
+            kernel.set_kind_prefs(
+                kind,
+                Prefs {
+                    weak: rows.weakness.weight.value(),
+                    speed: rows.speed.weight.value(),
+                    nov: rows.novelty.weight.value(),
+                },
+            );
+        }
         let scored = selection_weights(&cands, &self.seqs, &history, &mut kernel, now);
         let weights: Vec<f64> = scored.iter().map(|s| s.metric).collect();
         let idx = weighted_sample(&weights, &mut self.rng)?;
@@ -709,10 +759,15 @@ impl App {
         // One ScoredSlice per candidate, in candidate order, so the dart indexes
         // both vectors with the same number.
         let slice = slices[idx];
+        // The rank is within the winner's kind: that is the pool its own
+        // profile ranked it against.
+        let rivals = scored.iter().filter(|s| s.cand.kind == winner.cand.kind);
+        let rank = 1 + rivals.clone().filter(|s| s.metric > winner.metric).count();
         let why = WhyLine {
             factor: dominant_factor(&scored[idx]),
-            rank: 1 + scored.iter().filter(|s| s.metric > winner.metric).count(),
-            of: scored.len(),
+            kind: winner.cand.kind,
+            rank,
+            of: rivals.count(),
             start: winner.cand.start,
             len: winner.cand.len,
         };
@@ -929,7 +984,7 @@ impl App {
 
     /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
     fn move_cursor(&mut self, up: bool) {
-        let rows = self.config.rows().len() + 1;
+        let rows = self.draft.rows.rows().len() + 1;
         self.draft.row = if up {
             (self.draft.row + rows - 1) % rows
         } else {
@@ -950,9 +1005,9 @@ impl App {
         self.draft.edit = !self.draft.edit;
         if self.draft.edit
             && let Some(idx) = self.criterion()
-            && self.draft.cfg.rows()[idx].1.weight == Weight::Off
+            && self.draft.rows.rows()[idx].1.weight == Weight::Off
         {
-            self.draft.cfg.set_weight(idx, Weight::Preference);
+            self.draft.rows.set_weight(idx, Weight::Preference);
         }
     }
 
@@ -960,9 +1015,9 @@ impl App {
     /// criteria have a relevance — the window row never reaches here.
     fn nudge_weight(&mut self, up: bool) {
         if let Some(idx) = self.criterion() {
-            let weight = self.draft.cfg.rows()[idx].1.weight;
+            let weight = self.draft.rows.rows()[idx].1.weight;
             let next = if up { weight.next() } else { weight.prev() };
-            self.draft.cfg.set_weight(idx, next);
+            self.draft.rows.set_weight(idx, next);
         }
     }
 
@@ -985,14 +1040,14 @@ impl App {
             }
             1 => {
                 let step = f64::from(words_step(mods));
-                let target = self.draft.cfg.length.target;
-                self.draft.cfg.length.target =
+                let target = self.draft.rows.length.target;
+                self.draft.rows.length.target =
                     if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
             }
             2 => {
                 let step = difficulty_step(mods);
-                let target = self.draft.cfg.difficulty.target;
-                self.draft.cfg.difficulty.target = if up { target + step } else { target - step }
+                let target = self.draft.rows.difficulty.target;
+                self.draft.rows.difficulty.target = if up { target + step } else { target - step }
                     .clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
             }
             _ => {}
@@ -1003,7 +1058,7 @@ impl App {
     /// pick (`n`, or `enter` on the end screen) is chosen with it.
     fn commit_config(&mut self) {
         self.window_words = self.draft.window_words;
-        self.config = self.draft.cfg;
+        *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
         self.commit_sources();
         self.overlay = Overlay::None;
         let id = self.trial.text_id.clone();

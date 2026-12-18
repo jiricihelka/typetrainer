@@ -328,7 +328,7 @@ fn reco_screen_edits_and_commits() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        app.draft.cfg.length.weight,
+        app.draft.rows.length.weight,
         Weight::Preference,
         "selecting an off row starts it at preference"
     );
@@ -336,18 +336,18 @@ fn reco_screen_edits_and_commits() {
     press(&mut app, KeyCode::Right);
     press(&mut app, KeyCode::Right); // 60 -> 90 words
     press(&mut app, KeyCode::Up); // relevance, not the cursor: preference -> priority
-    assert_eq!(app.draft.cfg.length.weight, Weight::Priority);
+    assert_eq!(app.draft.rows.length.weight, Weight::Priority);
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.draft.cfg.length.weight, Weight::Preference);
+    assert_eq!(app.draft.rows.length.weight, Weight::Preference);
     assert_eq!(app.draft.window_words, 50, "the window row was left alone");
     press(&mut app, KeyCode::Esc);
     assert!(
-        (app.config.length.target - 90.0).abs() < 1e-9,
+        (app.config.prose.length.target - 90.0).abs() < 1e-9,
         "target {}",
-        app.config.length.target
+        app.config.prose.length.target
     );
-    assert_eq!(app.config.length.weight, Weight::Preference);
-    assert_eq!(app.config.novelty.weight, Weight::Off, "still off");
+    assert_eq!(app.config.prose.length.weight, Weight::Preference);
+    assert_eq!(app.config.prose.novelty.weight, Weight::Off, "still off");
 }
 
 #[test]
@@ -377,19 +377,19 @@ fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
     press(&mut app, KeyCode::Enter);
     press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // 60 + 2 words
     assert!(
-        (app.draft.cfg.length.target - 62.0).abs() < 1e-9,
+        (app.draft.rows.length.target - 62.0).abs() < 1e-9,
         "shift is a fifth of a bar char: {}",
-        app.draft.cfg.length.target
+        app.draft.rows.length.target
     );
     press(&mut app, KeyCode::Enter); // deselect — the cursor is free again
     press(&mut app, KeyCode::Down); // difficulty row
     press(&mut app, KeyCode::Enter);
-    let before = app.draft.cfg.difficulty.target;
+    let before = app.draft.rows.difficulty.target;
     press(&mut app, KeyCode::Right); // + 0.5 ch/word
     assert!(
-        (app.draft.cfg.difficulty.target - (before + 0.5)).abs() < 1e-9,
+        (app.draft.rows.difficulty.target - (before + 0.5)).abs() < 1e-9,
         "a plain arrow is half a character: {}",
-        app.draft.cfg.difficulty.target
+        app.draft.rows.difficulty.target
     );
 }
 
@@ -402,19 +402,19 @@ fn selecting_keeps_the_level_and_frees_the_cursor() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down); // onto weakness, on by default
     press(&mut app, KeyCode::Enter); // select — already on, level untouched
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Preference);
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Priority);
     press(&mut app, KeyCode::Enter); // deselect, keeping the level
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Priority,
         "deselecting is not switching off"
     );
     for _ in 0..3 {
         press(&mut app, KeyCode::Up); // the cursor answers now: 3 → 2 → 1 → 0
     }
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Priority);
     press(&mut app, KeyCode::Enter); // window row: select for its slider
     press(&mut app, KeyCode::Left);
     assert_eq!(
@@ -678,7 +678,7 @@ fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     app.set_keyboard(KeyboardProfile::default_us());
     assert_eq!(app.seqs.len(), 1, "the text is indexed for scoring");
     press(&mut app, KeyCode::Esc);
-    app.config.weakness.weight = Weight::Requirement; // drive the pick hard
+    app.config.prose.weakness.weight = Weight::Requirement; // drive the pick hard
     let mut failing = 0;
     let mut clean = 0;
     for _ in 0..20 {
@@ -748,56 +748,56 @@ fn weight_keys_walk_the_five_stops() {
     for _ in 0..3 {
         press(&mut app, KeyCode::Down); // window → length → difficulty → weakness
     }
-    let before = app.draft.cfg.weakness;
+    let before = app.draft.rows.weakness;
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.draft.cfg.weakness, before, "unselected, nothing edits");
+    assert_eq!(app.draft.rows.weakness, before, "unselected, nothing edits");
     press(&mut app, KeyCode::Enter); // select the weakness row
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.draft.cfg.weakness, before, "a model row has no slider");
+    assert_eq!(app.draft.rows.weakness, before, "a model row has no slider");
     press(&mut app, KeyCode::Up);
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Priority,
         "priority sits between preference and requirement"
     );
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Requirement);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Requirement);
     press(&mut app, KeyCode::Up);
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Off,
         "wraps past the top"
     );
     press(&mut app, KeyCode::Down);
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Requirement,
         "down wraps below off"
     );
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Priority);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Priority);
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.draft.cfg.weakness.weight, Weight::Preference);
+    assert_eq!(app.draft.rows.weakness.weight, Weight::Preference);
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Preference,
         "deselecting keeps the level"
     );
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        app.draft.cfg.weakness.weight,
+        app.draft.rows.weakness.weight,
         Weight::Preference,
         "and selecting an on row does not move it"
     );
     press(&mut app, KeyCode::Esc);
     assert_eq!(
-        app.config.weakness.weight,
+        app.config.prose.weakness.weight,
         Weight::Preference,
         "the draft is what got applied"
     );
     assert_eq!(
-        app.config.speed.weight,
+        app.config.prose.speed.weight,
         Weight::Preference,
         "its neighbour untouched"
     );
@@ -1043,8 +1043,81 @@ fn tab_walks_the_panels_and_the_criteria_keys_stay_put() {
     press(&mut app, KeyCode::Down); // window -> length
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        app.draft.cfg.length.weight,
+        app.draft.rows.length.weight,
         Weight::Preference,
         "`enter` still selects the row the cursor was left on"
+    );
+}
+
+/// Two prose texts (`books/en`) plus one code text (`algorithms` — the
+/// category the kind rule reads as code): a pool where the two profiles
+/// can disagree, shared with `ui::tests`.
+pub(crate) fn kinds_corpus() -> Corpus {
+    let specs: [(&str, &str, &str, &str); 3] = [
+        ("books", "en", "one", "hello world hello"),
+        ("books", "en", "two", "many words here for a longer run"),
+        ("algorithms", "c", "sort", "if a less b then swap"),
+    ];
+    let metas: Vec<String> = specs
+        .iter()
+        .map(|(cat, lang, name, _)| {
+            format!(
+                r#"{{"id":"{cat}/{lang}/{name}","title":"{name}","language":"{lang}",
+                      "category":"{cat}","license":"cc0-1.0"}}"#
+            )
+        })
+        .collect();
+    let fixtures: Vec<RawSource> = specs
+        .iter()
+        .zip(&metas)
+        .map(|((cat, lang, name, content), json)| RawSource {
+            location: format!("{cat}/{lang}/{name}"),
+            category: cat,
+            language: lang,
+            name,
+            metadata_json: json,
+            content,
+        })
+        .collect();
+    let (corpus, errors) = Corpus::from_sources(fixtures);
+    assert!(errors.is_empty(), "fixture rejected: {errors:?}");
+    corpus
+}
+
+#[test]
+fn f_opens_at_the_runs_kind_and_commits_only_that_slot() {
+    let mut app = App::with_rng(
+        kinds_corpus(),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("algorithms/c/sort"),
+        SmallRng::seed_from_u64(7),
+    )
+    .expect("corpus has texts");
+    assert_eq!(app.trial_kind(), Kind::Code, "the run sits on code");
+    // Give the prose profile a loud row first: the draft must not touch it.
+    app.config.prose.length.weight = Weight::Requirement;
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('f'));
+    assert_eq!(
+        app.draft.kind,
+        Kind::Code,
+        "the overlay opens on the kind being practised"
+    );
+    assert_eq!(app.draft.rows, RecoConfig::default().code);
+    press(&mut app, KeyCode::Down); // window -> length
+    press(&mut app, KeyCode::Enter); // select: off -> preference
+    press(&mut app, KeyCode::Esc); // commit
+    assert_eq!(
+        app.config.code.length.weight,
+        Weight::Preference,
+        "the drafted rows land in the kind they came from"
+    );
+    assert_eq!(
+        app.config.prose.length.weight,
+        Weight::Requirement,
+        "the other profile is not the draft's business"
     );
 }

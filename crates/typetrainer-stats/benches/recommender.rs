@@ -19,6 +19,7 @@
 extern crate test;
 
 use test::Bencher;
+use typetrainer_core::corpus::Kind;
 use typetrainer_core::trial::{TrialMode, slice_candidates};
 use typetrainer_stats::history::{Attempt, KeyRecord, ModeTag};
 use typetrainer_stats::keyboard::KeyboardProfile;
@@ -153,6 +154,7 @@ fn candidates(texts: &[(String, String)]) -> Vec<Candidate<'_>> {
                 .into_iter()
                 .map(move |s| Candidate {
                     text_id: id,
+                    kind: Kind::Prose,
                     length: 0.0,
                     difficulty: 0.0,
                     damp: 1.0,
@@ -328,6 +330,7 @@ fn score_slices_whole_corpus(b: &mut Bencher) {
                 .into_iter()
                 .map(move |s| Candidate {
                     text_id: id,
+                    kind: Kind::Prose,
                     length: 0.0,
                     difficulty: 0.0,
                     damp: 1.0,

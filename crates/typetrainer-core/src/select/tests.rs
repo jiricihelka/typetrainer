@@ -47,10 +47,10 @@ fn rng() -> SmallRng {
     SmallRng::seed_from_u64(0x5eed)
 }
 
-fn length_row(weight: Weight, target: f64) -> RecoConfig {
-    RecoConfig {
+fn length_row(weight: Weight, target: f64) -> RowSet {
+    RowSet {
         length: Dial { weight, target },
-        ..RecoConfig::default()
+        ..RowSet::default()
     }
 }
 
@@ -140,7 +140,7 @@ fn absolute_filters_are_hard_cuts() {
 
 #[test]
 fn untouched_config_weighs_everything_alike() {
-    let cfg = RecoConfig::default();
+    let cfg = RowSet::default();
     assert_eq!(cfg.shape_score(5, 2.0), 1.0);
     assert_eq!(cfg.shape_score(50_000, 9.9), 1.0);
     assert_eq!(
@@ -240,7 +240,7 @@ fn one_hit_beats_a_mass_of_far_misses() {
 
 #[test]
 fn difficulty_and_length_rows_add_up() {
-    let cfg = RecoConfig {
+    let cfg = RowSet {
         length: Dial {
             weight: Weight::Advice,
             target: 60.0,
@@ -249,7 +249,7 @@ fn difficulty_and_length_rows_add_up() {
             weight: Weight::Advice,
             target: 5.0,
         },
-        ..RecoConfig::default()
+        ..RowSet::default()
     };
     let both = cfg.shape_score(60, 5.0);
     let one = cfg.shape_score(60, 9.5);
@@ -281,7 +281,7 @@ fn difficulty_and_length_rows_add_up() {
 
 #[test]
 fn slice_budget_follows_the_length_row() {
-    let cfg = RecoConfig::default();
+    let cfg = RowSet::default();
     assert_eq!(cfg.slice_budget(80), 80, "off: the trial window decides");
     assert_eq!(cfg.slice_budget(0), 1, "never a zero-word run");
     let on = length_row(Weight::Requirement, 137.4);
@@ -290,7 +290,7 @@ fn slice_budget_follows_the_length_row() {
 
 #[test]
 fn rows_are_addressable_for_the_screen() {
-    let mut cfg = RecoConfig::default();
+    let mut cfg = RowSet::default();
     assert_eq!(
         cfg.rows().iter().map(|r| r.0).collect::<Vec<_>>(),
         ["length", "difficulty", "weakness", "speed", "novelty"]
@@ -318,7 +318,7 @@ fn selection_survives_a_config_no_text_matches() {
         let picked = select(
             &all,
             &Filter::default(),
-            &cfg,
+            &RecoConfig::same(cfg),
             &mut SmallRng::seed_from_u64(seed),
         )
         .expect("nothing is excluded, only weakened");
@@ -343,7 +343,7 @@ fn selection_prefers_the_text_near_the_target() {
             select(
                 &corpus,
                 &Filter::default(),
-                &cfg,
+                &RecoConfig::same(cfg),
                 &mut SmallRng::seed_from_u64(seed),
             )
             .expect("survivors exist")
@@ -415,29 +415,43 @@ fn weighted_sample_is_deterministic_per_seed() {
 #[test]
 fn the_config_file_round_trips_and_defaults_tolerantly() {
     let cfg = RecoConfig {
-        length: Dial {
-            weight: Weight::Requirement,
-            target: 120.0,
-        },
-        novelty: Dial {
-            weight: Weight::Advice,
-            target: 0.0,
+        prose: RowSet {
+            length: Dial {
+                weight: Weight::Requirement,
+                target: 120.0,
+            },
+            novelty: Dial {
+                weight: Weight::Advice,
+                target: 0.0,
+            },
+            ..RowSet::default()
         },
         ..RecoConfig::default()
     };
     let text = cfg.to_json().expect("names and numbers");
     assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
+    assert!(
+        text.contains("\"v\": 2"),
+        "the file names its version: {text}"
+    );
 
     // What the file does not say means the built-in default — the target
     // included, so a row turned on by hand without one starts at the default
-    // 60 words rather than the axis minimum. Unknown keys and a newer version
-    // are ignored, so an older build still reads a newer file.
+    // 60 words rather than the axis minimum. A flat body (every file written
+    // before per-kind profiles) is read as the prose profile; unknown keys
+    // and a newer version are ignored, so an older build still reads a newer
+    // file.
     let part = RecoConfig::from_json(r#"{"v":9,"length":{"weight":"advice"},"todo":["later"]}"#)
         .expect("tolerant");
-    assert_eq!(part.length.weight, Weight::Advice);
-    assert_eq!(part.length.target, RecoConfig::LENGTH_TARGET);
-    assert_eq!(part.slice_budget(80), 60, "the row is usable as loaded");
-    assert_eq!(part.weakness.weight, Weight::Preference, "defaulted");
+    assert_eq!(part.prose.length.weight, Weight::Advice);
+    assert_eq!(part.prose.length.target, RowSet::LENGTH_TARGET);
+    assert_eq!(
+        part.prose.slice_budget(80),
+        60,
+        "the row is usable as loaded"
+    );
+    assert_eq!(part.prose.weakness.weight, Weight::Preference, "defaulted");
+    assert_eq!(part.code, RowSet::default(), "a v1 body never touches code");
     assert_eq!(
         RecoConfig::from_json("{}").expect("empty object"),
         RecoConfig::default()
@@ -447,27 +461,61 @@ fn the_config_file_round_trips_and_defaults_tolerantly() {
 }
 
 #[test]
+fn a_v2_file_applies_exactly_the_half_it_holds() {
+    let def = RecoConfig::default();
+    let half = RecoConfig::from_json(
+        r#"{"v":2,"profiles":{"code":{"length":{"weight":"requirement","target":40}}},
+            "sources":{"categories":["algorithms"]}}"#,
+    )
+    .expect("half a file");
+    assert_eq!(half.code.length.weight, Weight::Requirement);
+    assert_eq!(half.code.length.target, 40.0);
+    assert_eq!(
+        half.code.novelty, def.code.novelty,
+        "an unmentioned row defaults inside a mentioned profile"
+    );
+    assert_eq!(half.prose, def.prose, "the unnamed profile stays built-in");
+
+    // A v2 file is tolerant the same way: a row whose weight name is junk is
+    // that row's default, not a broken file. `v` itself never decides —
+    // a `profiles` object of any version opens the v2 reading.
+    let broken =
+        RecoConfig::from_json(r#"{"v":9,"profiles":{"prose":{"length":{"weight":"sometimes"}}}}"#)
+            .expect("junk row");
+    assert_eq!(
+        broken.prose.length, def.prose.length,
+        "an unknown weight name is the row's default"
+    );
+}
+
+#[test]
 fn the_model_rows_save_no_target() {
     let text = RecoConfig {
-        novelty: Dial {
-            weight: Weight::Off,
-            target: 42.0,
+        code: RowSet {
+            novelty: Dial {
+                weight: Weight::Advice,
+                target: 42.0,
+            },
+            ..RowSet::default()
         },
         ..RecoConfig::default()
     }
     .to_json()
     .expect("json");
-    let novelty = text.split_once("\"novelty\"").expect("the row").1;
-    assert!(
-        !novelty.contains("target"),
-        "the file shows no number the trainer ignores: {text}"
-    );
+    let doc: serde_json::Value = serde_json::from_str(&text).expect("our own write");
+    for kind in ["prose", "code"] {
+        let row = &doc["profiles"][kind]["novelty"];
+        assert!(
+            row.get("target").is_none(),
+            "the file shows no number the trainer ignores: {text}"
+        );
+    }
     // A target written by hand on such a row is read past and dropped: the
     // weight arrives, the number that means nothing there does not.
-    let cfg = RecoConfig::from_json(r#"{"weakness":{"weight":"off","target":3.5}}"#)
+    let hand = RecoConfig::from_json(r#"{"weakness":{"weight":"off","target":3.5}}"#)
         .expect("hand-edited");
     assert_eq!(
-        cfg.weakness,
+        hand.prose.weakness,
         Dial {
             weight: Weight::Off,
             target: 0.0
@@ -532,9 +580,12 @@ fn selecting_every_value_of_a_dimension_is_the_same_as_selecting_none() {
 fn settings_save_criteria_and_sources_in_one_file() {
     let want = Settings {
         config: RecoConfig {
-            novelty: Dial {
-                weight: Weight::Advice,
-                target: 0.0,
+            code: RowSet {
+                novelty: Dial {
+                    weight: Weight::Advice,
+                    target: 0.0,
+                },
+                ..RowSet::default()
             },
             ..RecoConfig::default()
         },
@@ -551,13 +602,39 @@ fn settings_save_criteria_and_sources_in_one_file() {
     // wrote) loads with an open pool — nothing is excluded by a format that
     // predates the section.
     let old = Settings::from_json(r#"{"v":1,"novelty":{"weight":"advice"}}"#).expect("v1");
-    assert_eq!(old.config.novelty.weight, Weight::Advice);
+    assert_eq!(old.config.prose.novelty.weight, Weight::Advice);
     assert!(old.sources.is_all(), "no section, no exclusion");
 
-    // And a plain criteria write stays minimal: no empty sources noise.
-    let plain = RecoConfig::default().to_json().expect("json");
+    // The intermediate shape — flat rows *and* a sources section, what the
+    // first sources-tab build wrote — keeps both halves: the rows become the
+    // prose profile, the selection rides straight in.
+    let mid = Settings::from_json(
+        r#"{"v":1,"novelty":{"weight":"advice"},"sources":{"languages":["de"]}}"#,
+    )
+    .expect("flat rows with a sources section");
+    assert_eq!(mid.config.prose.novelty.weight, Weight::Advice);
+    assert_eq!(mid.config.code, RecoConfig::default().code);
+    assert_eq!(mid.sources.languages, ["de"]);
+
+    // And a plain settings write stays minimal: no empty sources noise.
+    let plain = Settings::default().to_json().expect("json");
     assert!(
         !plain.contains("sources"),
         "an unselected pool writes nothing new: {plain}"
     );
+}
+
+#[test]
+fn the_summary_collapses_while_both_kinds_agree() {
+    let mut cfg = RecoConfig::default();
+    assert_eq!(
+        cfg.summary(),
+        "weakness preference · speed preference",
+        "identical profiles read as one"
+    );
+    cfg.code.length.weight = Weight::Requirement;
+    let text = cfg.summary();
+    assert!(text.starts_with("prose "), "{text}");
+    assert!(text.contains(" · code "), "{text}");
+    assert!(text.contains("length requirement"), "{text}");
 }

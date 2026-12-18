@@ -628,7 +628,7 @@ fn reco_rows_are_gauges_needle_and_stops() {
     assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
     assert!(screen.contains("▱▱▱▱ off"), "{screen}");
     // The top of the ladder lights every segment — nothing is unreachable.
-    app.draft.cfg.novelty.weight = Weight::Requirement;
+    app.draft.rows.novelty.weight = Weight::Requirement;
     let screen = render(&app);
     assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
 }
@@ -874,6 +874,7 @@ fn why_app() -> App {
     let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
     app.why = Some(crate::app::WhyLine {
         factor: "weaknesses",
+        kind: typetrainer_core::corpus::Kind::Prose,
         rank: 2,
         of: 40,
         start: 10,
@@ -1034,5 +1035,34 @@ fn the_manual_covers_the_sources_panel() {
     assert!(
         screen.contains("tab → sources · arrows chip · space toggle · a all"),
         "the in-app manual is the only user documentation: {screen}"
+    );
+}
+
+#[test]
+fn the_why_line_names_the_kind_when_the_pool_mixes() {
+    let mut app = App::with_rng(
+        crate::app::tests::kinds_corpus(),
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("algorithms/c/sort"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    assert!(app.pool_mixed(), "the fixture pools prose with code");
+    app.why = Some(crate::app::WhyLine {
+        factor: "weaknesses",
+        kind: typetrainer_core::corpus::Kind::Code,
+        rank: 3,
+        of: 5,
+        start: 0,
+        len: 5,
+    });
+    type_all(&mut app, "if a less b then swap");
+    let screen = render(&app);
+    assert!(
+        screen.contains("code · weaknesses · rank 3/5 · chars 0–5"),
+        "the ranking kind is named in a mixed pool:\n{screen}"
     );
 }

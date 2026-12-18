@@ -16,7 +16,7 @@ Ends the state where `app.filter` exists but nothing in the app can change it.
 | --- | --- | --- |
 | 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | done |
 | 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | done |
-| 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | planned |
+| 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | done |
 | 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | planned |
 | 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | planned |
 
@@ -79,11 +79,11 @@ None. `serde`/`serde_json` are already core dependencies; no flake change, no
       outside the selection (and never an empty pool: falling back to all with
       a footer note beats offering nothing, matching the "nothing is excluded"
       philosophy one level up).
-- [ ] M3: `RecoConfig { prose, code }` (a `Kind → RowSet` map), scoring in
+- [x] M3: `RecoConfig { prose, code }` (a `Kind → RowSet` map), scoring in
       `selection_weights` takes each candidate's kind, per-term normalization
       per kind; the why-line names the kind when both kinds are in the pool
       (`code · weakness · rank 3/5`).
-- [ ] M3: file format v2 — `{"v":2,"profiles":{"prose":{…},"code":{…}},
+- [x] M3: file format v2 — `{"v":2,"profiles":{"prose":{…},"code":{…}},
       "sources":{…}}`, and a v1 file loads as prose = its rows, code = the
       built-in defaults. Tests: v2 round-trip, v1 migration, an unknown `v`
       ignored, a half file half-applied.
