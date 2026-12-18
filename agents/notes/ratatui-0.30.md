@@ -23,3 +23,7 @@
 - A `Chart` draws no legend unless a `Dataset` is `.name`d — the house
   style is to leave them unnamed and put what the series are in the
   `Block` title, so nothing floats over the plot.
+- Dimming an already-drawn region: there is no buffer-wide style op —
+  loop `Buffer::cell_mut(Position::new(x, y))` and patch non-blank cells
+  (`cell.symbol() != " "`); `Buffer::area()` returns `&Rect` in 0.30,
+  so deref it before passing (stats tab M12, 2026-12-18).

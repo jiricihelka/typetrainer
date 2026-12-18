@@ -54,7 +54,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   stack-based nav (`Esc` pops one layer), By-Texts drill-down category ▸
   language ▸ text ▸ slice, five-item run menu (replay · text info · slice
   info · show text · show slice), text/slice viewer, `o` drills a
-  selector row; tape `14-drilldown`, `doc/stats-tab.md` reworked) —
+  selector row; tape `14-drilldown`, `doc/stats-tab.md` reworked); round 3
+  — languages by run count, dots-only chart with the two edge dates,
+  `YYYY-MM-DD` dates, runs table (heading + lang/kind/slice columns),
+  40-wide selector, text page = text + one row per slice switching the
+  view (slice info focuses one), top location line + bottom clickable
+  escape stack, dialogs dim the page behind them, viewer metadata line) —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

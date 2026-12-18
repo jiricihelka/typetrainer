@@ -1,10 +1,10 @@
-# typetrainer — the stats drill-down (plan improved-statistics, round 2).
+# typetrainer — the stats drill-down (plan improved-statistics, rounds 2–3).
 #
 # Two finished runs from two categories (a letter and a poem) give the
-# tree something to show. The tape enters the `texts` row, walks the
-# breadcrumb trail category ▸ language ▸ text ▸ slice, and opens the run
-# menu over the drilled scope — `esc` would now pop exactly one layer
-# back up that trail.
+# tree something to show. The tape enters the `texts` row, walks
+# category ▸ language ▸ text, opens the run menu over the text page
+# (dimmed behind it), then switches the page's own selection to the
+# slice row — the view follows without another layer being pushed.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -50,20 +50,29 @@ Type "o"
 Sleep 0.5s
 Screenshot "target/screenshots/14-categories.png"
 
-# letters ▸ en — the trail grows one crumb per layer.
+# letters ▸ en — the location line grows one segment per layer.
 Type "o"
 Sleep 0.4s
 Type "o"
 Sleep 0.5s
 Screenshot "target/screenshots/14-text.png"
 
-# The text's slices; the run list is now only runs overlapping the
-# drilled slice. Enter menus that run, floating over the drilled screen.
+# `o` opens the text *page*: the text itself as first entry, its slices
+# below. Enter menus the run — the popup dims the page behind it.
 Type "o"
 Sleep 0.4s
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/14-menu.png"
+
+# Esc closes the menu; → switches to the slice row and the whole view
+# follows — the location line names the slice, the list shrinks to the
+# runs overlapping it. No layer was pushed.
+Escape
+Sleep 0.3s
+Type "Right"
+Sleep 0.5s
+Screenshot "target/screenshots/14-slice.png"
 
 # q quits from anywhere on the stats tab.
 Type "q"

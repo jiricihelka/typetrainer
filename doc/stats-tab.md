@@ -21,14 +21,21 @@ EWPM = Σ wᵢ·wpmᵢ / Σ wᵢ
 so recent runs count more *and* long runs count more. With no runs yet
 the headline shows an em-dash, not a zero.
 
-## The location bar
+## Where you are, and how to get out
 
-The panel across the top is a location bar, like an IDE's: the trail
-`» All runs > Texts > songs > en > love-song > Slice 123-234` says
-exactly which runs the chart and the list are about, and every crumb is
-clickable — click one to pop back to that depth. Below it rides the
-**EWPM** of exactly that scope, with the run count. A trail too long for
-the bar drops its leading crumbs behind `…`.
+Two bars frame the screen. The one across the **top** is the *location*
+— the path in the menu tree, like an IDE's:
+
+```text
+» stats > texts > books > en > alice > slice 0-11
+```
+
+Under it rides the **EWPM** of exactly that scope, with the run count.
+The line at the **bottom**, just above the footer, is the *escape
+stack* — `» All runs > Texts > books > en > alice` — one entry per
+layer the `esc` key pops through, and every entry is clickable: click
+one to pop back to that depth. A stack too long for the line drops its
+leading entries behind `…`.
 
 The whole tab is a **stack**: every drill, menu and view pushes a layer
 on top of the one that opened it, and `esc` pops exactly one layer —
@@ -37,40 +44,52 @@ back to the previous option, never out of everything at once.
 ## Reading the screen
 
 - **The selector column** (left, `←/→` or click): at the root it lists
-  `all`, one row per language, and a `texts` row; deeper in the
-  drill-down it lists the level below the scope (see below). `o` (or
+  `all`, one row per language (most-run first), and a `texts` row;
+  deeper in the drill-down it lists the level below the scope. `o` (or
   `Enter` when there are no runs to menu) opens the highlighted row.
-- **The chart** (top right): one faint dot per finished run of the scope
-  at its moment and speed, and a bright line — the running EWPM over the
-  same window. The window is **up to a year**: while your log is younger
-  the axis stretches down to its own span (a day, a week, …), so three
-  hours of fresh practice fill the screen with hours instead of 364
-  empty days. Dots older than the window count in the EWPM but not on
-  the plot.
-- **Runs** (below the chart, `↑/↓` or wheel): every run of the scope,
-  newest first — date, text, mode, wpm, accuracy. The count rides the
-  panel border.
+- **The chart** (top right): one dot per finished run of the scope, at
+  its moment and its speed — dots only, nothing drawn through them.
+  Two dates under the plot name the window's ends, the left one at the
+  left edge, the right one at the right. The window is **up to a year**:
+  while your log is younger the axis stretches down to its own span (a
+  day, a week, …), so three hours of fresh practice fill the screen with
+  hours instead of 364 empty days — and a window of a day or two shows
+  the clock with the date, so the two edges never say the same thing
+  twice. Dots older than the window count in the EWPM but not on the
+  plot.
+- **Runs** (below the chart, `↑/↓` or wheel): a table of the scope's
+  runs, newest first, under a column heading — `date lang kind text
+  mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
+  `kind` is the text's category and `slice` the practiced range,
+  `start-end`. The count rides the panel border.
 
 ## Drilling down
 
-The `texts` row opens the tree: **category ▸ language ▸ text ▸ slice**.
-Each level scopes the chart and the run list to its runs and lists the
-level below — `songs` charts your songs, `en` inside it only the English
-ones. A text's level is "text info": every run of that text. Under a
-text sit the practiced **slices**; a slice's list is the runs that
-overlapped it (`o` drills, `esc` pops back).
+The `texts` row opens the tree: **category ▸ language ▸ text**. Each
+level scopes the chart and the run list to its runs and lists the level
+below — `songs` charts your songs, `en` inside it only the English
+ones.
+
+A text opens a *page*, not another folder: its selector column lists
+the **text itself first** (every run of it — this is "text info"), and
+under it **one row per practiced slice**. `←/→` (or a click) moves
+between the entries and the view follows — select a slice and the chart
+and the run list show the runs that overlapped it. Nothing is pushed,
+`esc` still pops the whole page at once.
 
 ## The run menu
 
 `Enter` (or a click) on a highlighted run opens its menu — five actions,
-each a layer on top of the menu:
+each a layer on top of the menu, all floating above a dimmed page:
 
 - **replay** — see below.
-- **text info** — the whole tab scoped to that text.
-- **slice info** — scoped to the runs overlapping that run's slice.
+- **text info** — the text page, on its first entry.
+- **slice info** — the same page, arriving focused on that run's slice.
 - **show text** / **show slice** — the text itself, wrapped to the
   panel, the practiced range in reading ink and the rest dimmed; `↑/↓`
-  and the wheel scroll it. A text that left the corpus says so.
+  and the wheel scroll it. Under the title, a metadata line names what
+  the text carries — author, year, licence, kind, `#tags` — skipping
+  whatever the entry lacks. A text that left the corpus says so.
 
 ## Replaying a run
 
@@ -88,7 +107,11 @@ nothing is recorded while you watch. Re-typing a stored run (typing
 along, with `Shift` marking the slice to practice) is a later, separate
 feature and deliberately not part of this one.
 
-The mouse is honoured only on this tab: clicks pick crumbs, selector
-rows and runs (a run click opens its menu), the menu's items answer
-clicks too, and the wheel scrolls the list, the viewer or the menu;
-everywhere else clicks pass through to the terminal as usual.
+Replay and text views are windows floating over the dimmed page, not
+replacements for it: the escape stack underneath stays lit and
+clickable the whole time.
+
+The mouse is honoured only on this tab: clicks pick escape-stack
+entries, selector rows and runs (a run click opens its menu), the menu's
+items answer clicks too, and the wheel scrolls the list, the viewer or
+the menu; everywhere else clicks pass through to the terminal as usual.
