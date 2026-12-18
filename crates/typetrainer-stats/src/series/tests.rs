@@ -159,3 +159,41 @@ fn trend_runs_once_through_and_ends_at_the_headline() {
     );
     assert_eq!(ewpm_trend(&[] as &[Attempt], DEFAULT_SPAN).len(), 0);
 }
+
+#[test]
+fn the_drilldown_rollups_group_by_id_segments() {
+    let log = [
+        run("songs/en/love", 1, 10, 40.0),
+        run("songs/en/love", 2, 10, 40.0),
+        run("songs/de/lied", 3, 10, 40.0),
+        run("books/en/alice", 4, 10, 40.0),
+        run("mystery", 5, 10, 40.0),
+    ];
+    assert_eq!(category_of("songs/en/love"), "songs");
+    assert_eq!(
+        category_of("mystery"),
+        "mystery",
+        "a bare id is its own category"
+    );
+    assert_eq!(category_of("/x"), NO_CATEGORY);
+    assert_eq!(
+        categories(&log),
+        vec![
+            ("books".to_owned(), 1),
+            ("mystery".to_owned(), 1),
+            ("songs".to_owned(), 3),
+        ]
+    );
+    assert_eq!(
+        languages_in(&log, "songs"),
+        vec![("de".to_owned(), 1), ("en".to_owned(), 2)],
+        "only the songs' languages, sorted"
+    );
+    assert_eq!(
+        texts_in(&log, "songs", "en"),
+        vec![("songs/en/love".to_owned(), 2)],
+        "the leaf list names whole ids with counts"
+    );
+    let german_books = texts_in(&log, "books", "de");
+    assert!(german_books.is_empty(), "no German books: {german_books:?}");
+}

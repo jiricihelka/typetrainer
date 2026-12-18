@@ -57,6 +57,33 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::from(code));
 }
 
+/// The one-word name of the current scope — the breadcrumb's tail, spelled
+/// for assertions (`all` at the root). The UI itself carries the scope in
+/// the location bar, so this mirrors [`App::crumbs`] for the tests.
+pub(crate) fn scope_of(app: &App) -> String {
+    match app.stats_tree() {
+        None => match app.selector_rows().get(app.stats_lang) {
+            Some((SelectorRow::Lang(lang), _)) => lang.clone(),
+            Some((SelectorRow::Texts, _)) => "texts".to_owned(),
+            _ => ALL_LANG.to_owned(),
+        },
+        Some(TreeLevel::Categories) => "texts".to_owned(),
+        Some(TreeLevel::Category { c }) => c.clone(),
+        Some(TreeLevel::CategoryLanguage { l, .. }) => l.clone(),
+        Some(TreeLevel::Text { id }) => id.rsplit('/').next().unwrap_or(id).to_owned(),
+        Some(TreeLevel::Slice { start, len, .. }) => format!("slice {start}-{}", start + len),
+    }
+}
+
+/// The run being replayed, while a replay layer tops the stack — the
+/// shape [`Layer`] hides, spelled for assertions.
+pub(crate) fn replay_of(app: &App) -> Option<&Replay> {
+    match app.top_layer() {
+        Some(Layer::Replay(replay)) => Some(replay),
+        _ => None,
+    }
+}
+
 /// A finished whole-text attempt over `id` (2 s clock, clean score
 /// line) shared by the stats-overlay tests in `app` and `ui`.
 pub(crate) fn stored_attempt(
@@ -501,9 +528,15 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
         "s goes to the stats tab from config"
     );
     assert_eq!(app.stats_lang, 0, "the whole log by default");
-    assert_eq!(app.stats_scope(), ALL_LANG);
+    assert_eq!(scope_of(&app), ALL_LANG);
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.stats_lang, 0, "a fresh user has one row: `all`");
+    assert_eq!(
+        scope_of(&app),
+        "texts",
+        "a fresh user has two rows: `all` and the way into the tree"
+    );
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stats_lang, 0, "and they wrap back through `all`");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::PageDown);
     assert_eq!(app.stats_selected, 0, "and no runs to highlight");
@@ -595,13 +628,14 @@ fn stats_headline_and_list_follow_the_language() {
     press(&mut app, KeyCode::Char('s'));
 
     assert_eq!(
-        app.stats_languages(),
+        app.selector_rows(),
         vec![
-            ("all".to_owned(), 2),
-            ("cs".to_owned(), 1),
-            ("en".to_owned(), 1)
+            (SelectorRow::All, 2),
+            (SelectorRow::Lang("cs".to_owned()), 1),
+            (SelectorRow::Lang("en".to_owned()), 1),
+            (SelectorRow::Texts, 2),
         ],
-        "the pseudo-row first, then the log sorted by name"
+        "the pseudo-row first, the log sorted by name, then the way into the tree"
     );
     assert_eq!(
         app.stats_runs()
@@ -617,7 +651,7 @@ fn stats_headline_and_list_follow_the_language() {
     press(&mut app, KeyCode::Down);
     assert_eq!(app.stats_selected, 1, "both runs are listable");
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(scope_of(&app), "cs");
     assert_eq!(app.stats_ewpm(), Some(20.0), "only the cs run counts now");
     assert_eq!(app.stats_runs().len(), 1);
     assert_eq!(
@@ -625,10 +659,16 @@ fn stats_headline_and_list_follow_the_language() {
         "the highlight starts over per language"
     );
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.stats_scope(), "en");
+    assert_eq!(scope_of(&app), "en");
     assert_eq!(app.stats_ewpm(), Some(60.0));
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.stats_scope(), ALL_LANG, "the selector wraps");
+    assert_eq!(
+        scope_of(&app),
+        "texts",
+        "the selector walks into the tree row"
+    );
+    press(&mut app, KeyCode::Right);
+    assert_eq!(scope_of(&app), ALL_LANG, "and wraps back to the log");
     assert_eq!(app.stats_ewpm(), Some(all), "back to the whole log");
 }
 
@@ -1273,7 +1313,10 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Enter);
-    let replay = app.replay.clone().expect("enter opens the replay");
+    press(&mut app, KeyCode::Enter);
+    let replay = replay_of(&app)
+        .cloned()
+        .expect("enter opens the menu, enter runs replay");
     assert_eq!(replay.text.as_deref(), Some("hello world"));
     assert!(
         replay.playing,
@@ -1286,13 +1329,13 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     assert_eq!(replay.cursor(), Some(0));
 
     app.on_replay_tick(0.5);
-    let replay = app.replay.clone().expect("still open");
+    let replay = replay_of(&app).cloned().expect("still open");
     assert_eq!(replay.played()[0], Played::Right, "the 'h' is down");
     assert_eq!(replay.played()[1], Played::Pending, "the 'e' is not yet");
     assert_eq!(replay.cursor(), Some(1), "the hands wait on the next key");
 
     app.on_replay_tick(1.0);
-    let replay = app.replay.clone().expect("still open");
+    let replay = replay_of(&app).cloned().expect("still open");
     assert_eq!(
         replay.played()[2],
         Played::Wrong('x'),
@@ -1300,7 +1343,7 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     );
 
     app.on_replay_tick(1.0);
-    let replay = app.replay.clone().expect("still open");
+    let replay = replay_of(&app).cloned().expect("still open");
     assert_eq!(
         replay.played()[2],
         Played::Right,
@@ -1308,7 +1351,7 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     );
 
     app.on_replay_tick(10.0);
-    let mut replay = app.replay.clone().expect("still open");
+    let mut replay = replay_of(&app).cloned().expect("still open");
     assert_eq!(replay.at(), 3.0, "the clock stops at the last keystroke");
     assert!(
         !replay.playing,
@@ -1343,7 +1386,7 @@ fn replay_speed_walks_the_ladder_and_clamps_at_both_ends() {
 }
 
 #[test]
-fn enter_opens_a_replay_esc_returns_to_the_list_and_tabs_leave_it_behind() {
+fn enter_menus_the_run_replays_it_and_esc_walks_the_stack_back() {
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
@@ -1352,7 +1395,14 @@ fn enter_opens_a_replay_esc_returns_to_the_list_and_tabs_leave_it_behind() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Enter);
-    let replay = app.replay.clone().expect("opens");
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "enter on a run opens its menu, not the replay"
+    );
+    press(&mut app, KeyCode::Enter);
+    let replay = replay_of(&app)
+        .cloned()
+        .expect("the menu's first item replays");
     assert_eq!(replay.text_id, "songs/pl/oberek", "the newest run");
     assert_eq!(
         replay.text, None,
@@ -1360,17 +1410,16 @@ fn enter_opens_a_replay_esc_returns_to_the_list_and_tabs_leave_it_behind() {
     );
     // The viewer's keys are its own; 'q' and '?' still reach the shell.
     press(&mut app, KeyCode::Char('-'));
-    assert_eq!(app.replay.as_ref().expect("open").speed, 0.5);
+    assert_eq!(replay_of(&app).expect("open").speed, 0.5);
     press(&mut app, KeyCode::Esc);
-    assert!(app.replay.is_none(), "esc closes back onto the list");
+    assert!(
+        replay_of(&app).is_none() && matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "esc pops one layer: back to the menu, not out of it"
+    );
     assert_eq!(app.screen, Screen::Stats);
-    press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Tab);
     assert_eq!(app.screen, Screen::Help);
-    assert!(
-        app.replay.is_none(),
-        "the replay is the stats tab's own view"
-    );
+    assert!(app.nav.is_empty(), "the stack is the stats tab's own view");
 }
 
 #[test]
@@ -1384,7 +1433,7 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     app.screen = Screen::Stats;
 
     app.on_hit(Hit::Language(1));
-    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(scope_of(&app), "cs");
     assert_eq!(app.stats_runs().len(), 1);
     app.on_hit(Hit::Language(0));
 
@@ -1393,20 +1442,19 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
         app.stats_selected, 1,
         "the clicked row is the highlighted one"
     );
-    let replay = app.replay.clone().expect("a clicked run plays");
+    app.on_hit(Hit::MenuItem(0));
+    let replay = replay_of(&app).cloned().expect("a menued run plays");
     assert_eq!(replay.text_id, "books/cs/dva");
     app.on_hit(Hit::Language(2));
-    assert_eq!(
-        app.stats_scope(),
-        ALL_LANG,
-        "with the viewer up, clicks wait"
-    );
+    assert_eq!(scope_of(&app), ALL_LANG, "with the viewer up, clicks wait");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "esc walks back: replay, menu, root");
 
     app.attempts
         .push(stored_attempt("books/en/two", 3_000, 55.0, Vec::new()));
     app.attempts
         .push(stored_attempt("books/en/three", 4_000, 57.0, Vec::new()));
-    app.replay = None;
     app.stats_selected = 0;
     app.on_scroll(false);
     assert_eq!(app.stats_selected, 3, "the wheel is three runs");
@@ -1420,4 +1468,185 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
         app.stats_selected, 0,
         "off the stats tab the wheel is silence"
     );
+}
+
+#[test]
+fn the_drilldown_walks_the_tree_and_the_breadcrumb_follows() {
+    let day = 86_400;
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("songs/en/love", 10 * day, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("books/en/alice", 11 * day, 30.0, Vec::new()));
+    app.screen = Screen::Stats;
+    // Walk to the `texts` row and open it.
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char('o'));
+    assert!(matches!(
+        app.top_layer(),
+        Some(Layer::Tree {
+            level: TreeLevel::Categories,
+            ..
+        })
+    ));
+    assert_eq!(app.crumbs(), ["All runs", "Texts"], "one crumb per layer");
+    assert_eq!(
+        app.stats_runs().len(),
+        2,
+        "categories still scope everything"
+    );
+    // Categories ▸ books ▸ en ▸ alice ▸ slice — `o` drills each level.
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(scope_of(&app), "books");
+    assert_eq!(app.stats_runs().len(), 1, "only the books run remains");
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(scope_of(&app), "en");
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(scope_of(&app), "alice");
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(
+        app.crumbs(),
+        ["All runs", "Texts", "books", "en", "alice", "Slice 0-11"]
+    );
+    // Esc pops exactly one layer per press.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(scope_of(&app), "alice");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(scope_of(&app), "en");
+    // A breadcrumb jump pops to any depth.
+    app.goto_crumb(1);
+    assert_eq!(scope_of(&app), "texts");
+    assert_eq!(app.nav.len(), 1);
+    app.goto_crumb(0);
+    assert!(app.nav.is_empty());
+    assert_eq!(scope_of(&app), ALL_LANG, "the root crumb clears it all");
+}
+
+#[test]
+fn the_slice_scope_keeps_the_runs_that_overlap_it() {
+    let mut app = app();
+    let mut within = stored_attempt("books/en/one", 1_000, 40.0, Vec::new());
+    within.start = 10; // 10..21 crosses the drilled 20..30
+    let mut later = stored_attempt("books/en/one", 2_000, 40.0, Vec::new());
+    later.start = 50; // 50..60 misses it
+    let mut inside = stored_attempt("books/en/one", 3_000, 40.0, Vec::new());
+    inside.start = 25;
+    inside.len = 4; // 25..29 sits inside
+    let mut other_text = stored_attempt("songs/en/love", 4_000, 40.0, Vec::new());
+    other_text.start = 25;
+    other_text.len = 4; // overlaps, but belongs to another text
+    for attempt in [within, later, inside, other_text] {
+        app.attempts.push(attempt);
+    }
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Slice {
+            id: "books/en/one".to_owned(),
+            start: 20,
+            len: 10,
+        },
+        selected: 0,
+    });
+    assert_eq!(
+        app.stats_runs().len(),
+        2,
+        "the two overlapping runs of this text, nothing else"
+    );
+}
+
+#[test]
+fn the_run_menu_actions_push_layers_above_the_menu() {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
+    // Text info (item 1): the whole screen scopes to the text…
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(scope_of(&app), "one");
+    assert!(
+        matches!(app.nav[0], Layer::Menu { item: 1, .. }),
+        "the menu waits below for Esc"
+    );
+    // …and Esc returns to it, on the option that was chosen.
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 1, .. })));
+    // Slice info (item 2).
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        app.top_layer(),
+        Some(Layer::Tree {
+            level: TreeLevel::Slice {
+                start: 0,
+                len: 11,
+                ..
+            },
+            ..
+        })
+    ));
+    // Show slice (item 4): the plain text with the practiced range.
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let Some(&Layer::Viewer {
+        ref text, slice, ..
+    }) = app.top_layer()
+    else {
+        panic!("show slice opens the viewer");
+    };
+    assert_eq!(slice, Some((0, 11)));
+    assert_eq!(text.as_deref(), Some("hello world"), "the installed text");
+    assert_eq!(app.crumbs().last().map(String::as_str), Some("Show slice"));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "and the stack unwinds back to the root");
+}
+
+#[test]
+fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Enter); // the menu
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down); // to show text
+    }
+    press(&mut app, KeyCode::Enter);
+    let scroll = |app: &App| match app.top_layer() {
+        Some(Layer::Viewer { scroll, .. }) => *scroll,
+        other => panic!("the viewer should be on top, got {other:?}"),
+    };
+    assert_eq!(scroll(&app), 0);
+    press(&mut app, KeyCode::PageDown);
+    assert_eq!(scroll(&app), 10);
+    press(&mut app, KeyCode::Down);
+    app.on_scroll(false);
+    app.on_scroll(false);
+    assert_eq!(
+        scroll(&app),
+        17,
+        "the wheel scrolls the viewer, three lines"
+    );
+    press(&mut app, KeyCode::Home);
+    assert_eq!(scroll(&app), 0);
+    press(&mut app, KeyCode::End);
+    assert_eq!(
+        scroll(&app),
+        u16::MAX,
+        "End means the bottom, render clamps"
+    );
+    press(&mut app, KeyCode::Up);
+    let above = scroll(&app);
+    assert!(
+        above > 100,
+        "a wheel-up from End stays past the last line, so the render stays pinned: {above}"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 3, .. })));
 }

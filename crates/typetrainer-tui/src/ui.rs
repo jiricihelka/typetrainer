@@ -32,7 +32,10 @@ use typetrainer_core::select::{
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
-use crate::app::{App, DraftPanel, Hit, Overlay, Played, Replay, Screen, YEAR_SECS};
+use crate::app::{
+    ALL_LANG, App, DraftPanel, Hit, Layer, MENU_ITEMS, Overlay, Played, Replay, Screen,
+    SelectorRow, TreeLevel, YEAR_SECS,
+};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -142,6 +145,47 @@ fn reco_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     hint("esc", "apply");
 }
 
+/// The Stats tab's footer: the top stack layer owns the keys, so the top
+/// layer owns the hints too (plan `improved-statistics` round 2) — one
+/// branch per [`Layer`], the root last.
+fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
+    match app.top_layer() {
+        Some(Layer::Replay(_)) => {
+            hint("space", "play / pause");
+            hint("-/+", "speed");
+            hint("end", "to the end");
+            hint("esc", "back to the menu");
+        }
+        Some(Layer::Viewer { .. }) => {
+            hint("↑/↓", "scroll");
+            hint("pgup/pgdn", "page");
+            hint("end", "to the end");
+            hint("esc", "back");
+        }
+        Some(Layer::Menu { .. }) => {
+            hint("↑/↓", "choose");
+            hint("enter", "open");
+            hint("esc", "back to the list");
+        }
+        Some(Layer::Tree { .. }) => {
+            hint("esc", "back up");
+            hint("←/→", "browse");
+            hint("↑/↓", "runs");
+            hint("enter", "run menu");
+            hint("o", "open row");
+            hint("?", "help");
+        }
+        None => {
+            hint("esc", "back to typing");
+            hint("←/→", "language");
+            hint("↑/↓", "runs");
+            hint("enter", "run menu");
+            hint("o", "open texts");
+            hint("?", "help");
+        }
+    }
+}
+
 /// The footer: key caps and what they do on the left, the state of the run on
 /// the right — the same language on every tab (`ui-modern` M3).
 fn footer(app: &App, area: Rect) -> Paragraph<'static> {
@@ -179,19 +223,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             hint("?", "help");
             hint("q", "quit");
         }
-        (_, Screen::Stats) if app.replay.is_some() => {
-            hint("space", "play / pause");
-            hint("-/+", "speed");
-            hint("end", "to the end");
-            hint("esc", "back to the list");
-        }
-        (_, Screen::Stats) => {
-            hint("esc", "back to typing");
-            hint("←/→", "language");
-            hint("↑/↓", "runs");
-            hint("enter", "replay the run");
-            hint("?", "help");
-        }
+        (_, Screen::Stats) => stats_hints(app, &mut hint),
         (_, Screen::Help) => {
             hint("esc", "back to typing");
             hint("s", "stats");
@@ -864,47 +896,74 @@ fn config_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(" config — esc or enter to type "))
 }
 
-/// The Stats tab (`s`, or `Tab` to it): the headline **EWPM**, the language
-/// it was typed in, the year behind the headline and the runs themselves.
+/// The Stats tab (`s`, or `Tab` to it): a breadcrumb location bar over the
+/// drill-down — every number and list follows the scope (the deepest tree
+/// layer, or the root's language), the top stack layer decides what the
+/// body shows: the lists, the run menu, the replay or a plain text view.
 /// Every number is computed from the stored log as it is drawn
 /// ([`App::stats_runs`]), so a finished run shows up here on the next frame
 /// with no snapshot to invalidate.
 fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
-    frame.render_widget(headline_panel(app), rects.headline);
-    if let Some(replay) = &app.replay {
-        draw_replay(frame, app, replay, rects.viewer);
-        return;
+    let crumbs = visible_crumbs(app, usize::from(rects.headline.width.saturating_sub(2)));
+    frame.render_widget(headline_panel(app, &crumbs), rects.headline);
+    match app.top_layer() {
+        Some(Layer::Replay(replay)) => draw_replay(frame, app, replay, rects.viewer),
+        Some(Layer::Viewer {
+            text_id,
+            text,
+            slice,
+            scroll,
+        }) => draw_viewer(
+            frame,
+            app,
+            text_id,
+            text.as_ref(),
+            *slice,
+            *scroll,
+            rects.viewer,
+        ),
+        _ => {
+            frame.render_widget(selector_panel(app), rects.languages);
+            render_year_chart(frame, app, rects.chart);
+            frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
+            if let Some(Layer::Menu {
+                finished_at, item, ..
+            }) = app.top_layer()
+            {
+                draw_run_menu(frame, app, rects.right, *finished_at, *item);
+            }
+        }
     }
-    frame.render_widget(languages_panel(app), rects.languages);
-    render_year_chart(frame, app, rects.chart);
-    frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
 }
 
 /// The Stats tab's regions, computed in one place so a mouse press means
 /// exactly the row the renderer drew ([`stats_hit`]).
 #[derive(Debug, Clone, Copy)]
 struct StatsRects {
-    /// The EWPM headline across the top.
+    /// The breadcrumb location bar across the top.
     headline: Rect,
-    /// The vertical language selector, left.
+    /// The selector column, left: languages at the root, the level below
+    /// in the drill-down.
     languages: Rect,
     /// The year chart, top right.
     chart: Rect,
     /// The run list, bottom right.
     runs: Rect,
-    /// The replay viewer: everything under the headline, which is what a
-    /// wall of text needs.
+    /// Chart-over-runs: the column the run menu floats in.
+    right: Rect,
+    /// The full-body viewer: replay or text, which is what a wall of text
+    /// needs.
     viewer: Rect,
 }
 
-/// `EWPM` across the top; `languages` beside chart-over-runs; the viewer
-/// takes the whole body when a run is being replayed.
+/// The location bar over `selector` beside chart-over-runs; the viewer
+/// takes the whole body when a run is being replayed or shown.
 fn stats_layout(area: Rect) -> StatsRects {
     let [headline, body] =
-        Layout::vertical([Constraint::Length(3), Constraint::Min(3)]).areas(area);
+        Layout::vertical([Constraint::Length(4), Constraint::Min(3)]).areas(area);
     let [languages, right] =
-        Layout::horizontal([Constraint::Length(18), Constraint::Min(16)]).areas(body);
+        Layout::horizontal([Constraint::Length(20), Constraint::Min(16)]).areas(body);
     let [chart, runs] =
         Layout::vertical([Constraint::Percentage(55), Constraint::Min(3)]).areas(right);
     StatsRects {
@@ -912,6 +971,7 @@ fn stats_layout(area: Rect) -> StatsRects {
         languages,
         chart,
         runs,
+        right,
         viewer: body,
     }
 }
@@ -1102,29 +1162,82 @@ fn replay_lines(
 
 /// What a mouse press at terminal coordinates `at` was aimed at on the Stats
 /// tab. `area` is the frame the last frame was drawn into, so the geometry is
-/// the one on screen; anything off the two lists means nothing.
+/// the one on screen; the active layer decides what answers — the location
+/// bar always, then menu items, selector rows and run rows.
 pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
-    if app.screen != Screen::Stats || app.replay.is_some() {
+    if app.screen != Screen::Stats {
         return Hit::Nothing;
     }
     let rects = stats_layout(shell_rows(area)[1]);
-    if let Some(row) = row_in(rects.languages, at)
-        && row < app.stats_languages().len()
-    {
-        return Hit::Language(row);
+    let bar = rects.headline.inner(Margin::new(1, 1));
+    if bar.width > 0 && at.1 == bar.y && bar.contains(ratatui::layout::Position::new(at.0, at.1)) {
+        let shown = visible_crumbs(app, usize::from(bar.width));
+        return crumb_at(app, &shown, usize::from(at.0 - bar.x)).map_or(Hit::Nothing, Hit::Crumb);
     }
-    if let Some(row) = row_in(rects.runs, at) {
-        let runs = app.stats_runs();
-        let (first, count) = list_window(
-            runs.len(),
-            rects.runs.height.saturating_sub(2),
-            app.stats_selected,
-        );
-        if row < count {
-            return Hit::Run(first + row);
+    match app.top_layer() {
+        Some(Layer::Menu { .. }) => {
+            let menu = menu_rect(rects.right).inner(Margin::new(1, 1));
+            if menu.width > 0 && menu.contains(ratatui::layout::Position::new(at.0, at.1)) {
+                let row = usize::from(at.1 - menu.y);
+                if row < MENU_ITEMS.len() {
+                    return Hit::MenuItem(row);
+                }
+            }
+            Hit::MenuOutside
+        }
+        Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
+        Some(Layer::Tree { .. }) | None => {
+            if let Some(row) = row_in(rects.languages, at)
+                && row < app.selector_rows().len()
+            {
+                return Hit::Language(row);
+            }
+            if let Some(row) = row_in(rects.runs, at) {
+                let runs = app.stats_runs();
+                let (first, count) = list_window(
+                    runs.len(),
+                    rects.runs.height.saturating_sub(2),
+                    app.stats_selected,
+                );
+                if row < count {
+                    return Hit::Run(first + row);
+                }
+            }
+            Hit::Nothing
         }
     }
-    Hit::Nothing
+}
+
+/// The crumbs that fit a bar `width` columns wide, as indices into
+/// `App::crumbs`: when the path is too long, the front drops off — an IDE
+/// keeps the tail — and a leading ellipsis says so.
+fn visible_crumbs(app: &App, width: usize) -> Vec<usize> {
+    let crumbs = app.crumbs();
+    let fits = |from: usize| {
+        let labels: usize = crumbs[from..].iter().map(|c| c.chars().count()).sum();
+        3 + usize::from(from > 0) * 2 + labels + 3 * (crumbs.len() - from - 1) <= width
+    };
+    let mut from = 0;
+    while from + 1 < crumbs.len() && !fits(from) {
+        from += 1;
+    }
+    (from..crumbs.len()).collect()
+}
+
+/// Which crumb the column `col` (relative to the bar's inner edge) lands
+/// on, walking the same widths [`headline_panel`] drew; separators and the
+/// leading arrow hit nothing.
+fn crumb_at(app: &App, shown: &[usize], col: usize) -> Option<usize> {
+    let all = app.crumbs();
+    let mut pos = 3 + usize::from(shown.first().is_some_and(|&i| i > 0)) * 2;
+    for &i in shown {
+        let w = all[i].chars().count();
+        if (pos..pos + w).contains(&col) {
+            return Some(i);
+        }
+        pos += w + 3;
+    }
+    None
 }
 
 /// The zero-based list row a point lands on inside `area` (its border
@@ -1137,50 +1250,213 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
     Some(usize::from(at.1 - inner.y))
 }
 
-/// The headline: the length-weighted exponential average of the selection's
-/// recent runs. No runs → an em-dash: a `0` would read as "unspeakably
-/// slow", not as "nothing recorded yet".
-fn headline_panel(app: &App) -> Paragraph<'static> {
+/// The location bar (plan round 2, owner: "a location bar like in IDEs"):
+/// the breadcrumb trail on top — ` » All runs > Texts > songs > en >
+/// love-song` — and the **EWPM** line under it, still the headline number,
+/// just no longer pretending to be the position. The crumbs are the ones
+/// [`visible_crumbs`] picked, so the hit-test agrees with the ink.
+fn headline_panel(app: &App, crumbs: &[usize]) -> Paragraph<'static> {
     let dim = app.theme.muted();
+    let all = app.crumbs();
+    let mut trail = vec![Span::styled(" » ", dim)];
+    if crumbs.first().is_some_and(|&i| i > 0) {
+        trail.push(Span::styled("… ", dim));
+    }
+    let last = crumbs.last().copied().unwrap_or(0);
+    for (n, &i) in crumbs.iter().enumerate() {
+        if n > 0 {
+            trail.push(Span::styled(" > ", dim));
+        }
+        let style = if i == last {
+            app.theme.value().add_modifier(Modifier::BOLD)
+        } else {
+            app.theme.text()
+        };
+        trail.push(Span::styled(all[i].clone(), style));
+    }
     let runs = app.stats_runs().len();
     let speed = match app.stats_ewpm() {
         Some(wpm) => format!("{wpm:.0}"),
         None => "—".to_owned(),
     };
-    let scope = app.stats_scope();
     let window = if runs > DEFAULT_SPAN {
-        format!(" · {scope} · {runs} runs · last {DEFAULT_SPAN}")
+        format!(" · {runs} runs · last {DEFAULT_SPAN}")
     } else {
-        format!(" · {scope} · {runs} runs")
+        format!(" · {runs} runs")
     };
-    Paragraph::new(Line::from(vec![
-        Span::styled(" EWPM ", dim),
-        Span::styled(speed, app.theme.value()),
-        Span::styled(window, dim),
-    ]))
+    Paragraph::new(vec![
+        Line::from(trail),
+        Line::from(vec![
+            Span::styled(" EWPM ", dim),
+            Span::styled(speed, app.theme.value()),
+            Span::styled(window, dim),
+        ]),
+    ])
     .block(panel(app).title(" stats "))
 }
 
-/// The selector's rows: `▸` marks the language the rest of the screen
-/// reports, the same mark the tab bar uses, so the choice survives a
-/// monochrome terminal.
-fn languages_panel(app: &App) -> Paragraph<'static> {
-    let rows = app.stats_languages();
+/// The selector column: at the root the `all` pseudo-row, the languages
+/// and the `texts` row; in the drill-down, the level below the one in
+/// scope. `▸` marks the active row, the same mark the tab bar uses, so the
+/// choice survives a monochrome terminal.
+fn selector_panel(app: &App) -> Paragraph<'static> {
+    let rows = app.selector_rows();
+    let selected = app.selector_selected();
     let dim = app.theme.muted();
     let lines: Vec<Line<'static>> = rows
         .iter()
         .enumerate()
-        .map(|(i, (name, runs))| {
-            let active = i == app.stats_lang;
+        .map(|(i, (row, runs))| {
+            let active = i == selected;
             let glyph = if active { "▸" } else { " " };
             let ink = if active { app.theme.value() } else { dim };
+            let label = match row {
+                SelectorRow::All => ALL_LANG.to_owned(),
+                SelectorRow::Lang(l) | SelectorRow::Category(l) | SelectorRow::Language(l) => {
+                    l.clone()
+                }
+                SelectorRow::Texts => "texts ▸".to_owned(),
+                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), 9),
+                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), 9),
+            };
             Line::from(vec![
-                Span::styled(format!("{glyph} {name:<9}"), ink),
+                Span::styled(format!("{glyph} {label:<9}"), ink),
                 Span::styled(format!("{runs:>4}"), dim),
             ])
         })
         .collect();
-    Paragraph::new(lines).block(panel(app).title(" languages "))
+    Paragraph::new(lines).block(panel(app).title(selector_title(app)))
+}
+
+/// The selector panel's title: what the column is listing right now.
+fn selector_title(app: &App) -> String {
+    match app.stats_tree() {
+        None => " languages ".to_owned(),
+        Some(TreeLevel::Categories) => " texts ".to_owned(),
+        Some(TreeLevel::Category { c }) => format!(" {c} · languages "),
+        Some(TreeLevel::CategoryLanguage { l, .. }) => format!(" {l} · texts "),
+        Some(TreeLevel::Text { id }) => format!(" {} · slices ", title_of(id)),
+        Some(TreeLevel::Slice { start, len, .. }) => format!(" slice {start}-{} ", start + len),
+    }
+}
+
+/// The run menu's geometry: a small popup centred in the chart-and-runs
+/// column. The renderer and the click handler share it, so a click lands
+/// on the item it was drawn over.
+fn menu_rect(right: Rect) -> Rect {
+    let w = 26;
+    let h = 2 + u16::try_from(MENU_ITEMS.len()).unwrap_or(5);
+    Rect {
+        x: right.x + right.width.saturating_sub(w) / 2,
+        y: right.y + right.height.saturating_sub(h) / 2,
+        width: w.min(right.width),
+        height: h.min(right.height),
+    }
+}
+
+/// The run menu (plan round 2): five actions for one run, floating above
+/// the list it belongs to. `enter` pushes a layer; `esc` is the way back.
+fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, item: usize) {
+    let area = menu_rect(right);
+    frame.render_widget(Clear, area);
+    let lines: Vec<Line<'static>> = MENU_ITEMS
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let active = i == item;
+            Line::from(Span::styled(
+                format!(" {} {label}", if active { "▸" } else { " " }),
+                if active {
+                    app.theme.value()
+                } else {
+                    app.theme.text()
+                },
+            ))
+        })
+        .collect();
+    let title = format!(" run {} · enter ", crate::stamp::stamp(finished_at));
+    frame.render_widget(Paragraph::new(lines).block(panel(app).title(title)), area);
+}
+
+/// The plain text view (owner round 2: "Show text" and "Show slice" just
+/// show the text — the slice merely wears highlight ink). `scroll` is the
+/// first visible line; the render clamps it to the wrapped text.
+fn draw_viewer(
+    frame: &mut Frame,
+    app: &App,
+    text_id: &str,
+    text: Option<&String>,
+    slice: Option<(usize, usize)>,
+    scroll: u16,
+    area: Rect,
+) {
+    let th = &app.theme;
+    let slice_note = slice.map_or_else(String::new, |(s, l)| format!(" · slice {}-{}", s, s + l));
+    let title = format!(" text · {}{slice_note} ", title_of(text_id));
+    let Some(text) = text else {
+        let note = Paragraph::new(Line::from(Span::styled(
+            format!(
+                " this run was typed in {text_id} — that text is not in the corpus any more, \
+                 so there is nothing to show",
+            ),
+            th.warn(),
+        )))
+        .wrap(Wrap { trim: false });
+        frame.render_widget(note.block(panel(app).title(title)), area);
+        return;
+    };
+    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let lines = viewer_lines(text, slice, width, th);
+    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
+    frame.render_widget(
+        Paragraph::new(lines)
+            .scroll((u16::try_from(first).unwrap_or(0), 0))
+            .block(panel(app).title(title)),
+        area,
+    );
+}
+
+/// The text wrapped to `width` with whole words kept as in the practice
+/// view; inside the slice the ink is the reading colour, outside it dims,
+/// and with no slice everything reads normally.
+fn viewer_lines(
+    text: &str,
+    slice: Option<(usize, usize)>,
+    width: usize,
+    th: &Theme,
+) -> Vec<Line<'static>> {
+    let range = slice.map(|(s, l)| s..s + l);
+    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    for (i, c) in text.chars().enumerate() {
+        if c == '\n' {
+            rows.push(Vec::new());
+            continue;
+        }
+        if rows.last().is_some_and(|row| row.len() >= width) {
+            let row = rows.last_mut().expect("one open row");
+            let split_at = row
+                .iter()
+                .rposition(|s| s.content.as_ref() == " ")
+                .filter(|&i| i + 1 < row.len())
+                .map_or(row.len(), |i| i + 1);
+            let tail = row.split_off(split_at);
+            rows.push(tail);
+        }
+        let inside = range.as_ref().is_none_or(|r| r.contains(&i));
+        let style = match range.is_some() {
+            false => th.text(),
+            true if inside => th.value(),
+            true => th.muted(),
+        };
+        rows.last_mut()
+            .expect("one open row")
+            .push(Span::styled(c.to_string(), style));
+    }
+    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+        rows.pop();
+    }
+    rows.into_iter().map(Line::from).collect()
 }
 
 /// One day, in the seconds the attempt log stores (the chart's x unit).

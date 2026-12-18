@@ -120,12 +120,130 @@ fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
 /// lives with the renderer, the meaning lives here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
-    /// The language selector's row `n` (`0` is [`ALL_LANG`]).
+    /// The selector column's row `n` — at the root the language list
+    /// (`0` is [`ALL_LANG`], the last row is `texts`); in the drill-down,
+    /// that level's list.
     Language(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
-    /// Border, headline, chart: nothing to act on.
+    /// The breadcrumb bar's crumb `n` (`0` is `All runs`).
+    Crumb(usize),
+    /// The run menu's item `n` while the menu is up.
+    MenuItem(usize),
+    /// A press anywhere else while the run menu floats — it pops the menu.
+    MenuOutside,
+    /// Border, chart: nothing to act on.
     Nothing,
+}
+
+/// One level of the Stats drill-down (plan `improved-statistics` round 2,
+/// owner: "a similar screen to the language one" at every depth). The
+/// level *scopes* the chart and the run list to its runs; its selector
+/// column shows the level below.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TreeLevel {
+    /// The categories of the whole log (`books`, `songs`, …) — entered
+    /// from the root's `texts` row.
+    Categories,
+    /// The languages typed in category `c`.
+    Category {
+        /// The category name (first `id` segment).
+        c: String,
+    },
+    /// The texts typed in language `l` of category `c`.
+    CategoryLanguage {
+        /// The category name.
+        c: String,
+        /// The language name (second `id` segment).
+        l: String,
+    },
+    /// All runs of one text — the run menu's "text info".
+    Text {
+        /// The corpus id.
+        id: String,
+    },
+    /// The runs overlapping one practiced slice — the run menu's
+    /// "slice info".
+    Slice {
+        /// The corpus id.
+        id: String,
+        /// The slice start, in chars (the units `Attempt` keeps).
+        start: usize,
+        /// The slice length, in chars.
+        len: usize,
+    },
+}
+
+/// One layer of the Stats navigation stack (`App::nav`). The top layer is
+/// what the screen shows; `Esc` pops **exactly one** layer and returns to
+/// the option below (owner: "all the menu navigation should be stack
+/// based and esc should pop one layer").
+#[derive(Debug, Clone)]
+pub enum Layer {
+    /// A drill-down level; `selected` is its selector column's highlight.
+    Tree {
+        /// The level, which also scopes the chart and the runs.
+        level: TreeLevel,
+        /// The highlighted selector row within this level.
+        selected: usize,
+    },
+    /// The run menu: an actions popup floating above one run. The run is
+    /// matched by id and timestamp, because the scoped list can re-sort
+    /// underneath the menu — a run that scrolled out retires the menu.
+    Menu {
+        /// The run's corpus id.
+        text_id: String,
+        /// The run's finish time — together with `text_id`, its identity.
+        finished_at: i64,
+        /// The highlighted item into [`MENU_ITEMS`].
+        item: usize,
+    },
+    /// The keystroke replay (a leaf view; the stack keeps what opened it).
+    Replay(Replay),
+    /// The text shown plainly — all of it, or with the run's slice
+    /// highlighted (the run menu's "show text" / "show slice").
+    Viewer {
+        /// The corpus id whose text is displayed.
+        text_id: String,
+        /// The text, resolved when the layer was pushed. `None` = the
+        /// text is no longer installed, which the viewer says out loud.
+        text: Option<String>,
+        /// The highlighted `(start, len)`; `None` = the whole text.
+        slice: Option<(usize, usize)>,
+        /// The first visible line of the wrapped text.
+        scroll: u16,
+    },
+}
+
+/// The run menu's actions, in order (owner round 2: replay is *one* of
+/// them, next to the two info screens and the two plain views).
+pub const MENU_ITEMS: [&str; 5] = [
+    "replay",
+    "text info",
+    "slice info",
+    "show text",
+    "show slice",
+];
+
+/// One row of the Stats selector column — its shape follows the active
+/// layer: the root offers languages and the way into the tree, each tree
+/// level offers the level below.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectorRow {
+    /// The root's `all` pseudo-row.
+    All,
+    /// The root's language row (only at the root).
+    Lang(String),
+    /// The root's `texts` row: enters the drill-down.
+    Texts,
+    /// A category row (under `Categories`).
+    Category(String),
+    /// A language-within-a-category row.
+    Language(String),
+    /// A text row, by whole id.
+    Text(String),
+    /// A slice row `(start, len)` of the current text.
+    Slice(usize, usize),
 }
 
 /// One character of a replayed slice at the playback time.
@@ -433,15 +551,17 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
-    /// Which language the Stats tab reports: an index into
-    /// [`App::stats_languages`], so `0` is the `all` pseudo-row.
+    /// Which row of the root selector the Stats tab reports: an index into
+    /// [`App::selector_rows`], so `0` is the `all` pseudo-row and the last
+    /// is `texts`. Ignored while the drill-down has its own selection.
     pub stats_lang: usize,
-    /// The highlighted row of the Stats tab's run list, within the
-    /// current language (accessors clamp it to the list length).
+    /// The highlighted row of the Stats tab's run list, within the current
+    /// scope (accessors clamp it to the list length).
     pub stats_selected: usize,
-    /// The run being replayed, while the Stats tab shows it (`None` = the
-    /// list is up). Plan `improved-statistics`.
-    pub replay: Option<Replay>,
+    /// The Stats drill-down stack (plan `improved-statistics` round 2):
+    /// breadcrumb layers pushed by selecting, empty at the root. The top
+    /// layer is what the screen shows; `Esc` pops exactly one.
+    pub nav: Vec<Layer>,
     /// Wall clock at the last tick — the app never reads the clock
     /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
     pub now: i64,
@@ -539,7 +659,7 @@ impl App {
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
             stats_lang: 0,
             stats_selected: 0,
-            replay: None,
+            nav: Vec::new(),
             now: 0,
             model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
             seqs: TextSituations::default(),
@@ -614,16 +734,16 @@ impl App {
     /// keystroke** (`Session::on_char` unpauses), mirroring how a fresh
     /// run only starts its clock on first type.
     fn goto_practice(&mut self) {
-        self.replay = None;
+        self.nav.clear();
         self.screen = Screen::Practice;
     }
 
     /// Move to another tab. Anything but practice is "away from typing", so it
-    /// pauses the clock exactly the way `Esc` to config always did. A replay
-    /// is the Stats tab's own view, so it does not travel: the tab bar can
-    /// leave it behind, never carry it along.
+    /// pauses the clock exactly the way `Esc` to config always did. The Stats
+    /// drill-down is the Stats tab's own stack, so it does not travel: the
+    /// tab bar can leave it behind, never carry it along.
     fn goto(&mut self, screen: Screen) {
-        self.replay = None;
+        self.nav.clear();
         if screen == Screen::Practice {
             self.goto_practice();
         } else {
@@ -778,47 +898,193 @@ impl App {
             })
     }
 
-    /// The Stats selector's rows: [`ALL_LANG`] first, then every language
-    /// in the log with its run count, sorted by name.
+    /// The selector column's rows for the active layer, each with its run
+    /// count: at the root `all` + the languages + the `texts` row; inside
+    /// the drill-down, the level below (categories, languages, texts,
+    /// slices).
     #[must_use]
-    pub fn stats_languages(&self) -> Vec<(String, usize)> {
-        std::iter::once((ALL_LANG.to_owned(), self.attempts.len()))
-            .chain(series::languages(&self.attempts))
+    pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
+        match self.stats_tree() {
+            None => {
+                let mut rows: Vec<(SelectorRow, usize)> =
+                    vec![(SelectorRow::All, self.attempts.len())];
+                rows.extend(
+                    series::languages(&self.attempts)
+                        .into_iter()
+                        .map(|(lang, runs)| (SelectorRow::Lang(lang), runs)),
+                );
+                rows.push((SelectorRow::Texts, self.attempts.len()));
+                rows
+            }
+            Some(TreeLevel::Categories) => series::categories(&self.attempts)
+                .into_iter()
+                .map(|(c, runs)| (SelectorRow::Category(c), runs))
+                .collect(),
+            Some(TreeLevel::Category { c }) => series::languages_in(&self.attempts, c)
+                .into_iter()
+                .map(|(l, runs)| (SelectorRow::Language(l), runs))
+                .collect(),
+            Some(TreeLevel::CategoryLanguage { c, l }) => series::texts_in(&self.attempts, c, l)
+                .into_iter()
+                .map(|(id, runs)| (SelectorRow::Text(id), runs))
+                .collect(),
+            Some(TreeLevel::Text { id }) => self.slices_of(id),
+            Some(TreeLevel::Slice { .. }) => Vec::new(),
+        }
+    }
+
+    /// The distinct practiced slices of one text, oldest start first, with
+    /// run counts — the selector under a text.
+    fn slices_of(&self, id: &str) -> Vec<(SelectorRow, usize)> {
+        let mut counts: std::collections::BTreeMap<(usize, usize), usize> =
+            std::collections::BTreeMap::new();
+        for attempt in self.attempts.iter().filter(|a| a.text_id == id) {
+            *counts.entry((attempt.start, attempt.len)).or_default() += 1;
+        }
+        counts
+            .into_iter()
+            .map(|((start, len), runs)| (SelectorRow::Slice(start, len), runs))
             .collect()
     }
 
-    /// The runs the Stats tab shows: the selected language's attempts,
-    /// newest first — the highlighted one is what `Enter` replays. Borrowed
-    /// so a frame costs a filter and a sort, not a copy of every keylog.
+    /// The deepest tree layer of the stack — the one that scopes the chart
+    /// and the run list (a menu or view may float above it).
+    pub(crate) fn stats_tree(&self) -> Option<&TreeLevel> {
+        self.nav.iter().rev().find_map(|layer| match layer {
+            Layer::Tree { level, .. } => Some(level),
+            _ => None,
+        })
+    }
+
+    /// The selector column's highlighted row: the top tree layer's own
+    /// selection, or the root's language row when nothing is drilled.
+    #[must_use]
+    pub fn selector_selected(&self) -> usize {
+        self.nav
+            .iter()
+            .rev()
+            .find_map(|layer| match layer {
+                Layer::Tree { selected, .. } => Some(*selected),
+                _ => None,
+            })
+            .unwrap_or(self.stats_lang)
+    }
+
+    /// The breadcrumb trail (plan round 2, owner: "a location bar like in
+    /// IDEs"): `All runs`, then the root language pair when one is picked,
+    /// then one crumb per stack layer — e.g. `All runs > Texts > songs >
+    /// en > love-song > Slice 12-34`.
+    #[must_use]
+    pub fn crumbs(&self) -> Vec<String> {
+        let mut out = vec!["All runs".to_owned()];
+        if self.stats_tree().is_none()
+            && let Some(SelectorRow::Lang(lang)) =
+                self.selector_rows().get(self.stats_lang).map(|row| &row.0)
+        {
+            out.push("By Language".to_owned());
+            out.push(lang.clone());
+        }
+        for layer in &self.nav {
+            out.push(match layer {
+                Layer::Tree { level, .. } => match level {
+                    TreeLevel::Categories => "Texts".to_owned(),
+                    TreeLevel::Category { c } => c.clone(),
+                    TreeLevel::CategoryLanguage { l, .. } => l.clone(),
+                    TreeLevel::Text { id } => id.rsplit('/').next().unwrap_or(id).to_owned(),
+                    TreeLevel::Slice { start, len, .. } => {
+                        format!("Slice {}-{}", start, start + len)
+                    }
+                },
+                Layer::Menu { finished_at, .. } => {
+                    format!("Run {}", crate::stamp::stamp(*finished_at))
+                }
+                Layer::Replay(_) => "Replay".to_owned(),
+                Layer::Viewer { slice, .. } => {
+                    if slice.is_some() {
+                        "Show slice".to_owned()
+                    } else {
+                        "Show text".to_owned()
+                    }
+                }
+            });
+        }
+        out
+    }
+
+    /// A breadcrumb click: pop the stack to crumb `i`. `All runs` also
+    /// clears the language; the language crumbs keep it and drop the
+    /// layers (the crumb count minus the stack length is how many of them
+    /// there are, so the mapping is arithmetic).
+    pub fn goto_crumb(&mut self, i: usize) {
+        let crumbs = self.crumbs();
+        if i >= crumbs.len() {
+            return;
+        }
+        if i == 0 {
+            self.stats_lang = 0;
+        }
+        // Crumb `base + k` is stack layer `k`: clicking it keeps that
+        // layer (and everything below); anything above the stack's own
+        // crumbs — the root, the language pair — pops the whole stack.
+        let base = crumbs.len() - self.nav.len();
+        let keep = i.saturating_sub(base) + usize::from(i >= base);
+        self.nav.truncate(keep);
+        self.stats_selected = 0;
+    }
+
+    /// The runs the Stats tab shows: the current scope's attempts, newest
+    /// first — the highlighted one is what `Enter` puts a menu on. The
+    /// scope is the deepest drill-down level, or the root's language.
+    /// Borrowed so a frame costs a filter and a sort, not a copy of every
+    /// keylog.
     #[must_use]
     pub fn stats_runs(&self) -> Vec<&Attempt> {
-        let lang = if self.stats_lang == 0 {
-            None
-        } else {
+        let tree = self.stats_tree();
+        let root_lang = if tree.is_none() && self.stats_lang > 0 {
             series::languages(&self.attempts)
                 .into_iter()
                 .nth(self.stats_lang - 1)
                 .map(|(name, _)| name)
+        } else {
+            None
+        };
+        let category = match tree {
+            Some(TreeLevel::Category { c } | TreeLevel::CategoryLanguage { c, .. }) => {
+                Some(c.as_str())
+            }
+            _ => None,
+        };
+        let tree_lang = match tree {
+            Some(TreeLevel::CategoryLanguage { l, .. }) => Some(l.as_str()),
+            _ => None,
+        };
+        let text = match tree {
+            Some(TreeLevel::Text { id } | TreeLevel::Slice { id, .. }) => Some(id.as_str()),
+            _ => None,
+        };
+        let slice = match tree {
+            Some(TreeLevel::Slice { start, len, .. }) => Some((*start, *len)),
+            _ => None,
         };
         let mut runs: Vec<&Attempt> = self
             .attempts
             .iter()
             .filter(|attempt| {
-                lang.as_deref()
-                    .is_none_or(|lang| series::language_of(&attempt.text_id) == lang)
+                let id = attempt.text_id.as_str();
+                root_lang
+                    .as_deref()
+                    .is_none_or(|lang| series::language_of(id) == lang)
+                    && category.is_none_or(|cat| series::category_of(id) == cat)
+                    && tree_lang.is_none_or(|lang| series::language_of(id) == lang)
+                    && text.is_none_or(|want| id == want)
+                    && slice.is_none_or(|(start, len)| {
+                        // "Runs of this text that overlap the drilled slice."
+                        start < attempt.start + attempt.len && attempt.start < start + len
+                    })
             })
             .collect();
         runs.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
         runs
-    }
-
-    /// The language the Stats tab reports: the selected row's name, or
-    /// [`ALL_LANG`] while the pseudo-row is on it.
-    #[must_use]
-    pub fn stats_scope(&self) -> String {
-        self.stats_languages()
-            .get(self.stats_lang)
-            .map_or_else(|| ALL_LANG.to_owned(), |(name, _)| name.clone())
     }
 
     /// The chart's selection: the runs inside its window, and the window's
@@ -849,11 +1115,52 @@ impl App {
         series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
     }
 
-    /// `Enter` on a highlighted run, or a click on its row: open its replay,
-    /// with the practiced slice resolved out of the corpus. A text that has
-    /// since left the corpus still opens — the viewer says so rather than
-    /// showing an empty panel.
-    fn open_replay(&mut self) {
+    /// The top layer of the stack, if any — what the screen shows.
+    #[must_use]
+    pub fn top_layer(&self) -> Option<&Layer> {
+        self.nav.last()
+    }
+
+    fn replay_mut(&mut self) -> Option<&mut Replay> {
+        match self.nav.last_mut() {
+            Some(Layer::Replay(replay)) => Some(replay),
+            _ => None,
+        }
+    }
+
+    /// The whole installed text of `id`, or `None` once it has left the
+    /// corpus — the viewers say so rather than showing an empty panel.
+    fn text_of(&self, id: &str) -> Option<String> {
+        self.corpus.find(id).map(|entry| entry.text.clone())
+    }
+
+    /// The slice a run actually practiced, resolved out of the corpus.
+    fn slice_text(&self, attempt: &Attempt) -> Option<String> {
+        self.text_of(&attempt.text_id)
+            .map(|text| text.chars().skip(attempt.start).take(attempt.len).collect())
+    }
+
+    /// The run the menu floats above: matched by id and finish time, so a
+    /// scope change underneath it either finds the same run or retires the
+    /// menu.
+    fn menu_attempt(&self) -> Option<Attempt> {
+        match self.nav.last()? {
+            Layer::Menu {
+                text_id,
+                finished_at,
+                ..
+            } => self
+                .attempts
+                .iter()
+                .find(|a| a.text_id == *text_id && a.finished_at == *finished_at)
+                .cloned(),
+            _ => None,
+        }
+    }
+
+    /// `Enter` on a highlighted run, or a click on its row: open its
+    /// actions popup (plan round 2 — replay became one option among five).
+    fn open_run_menu(&mut self) {
         let runs = self.stats_runs();
         let Some(attempt) = runs
             .get(self.stats_selected.min(runs.len().saturating_sub(1)))
@@ -861,74 +1168,242 @@ impl App {
         else {
             return;
         };
-        let text = self.corpus.find(&attempt.text_id).map(|entry| {
-            entry
-                .text
-                .chars()
-                .skip(attempt.start)
-                .take(attempt.len)
-                .collect()
+        self.nav.push(Layer::Menu {
+            text_id: attempt.text_id.clone(),
+            finished_at: attempt.finished_at,
+            item: 0,
         });
-        self.replay = Some(Replay::new(attempt, text));
     }
 
-    /// A click on the Stats tab: a language row selects it, a run row
-    /// selects *and* replays it (owner: "click on a run and run it").
-    /// Anywhere else, or while a replay is up, a click means nothing.
+    /// Run the highlighted menu item. Each action **pushes a layer above
+    /// the menu**, so `Esc` from any of them lands back on the menu
+    /// (owner: "esc should pop one layer of the stack and return you to
+    /// the previous option").
+    fn run_menu_item(&mut self) {
+        let Some(&Layer::Menu { item, .. }) = self.nav.last() else {
+            return;
+        };
+        let Some(attempt) = self.menu_attempt() else {
+            self.nav.pop();
+            return;
+        };
+        let layer = match item {
+            0 => Layer::Replay(Replay::new(&attempt, self.slice_text(&attempt))),
+            1 => Layer::Tree {
+                level: TreeLevel::Text {
+                    id: attempt.text_id.clone(),
+                },
+                selected: 0,
+            },
+            2 => Layer::Tree {
+                level: TreeLevel::Slice {
+                    id: attempt.text_id.clone(),
+                    start: attempt.start,
+                    len: attempt.len,
+                },
+                selected: 0,
+            },
+            3 | 4 => Layer::Viewer {
+                text_id: attempt.text_id.clone(),
+                text: self.text_of(&attempt.text_id),
+                slice: (item == 4).then_some((attempt.start, attempt.len)),
+                scroll: 0,
+            },
+            _ => return,
+        };
+        self.nav.push(layer);
+    }
+
+    /// Enter/`o`/click on a selector row: what the row *does* — at the
+    /// root it picks the language or enters the tree; inside the tree it
+    /// pushes the level below.
+    fn activate_row(&mut self, row: usize) {
+        let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
+            return;
+        };
+        let push = |app: &mut Self, level| {
+            app.nav.push(Layer::Tree { level, selected: 0 });
+            app.stats_selected = 0;
+        };
+        match kind {
+            SelectorRow::All => self.stats_lang = 0,
+            SelectorRow::Lang(_) => self.stats_lang = row,
+            SelectorRow::Texts => {
+                self.stats_lang = 0;
+                push(self, TreeLevel::Categories);
+            }
+            SelectorRow::Category(c) => push(self, TreeLevel::Category { c }),
+            SelectorRow::Language(l) => {
+                let Some(TreeLevel::Category { c }) = self.stats_tree().cloned() else {
+                    return;
+                };
+                push(self, TreeLevel::CategoryLanguage { c, l });
+            }
+            SelectorRow::Text(id) => push(self, TreeLevel::Text { id }),
+            SelectorRow::Slice(start, len) => {
+                let Some(TreeLevel::Text { id }) = self.stats_tree().cloned() else {
+                    return;
+                };
+                push(self, TreeLevel::Slice { id, start, len });
+            }
+        }
+    }
+
+    /// Activate the selector row highlighted on the top-most tree layer.
+    fn activate_top_row(&mut self) {
+        let Some(row) = self.nav.iter().rev().find_map(|layer| match layer {
+            Layer::Tree { selected, .. } => Some(*selected),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.activate_row(row);
+    }
+
+    /// A click on the Stats tab: a breadcrumb crumb pops to that depth, a
+    /// selector row selects (root) or drills (tree), a run row selects and
+    /// opens its menu. While the menu floats, every click either picks an
+    /// item or pops it.
     pub fn on_hit(&mut self, hit: Hit) {
-        if self.screen != Screen::Stats || self.replay.is_some() {
+        if self.screen != Screen::Stats {
+            return;
+        }
+        if let Some(Layer::Menu { .. }) = self.nav.last() {
+            match hit {
+                Hit::MenuItem(item) => {
+                    if let Some(Layer::Menu { item: slot, .. }) = self.nav.last_mut() {
+                        *slot = item;
+                    }
+                    self.run_menu_item();
+                }
+                _ => {
+                    self.nav.pop();
+                }
+            }
+            return;
+        }
+        // A full-body leaf (replay, viewer) only answers to the location
+        // bar — the lists behind it cannot be clicked through it.
+        if matches!(
+            self.nav.last(),
+            Some(Layer::Replay(_) | Layer::Viewer { .. })
+        ) {
+            if let Hit::Crumb(i) = hit {
+                self.goto_crumb(i);
+            }
             return;
         }
         match hit {
+            Hit::Crumb(i) => self.goto_crumb(i),
             Hit::Language(row) => {
-                let rows = self.stats_languages().len().max(1);
-                self.stats_lang = row.min(rows - 1);
+                let rows = self.selector_rows().len().max(1);
+                let row = row.min(rows - 1);
+                // A click highlights the row it lands on before acting,
+                // so the level below opens with the trail visible above.
+                if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
+                    *selected = row;
+                }
+                self.activate_row(row);
                 self.stats_selected = 0;
             }
             Hit::Run(row) => {
                 let last = self.stats_runs().len().saturating_sub(1);
                 self.stats_selected = row.min(last);
-                self.open_replay();
+                self.open_run_menu();
             }
-            Hit::Nothing => {}
+            _ => {}
         }
     }
 
-    /// The wheel over the Stats tab: three runs at a time. Over the replay
-    /// there is nothing to scroll — its text follows the cursor by itself.
+    /// The wheel over the Stats tab: the scrollable thing under the cursor
+    /// — the viewer scrolls lines, the run list three runs, the menu one
+    /// item. Over a replay there is nothing to scroll: its text follows
+    /// the cursor by itself.
     pub fn on_scroll(&mut self, up: bool) {
-        if self.screen != Screen::Stats || self.replay.is_some() {
+        if self.screen != Screen::Stats {
             return;
         }
-        self.move_stats_run(3, !up);
+        match self.nav.last() {
+            Some(Layer::Replay(_)) => {}
+            Some(Layer::Viewer { .. }) => {
+                if let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() {
+                    let step = if up { -3 } else { 3 };
+                    let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
+                    *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
+                }
+            }
+            Some(Layer::Menu { .. }) => {
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = if up {
+                        item.saturating_sub(1)
+                    } else {
+                        (*item + 1).min(MENU_ITEMS.len() - 1)
+                    };
+                }
+            }
+            _ => self.move_stats_run(3, !up),
+        }
     }
 
     /// The replay's own clock: the event loop hands over the seconds since
     /// the last frame, so the app still never reads a clock itself.
     pub fn on_replay_tick(&mut self, dt: f64) {
-        if let Some(replay) = &mut self.replay {
+        if let Some(replay) = self.replay_mut() {
             replay.tick(dt);
         }
     }
 
-    /// Stats tab keys: the tab shell (`Tab`, `?`, `q`, `Esc`) plus the two
-    /// lists — `←/→` (`h`/`l`) walk the language selector, `↑/↓` (`j`/`k`)
-    /// the run list, `PgUp`/`PgDn` ten rows at a time, `Home`/`End` to the
-    /// ends.
+    /// Stats tab keys: the tab shell (`Tab`, `?`, `q`) stays global, and
+    /// the top stack layer owns everything else — `Esc` pops exactly one
+    /// layer, wherever it lands the same two lists answer: `←/→` (`h`/`l`)
+    /// walk the selector, `↑/↓` (`j`/`k`) the run list.
     fn on_stats_key(&mut self, code: KeyCode) {
-        if self.replay.is_some() {
-            self.on_replay_key(code);
-            return;
+        match self.nav.last() {
+            Some(Layer::Replay(_)) => self.on_replay_key(code),
+            Some(Layer::Viewer { .. }) => self.on_viewer_key(code),
+            Some(Layer::Menu { .. }) => self.on_menu_key(code),
+            Some(Layer::Tree { .. }) => self.on_tree_key(code),
+            None => self.on_root_key(code),
         }
+    }
+
+    /// The Stats shell keys, valid at every layer. `Esc` is deliberately
+    /// *not* one of them — it pops the stack instead of leaving the tab.
+    /// `true` when the code was a shell key.
+    fn stats_shell_key(&mut self, code: KeyCode) -> bool {
         match code {
-            KeyCode::Esc => self.goto_practice(),
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Enter => self.open_replay(),
-            KeyCode::Left | KeyCode::Char('h') => self.cycle_stats_lang(false),
-            KeyCode::Right | KeyCode::Char('l') => self.cycle_stats_lang(true),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The root: language rows with `←/→`, the run list with `↑/↓`, `Enter`
+    /// on a run opens its menu (`o` opens the highlighted selector row —
+    /// the way into the `texts` tree), `Esc` leaves the tab.
+    fn on_root_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc => self.goto_practice(),
+            KeyCode::Enter => {
+                if self.stats_runs().is_empty() {
+                    let row = self.stats_lang;
+                    self.activate_row(row);
+                } else {
+                    self.open_run_menu();
+                }
+            }
+            KeyCode::Char('o') => {
+                let row = self.stats_lang;
+                self.activate_row(row);
+            }
+            KeyCode::Left | KeyCode::Char('h') => self.cycle_selector(false),
+            KeyCode::Right | KeyCode::Char('l') => self.cycle_selector(true),
             KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
             KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
             KeyCode::PageUp => self.move_stats_run(10, false),
@@ -939,19 +1414,109 @@ impl App {
         }
     }
 
+    /// A drill-down level: same two lists (the selector row moves within
+    /// the level), `Enter` on a run opens its menu, `o` drills the
+    /// highlighted row one level deeper, `Esc` pops this layer — back to
+    /// the option that opened it.
+    fn on_tree_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc => {
+                self.nav.pop();
+                self.stats_selected = 0;
+            }
+            KeyCode::Enter => {
+                if self.stats_runs().is_empty() {
+                    self.activate_top_row();
+                } else {
+                    self.open_run_menu();
+                }
+            }
+            KeyCode::Char('o') => self.activate_top_row(),
+            KeyCode::Left | KeyCode::Char('h') => self.cycle_selector(false),
+            KeyCode::Right | KeyCode::Char('l') => self.cycle_selector(true),
+            KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
+            KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
+            KeyCode::PageUp => self.move_stats_run(10, false),
+            KeyCode::PageDown => self.move_stats_run(10, true),
+            KeyCode::Home => self.stats_selected = 0,
+            KeyCode::End => self.stats_selected = self.stats_runs().len().saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    /// The run menu popup: `↑/↓` walk the five actions, `Enter` runs one
+    /// (pushing a layer above the menu), `Esc`/`←` pop just the menu.
+    fn on_menu_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                self.nav.pop();
+            }
+            KeyCode::Enter => self.run_menu_item(),
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = item.saturating_sub(1);
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = (*item + 1).min(MENU_ITEMS.len() - 1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The text viewer: a reading pane — `↑/↓` and `PgUp`/`PgDn` scroll,
+    /// `Home`/`End` jump (the renderer clamps to the wrapped text), `Esc`
+    /// pops back to the menu that opened it.
+    fn on_viewer_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                self.nav.pop();
+            }
+            _ => {
+                let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() else {
+                    return;
+                };
+                match code {
+                    KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        *scroll = scroll.saturating_add(1);
+                    }
+                    KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
+                    KeyCode::PageDown => *scroll = scroll.saturating_add(10),
+                    KeyCode::Home => *scroll = 0,
+                    KeyCode::End => *scroll = u16::MAX,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     /// The replay viewer owns the keyboard while it is up: `Space` plays or
     /// pauses, `+`/`-` step the rate, `End` jumps to the finished run, `Esc`
     /// closes it back onto the list (whose highlight never moved). The shell
     /// keys still work, so a viewer is never a trap.
     fn on_replay_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc => self.replay = None,
+            KeyCode::Esc => {
+                self.nav.pop();
+            }
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
             code => {
-                let Some(replay) = &mut self.replay else {
+                let Some(replay) = self.replay_mut() else {
                     return;
                 };
                 match code {
@@ -965,14 +1530,20 @@ impl App {
         }
     }
 
-    /// `←/→`: change the language the whole screen reports, wrapping
-    /// through [`ALL_LANG`]. The run list is per-language, so the
-    /// highlight starts again at the top (a fresh context, a fresh focus).
-    fn cycle_stats_lang(&mut self, forward: bool) {
-        let rows = series::languages(&self.attempts).len() + 1;
+    /// `←/→`: walk the active selector — the top tree layer's own
+    /// highlight, or the root's language rows (wrapping through
+    /// [`ALL_LANG`]). The run list belongs to whatever is selected, so
+    /// the root restarts its highlight at the top; a fresh context, a
+    /// fresh focus.
+    fn cycle_selector(&mut self, forward: bool) {
+        let rows = self.selector_rows().len().max(1);
         let step = if forward { 1 } else { rows - 1 };
-        self.stats_lang = (self.stats_lang + step) % rows;
-        self.stats_selected = 0;
+        if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
+            *selected = (*selected + step) % rows;
+        } else {
+            self.stats_lang = (self.stats_lang + step) % rows;
+            self.stats_selected = 0;
+        }
     }
 
     /// `↑/↓`: move the highlighted run, clamped to the runs on screen —

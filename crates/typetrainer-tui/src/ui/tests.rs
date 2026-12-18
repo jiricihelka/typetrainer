@@ -10,7 +10,7 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier};
 
 use super::*;
-use crate::app::tests::{corpus_with, stored_attempt};
+use crate::app::tests::{corpus_with, replay_of, scope_of, stored_attempt};
 use crate::app::{App, Overlay, Screen};
 use crate::ui::theme::{Depth, Theme};
 
@@ -839,13 +839,21 @@ fn stats_tab_shows_the_headline_and_the_languages() {
     let screen = render(&app);
     assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains("· all · 32 runs"),
-        "the headline names its scope:\n{screen}"
+        screen.contains("» All runs"),
+        "the location bar starts at the root:\n{screen}"
+    );
+    assert!(
+        screen.contains("· 32 runs"),
+        "the stats line counts the scope:\n{screen}"
     );
     assert!(screen.contains("languages"), "{screen}");
     assert!(
         screen.contains("▸ all"),
         "the whole log is the selected first row:\n{screen}"
+    );
+    assert!(
+        screen.contains("texts ▸"),
+        "the way into the drill-down:\n{screen}"
     );
     assert!(
         screen.contains("cs") && screen.contains("en"),
@@ -863,17 +871,17 @@ fn stats_tab_shows_the_headline_and_the_languages() {
 fn stats_tab_keys_walk_the_language_and_the_runs() {
     let mut app = stats_app();
     app.on_key(KeyCode::Right.into());
-    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(scope_of(&app), "cs");
     let screen = render(&app);
     assert!(screen.contains("▸ cs"), "the mark follows:\n{screen}");
     app.on_key(KeyCode::Char('h').into());
-    assert_eq!(app.stats_scope(), "all", "h/l are the arrows");
+    assert_eq!(scope_of(&app), "all", "h/l are the arrows");
     app.on_key(KeyCode::PageDown.into());
     assert_eq!(app.stats_selected, 10);
     app.on_key(KeyCode::End.into());
     assert_eq!(app.stats_selected, 31, "clamped to the last run");
     app.on_key(KeyCode::Char('l').into());
-    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(scope_of(&app), "cs");
     assert_eq!(app.stats_selected, 0, "a new language starts at its top");
     app.on_key(KeyCode::Down.into());
     assert_eq!(app.stats_selected, 0, "and one run cannot be overshot");
@@ -970,10 +978,12 @@ fn stats_tab_on_an_empty_log_is_friendly() {
     assert_eq!(app.stats_selected, 0, "nothing to select");
     app.on_key(KeyCode::Right.into());
     assert_eq!(
-        app.stats_scope(),
-        "all",
-        "the lone row cannot wrap anywhere else"
+        scope_of(&app),
+        "texts",
+        "a fresh log still offers the tree row"
     );
+    app.on_key(KeyCode::Right.into());
+    assert_eq!(scope_of(&app), "all", "and the two rows wrap");
 }
 
 #[test]
@@ -1270,14 +1280,19 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
 
     let app = stats_app();
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
-    assert_eq!(stats_hit(&app, area, (5, 5)), Hit::Language(0));
-    assert_eq!(stats_hit(&app, area, (5, 7)), Hit::Language(2));
+    assert_eq!(
+        stats_hit(&app, area, (5, 2)),
+        Hit::Crumb(0),
+        "the location bar's root crumb is a button"
+    );
+    assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Language(0));
+    assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Language(2));
     assert_eq!(stats_hit(&app, area, (40, 17)), Hit::Run(0));
     assert_eq!(stats_hit(&app, area, (40, 19)), Hit::Run(2));
     assert_eq!(
-        stats_hit(&app, area, (40, 2)),
+        stats_hit(&app, area, (5, 3)),
         Hit::Nothing,
-        "the headline is not a button"
+        "the stats line below the crumbs is not a button"
     );
     assert_eq!(
         stats_hit(&app, area, (40, 25)),
@@ -1300,6 +1315,7 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
         KeyRecord::correct(2.2, 7),
     ];
     app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // the menu opens on its first item: replay
     app.on_replay_tick(1.6);
     let screen = render(&app);
     assert!(
@@ -1322,10 +1338,10 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
     app.on_key(KeyCode::Char(' ').into());
     let screen = render(&app);
     assert!(screen.contains("paused"), "space pauses:\n{screen}");
-    let at = app.replay.as_ref().expect("open").at();
+    let at = replay_of(&app).expect("open").at();
     app.on_replay_tick(5.0);
     assert_eq!(
-        app.replay.as_ref().expect("open").at(),
+        replay_of(&app).expect("open").at(),
         at,
         "a paused clock never moves"
     );
@@ -1337,7 +1353,149 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
 fn replay_of_a_vanished_text_says_so() {
     let mut app = stats_app();
     app.on_key(KeyCode::Enter.into()); // the newest run: songs/en/u, not installed
+    app.on_key(KeyCode::Enter.into()); // its menu's first item: replay
     let screen = render(&app);
     assert!(screen.contains("replay · u"), "{screen}");
     assert!(screen.contains("not in the corpus any more"), "{screen}");
+}
+
+#[test]
+fn the_location_bar_draws_the_path_and_a_crumb_click_pops_to_it() {
+    let mut app = stats_app();
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Categories,
+        selected: 0,
+    });
+    let screen = render(&app);
+    assert!(
+        screen.contains("» All runs > Texts"),
+        "the trail follows the stack:\n{screen}"
+    );
+    assert!(
+        screen.contains(" texts "),
+        "the selector names what its column lists:\n{screen}"
+    );
+    assert!(
+        screen.contains("books") && screen.contains("songs"),
+        "the category rows:\n{screen}"
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    assert_eq!(
+        stats_hit(&app, area, (16, 2)),
+        Hit::Crumb(1),
+        "the tail crumb is its own button"
+    );
+    app.on_hit(Hit::Crumb(0));
+    assert!(app.nav.is_empty(), "the root crumb pops the whole stack");
+}
+
+#[test]
+fn a_drilled_level_titles_its_selector_with_what_it_lists() {
+    let mut app = stats_app();
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Categories,
+        selected: 0,
+    });
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Category {
+            c: "books".to_owned(),
+        },
+        selected: 0,
+    });
+    let screen = render(&app);
+    assert!(
+        screen.contains("books · languages"),
+        "the column lists the level below (the title clips to the panel):\n{screen}"
+    );
+    assert!(
+        screen.contains("» All runs > Texts > books"),
+        "one crumb per layer:\n{screen}"
+    );
+}
+
+#[test]
+fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
+    let mut app = stats_app();
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ replay"),
+        "the first item is chosen:\n{screen}"
+    );
+    for item in ["text info", "slice info", "show text", "show slice"] {
+        assert!(screen.contains(item), "menu item {item}:\n{screen}");
+    }
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    let right = stats_layout(shell_rows(area)[1]).right;
+    let menu = menu_rect(right).inner(ratatui::layout::Margin::new(1, 1));
+    assert_eq!(
+        stats_hit(&app, area, (menu.x + 1, menu.y)),
+        Hit::MenuItem(0)
+    );
+    assert_eq!(
+        stats_hit(&app, area, (menu.x + 1, menu.y + 4)),
+        Hit::MenuItem(4)
+    );
+    assert_eq!(
+        stats_hit(&app, area, (5, 2)),
+        Hit::Crumb(0),
+        "the location bar stays live above the menu"
+    );
+    app.on_hit(Hit::MenuItem(3));
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { slice: None, .. })),
+        "show text opens above the menu, which waits below"
+    );
+    assert!(matches!(app.nav[0], Layer::Menu { item: 3, .. }));
+}
+
+#[test]
+fn the_text_viewer_shows_the_text_with_the_slice_named() {
+    let mut app = stats_app();
+    app.stats_selected = 2; // the newest books/en/t run — installed, multi-paragraph
+    app.on_key(KeyCode::Enter.into());
+    for _ in 0..3 {
+        app.on_key(KeyCode::Down.into()); // to "show text"
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains(" text · t "),
+        "the title names the text:\n{screen}"
+    );
+    assert!(
+        !screen.contains("slice 0-11"),
+        "the whole text wears no slice note:\n{screen}"
+    );
+    for paragraph in ["aa bb", "cc dd", "ee ff"] {
+        assert!(
+            screen.contains(paragraph),
+            "paragraph {paragraph}:\n{screen}"
+        );
+    }
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Down.into()); // to "show slice"
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains(" text · t · slice 0-11 "),
+        "the slice ride-along:\n{screen}"
+    );
+    assert!(screen.contains("aa bb"), "{screen}");
+}
+
+#[test]
+fn the_viewer_says_when_the_text_has_vanished() {
+    let mut app = stats_app(); // the newest run is songs/en/u, not installed
+    app.on_key(KeyCode::Enter.into());
+    for _ in 0..3 {
+        app.on_key(KeyCode::Down.into()); // to "show text"
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(screen.contains(" text · u "), "{screen}");
+    assert!(
+        screen.contains("not in the corpus any more"),
+        "a vanished text says so:\n{screen}"
+    );
 }

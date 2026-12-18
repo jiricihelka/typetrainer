@@ -22,10 +22,10 @@ explicitly out of scope (owner, 2026-12-18).
 | 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | done |
 | 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | done |
 | 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | done |
-| 6 | Round 2 · adaptive chart window: ≤ 1 year, stretched to the data span when younger (min 1 day, round units, adaptive ticks) | planned |
-| 7 | Round 2 · navigation stack: `Layer`/`TreeLevel`/`Scope`, breadcrumb bar replacing the EWPM headline (clickable), `Esc`/`←` pop one layer, root `texts` row, By-Texts drill (category ▸ language ▸ text ▸ slice) scoping chart + run list | planned |
-| 8 | Round 2 · run menu: Enter/click on a run opens an actions popup — replay · text info · slice info · show text · show slice — each an action that *pushes* a layer (keyboard + mouse) | planned |
-| 9 | Round 2 · text/slice viewer: wrapped text, the run's slice highlighted, keys + wheel scroll | planned |
+| 6 | Round 2 · adaptive chart window: ≤ 1 year, stretched to the data span when younger (min 1 day, round units, adaptive ticks) | done |
+| 7 | Round 2 · navigation stack: `Layer`/`TreeLevel`/`Scope`, breadcrumb bar replacing the EWPM headline (clickable), `Esc`/`←` pop one layer, root `texts` row, By-Texts drill (category ▸ language ▸ text ▸ slice) scoping chart + run list | done |
+| 8 | Round 2 · run menu: Enter/click on a run opens an actions popup — replay · text info · slice info · show text · show slice — each an action that *pushes* a layer (keyboard + mouse) | done |
+| 9 | Round 2 · text/slice viewer: wrapped text, the run's slice highlighted, keys + wheel scroll | done |
 | 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | planned |
 
 ## Context
@@ -323,6 +323,42 @@ label the first 3 and last 3 bounds — `< 2d` → `hh:mm`; `< ~92d` →
 M3's scatter/line rendering and legend hold unchanged — only the
 *window* and the *ticks* change.
 
+## Implementation notes (M6–M9, 2026-12-18)
+
+Deltas the design above met in the build:
+
+- **No `Scope` enum.** The filter derives inline from the deepest
+  `Layer::Tree` (`App::stats_tree` → `stats_runs`); same rules, one
+  type fewer to keep in sync with `nav`.
+- **No `open texts`/`open slices` pseudo-rows.** Each tree level lists
+  the level below directly (Categories→categories, Category→languages,
+  CategoryLanguage→texts, Text→slices, Slice→leaf with an empty
+  selector). New key `o` = open/drill the highlighted selector row — at
+  the root it is the way into the `texts` tree; Enter on a run is the
+  menu, Enter with *no* runs acts on the selector row. `←/→` still walk
+  the selector (popping is `Esc` alone), `↑/↓` the run list.
+- **Types**: `TreeLevel` holds plain `String` names (the log is the
+  dictionary); slice `start`/`len` are `usize` to match `Attempt`;
+  `Layer::Menu` stores `(text_id, finished_at)` and re-finds the run, so
+  a list that re-sorts under the menu either keeps the same run or
+  retires the menu.
+- **Leaf layers** (Replay, Viewer) answer only to breadcrumb clicks —
+  the lists behind a full-body view cannot be clicked through it.
+- **Breadcrumb bar**: 4-row panel, trail row + `EWPM 45 · 31 runs` row
+  (no scope word — the crumbs carry the scope). Too-long trails drop
+  leading crumbs behind `…`; click mapping (`crumb_at`) walks the exact
+  widths the renderer drew.
+- **M6 tick simplification**: three labelled ticks (first/mid/now)
+  rather than labelling three bounds at each end: `≤ 2d` → `hh:mm`
+  (`stamp::hm`), `< 1y` → `MM-DD` (`stamp::day`), full year keeps
+  `−12m/−6m/now`. Empty-window message: `no runs in this window`.
+- The selector column grew 18 → 20 columns so titles like
+  `books · languages` fit.
+- `App::stats_scope` and `App::replay` moved into `app/tests.rs` as
+  `scope_of`/`replay_of`: production reads the scope from the crumbs and
+  the view from `top_layer()`, so the public accessors would be dead
+  code.
+
 ## Notes / open questions
 
 - Owner phrasing "EWPM" adopted verbatim for the headline label so the UI
@@ -335,8 +371,8 @@ M3's scatter/line rendering and legend hold unchanged — only the
   store keeps outcome records (`pos`/`ok`/`typed`/`at`), not raw strokes,
   so the viewer derives per-char display state from the keylog prefix
   directly — no `Session` needed.
-- Click on a run = select **and** open the replay immediately (owner:
-  "click on a run and run it").
+- Click on a run = select **and** open its menu (round 2 superseded the
+  earlier "run it" reading — replay is now one menu item among five).
 - Very long runs (10 min at 1×) are why speed exists; no seek bar yet.
 - Mouse capture hides native terminal selection unless Shift is held —
   noted in help + docs (M5).
