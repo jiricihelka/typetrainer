@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: implemented 2026-12-18 (M1–M10) — branch awaits owner review + merge
+Status: round 3 in planning (M1–M10 implemented 2026-12-18, awaiting owner review)
 Created: 2026-12-18
 
 ## Goal
@@ -27,6 +27,8 @@ explicitly out of scope (owner, 2026-12-18).
 | 8 | Round 2 · run menu: Enter/click on a run opens an actions popup — replay · text info · slice info · show text · show slice — each an action that *pushes* a layer (keyboard + mouse) | done |
 | 9 | Round 2 · text/slice viewer: wrapped text, the run's slice highlighted, keys + wheel scroll | done |
 | 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | done |
+| 11 | Round 3 · display fixes: language rows ordered by run count, chart without the EWPM line, runs table with a heading + language/kind/slice columns, `YYYY-MM-DD` dates everywhere, chart axis with edge dates only, selector column twice as wide | planned |
+| 12 | Round 3 · structure: Text page = text entry + per-slice entries that switch the view (slice info focuses one), top bar = logical location, bottom bar = clickable escape stack, dialogs dim the screen behind them, show-text page carries the text metadata | planned |
 
 ## Context
 
@@ -376,3 +378,93 @@ Deltas the design above met in the build:
 - Very long runs (10 min at 1×) are why speed exists; no seek bar yet.
 - Mouse capture hides native terminal selection unless Shift is held —
   noted in help + docs (M5).
+
+## Round 3 — display fixes and structure (owner spec, 2026-12-18)
+
+Owner asks: languages ordered by run count; no fit line; the runs table
+gets a heading plus language / text kind / slice columns; all dates
+`YYYY-MM-DD`; the chart shows only the two edge dates (left one
+left-aligned, right one right-aligned); the Text-info left bar lists the
+text itself first, then one entry per slice, and switching entries
+switches the view — slice info opens the same page focused on a slice;
+the top bar shows the *location* in the menu tree while the escape stack
+moves to the bottom (still clickable); the sidebar about twice as wide;
+dialogs dim the screen behind them; the show-text page carries the text
+metadata (author, year, license, kind, tags). Scope agreed: two
+milestones on this branch (M11, M12).
+
+### M11 — display fixes
+
+- **Selector ordering**: `series::languages` and `series::languages_in`
+  sort `(count desc, name asc)` — the root selector, the root-language
+  index math in `stats_runs` and `crumbs` all read the same order, so
+  the index arithmetic stays aligned. Categories and texts keep their
+  alphabetical order; slices keep position order (the row index is a
+  slice's identity in M12).
+- **Chart**: drop the EWPM `Dataset` (no `GraphType::Line`, no trend
+  computation) — dots only; the chart title loses `line EWPM …` and
+  keeps `· dots are runs`. The EWPM number stays on the scope-panel
+  headline row.
+- **Axis**: no in-chart x labels; split the chart rect
+  `vertical [Min(1), Length(1)]`, render the plot with a bottom margin,
+  then draw one Line below: left date at the left edge, right date
+  right-aligned (`pad_line` style). Both always carry the year:
+  `YYYY-MM-DD` (windows ≤ 2 days append ` hh:mm`). The old
+  `−12m/−6m/now` ladder is gone.
+- **Dates**: `stamp::stamp` → `YYYY-MM-DD hh:mm` (run rows, menu title —
+  the only callers). `day`/`hm` grow the year as above.
+- **Runs table**: a heading line inside the panel, then fixed columns:
+  `date(16) lang(2) kind(7) text(12) mode(5) slice(≤9) wpm(5) acc(6)`
+  (≈ 72 cols with separators; kind = the id's category, slice =
+  `start-len`). At 100 columns with the 40-wide sidebar the line
+  truncates on the right — so the stats tapes move to a wider canvas
+  (`Set Width 1250`, ~125 cols) and the row keeps `acc` visible there.
+- **Sidebar**: selector column 20 → 40.
+
+### M12 — structure
+
+- **Text page = the slice page.** `TreeLevel::Slice` is deleted;
+  `TreeLevel::Text { id }` selector rows become *text-name row first*
+  (scope = all runs of the text) then one row per practiced slice
+  (`0-11  n runs`). The layer's existing `selected` picks the row, and
+  the **scope follows the selection**: row 0 → whole text, row `k` →
+  runs overlapping slice `k-1`. `stats_tree` therefore also exposes the
+  top layer's `selected`, and `stats_runs`/`crumbs`/location derive the
+  slice from it. At this level ←/→, `o` and clicks only *move the
+  selection* (no push) — switching entries switches the view.
+- **Menu actions**: "text info" pushes `Text { id }` with `selected = 0`;
+  "slice info" pushes the same level with `selected` = that run's
+  `(start, len)` position in `slices_of(id)` + 1 (row 0 when the log has
+  shifted and the slice is gone). Same page, focused.
+- **Top bar = location**: the scope panel's first row becomes the
+  logical path in the menu tree — `» stats > all runs`,
+  `» stats > languages > en`,
+  `» stats > texts > letters > en > tyger > slice 12-34`; a Menu layer
+  leaves it at the page below, Replay appends `> replay`, Viewer `> text`.
+  Plain label, not clickable. Second row keeps `EWPM n · m runs`.
+- **Bottom bar = escape stack**: today's crumb row (root + tree layers +
+  the menu/run entry) moves to a one-line strip at the bottom of the
+  stats body, just above the footer, drawn like now (`» …`) and still
+  clickable (`Hit::Crumb`, same `crumb_at` math, row starts at x = 1).
+- **Darkening**: a `dim_region` helper patches every non-blank cell's fg
+  to the theme's faint colour. The run menu dims the stats body before
+  drawing. Replay and Viewer stop *replacing* the body: the underlying
+  page renders, dims, and the view floats over it as a large modal
+  (2-cell margins, same block style as the menu). Footer and tab bar
+  stay lit.
+- **Show-text metadata**: `Layer::Viewer` captures
+  `meta: Option<Metadata>` when pushed; under the title a second line
+  reads ` author · year · license · category · tag tag `, omitting
+  missing fields (`source` skipped — rarely fits). A text that left the
+  corpus keeps its "not in the corpus any more" line and shows no
+  metadata.
+
+### Tests & gate
+
+Update the render/hit fixtures for the new geometry (crumb row at the
+bottom, sidebar 40, chart title, run heading, dates); new cases for
+language ordering, dots-only chart, heading columns, selection-switched
+scope, slice-info focus, the location line, dimmed backdrop cells, and
+the metadata line. `stamp`/`series` unit tests updated. Definition of
+done as before: fmt, clippy `-D warnings`, `cargo test --workspace`,
+`nix flake check`; stats tapes re-recorded and reviewed as PNGs.
