@@ -58,7 +58,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
 - `crates/typetrainer-tui` (bin `typetrainer`) —
   - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
-    `--window-words`, `--category`, `--language`, `--exclude`.
+    `--window-words`, `--category`, `--language`, `--exclude`,
+    `-p/--profile` (validated name), `--reset-history`, `--stats-lab`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
@@ -90,6 +91,45 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); overlays (all tested via
     `TestBackend`).
+
+## Data and profiles
+
+Everything persisted lives under the **data dir** — `$TYPETRAINER_ROOT` when
+set, else `$XDG_DATA_HOME/typetrainer`, else `$HOME/.local/share/typetrainer`:
+
+```
+<data>/                          the default profile (no `-p`, or `-p default`)
+├── history/YYYY-MM-DD.bin       binary attempt store, one `TTH1` file per UTC day
+├── history.jsonl(.v1.bak)       the v1 log — migrated once, then only the backup
+├── recommendation.json          tuned criteria + source pool
+├── keyboard.json                optional layout override
+└── profiles/<name>/             any `-p <name>`: exactly the above, inside it
+```
+
+`typetrainer -p <name>` (names `a-z A-Z 0-9 _ -`) runs against a **profile**: a
+data root sharing nothing with any other — no inherited configuration, no
+shared history, and `--reset-history` wipes only the selected one. Omitting
+the flag lands on the data dir itself, so existing installs are untouched.
+Profile dirs appear lazily on the first write. `$TYPETRAINER_ROOT` **is** the
+data dir when set — the whole layout, every profile included, lives under it,
+and it is the one path override that combines with `-p` (it defines their
+shared root). The `$TYPETRAINER_HISTORY` / `$TYPETRAINER_HISTORY_DIR` /
+`$TYPETRAINER_CONFIG` / `$TYPETRAINER_KEYBOARD` overrides stay absolute
+escape hatches that ignore the profile layout — combined with an explicit
+`-p` the app refuses to start (exit 2) rather than silently split one
+profile's files across two roots. Help and config panels name the active
+profile next to the store path (plan `profiles`).
+
+Managing them from the CLI: `typetrainer list-profiles` prints every profile
+with its run count and first/last run date; `typetrainer delete-profile
+<name>` prints the same summary and removes the profile root after you type
+its name to confirm (`-f` skips prompts, for scripts; `default` is the data
+dir itself and cannot be deleted — `--reset-history` is the wipe). Starting
+with an explicit `-p <name>` that does not exist yet asks *create it? [y/N]*
+on a terminal — a non-terminal run creates (a script passed the name on
+purpose) and `-f` never asks. The subcommands take no session flags and work
+through the profile layout, honouring `$TYPETRAINER_ROOT` (plan `profiles`,
+M5/M6).
 
 ## Corpus format
 
@@ -152,6 +192,8 @@ is the opposite case — developer tooling (the VHS screenshot pipeline,
   per-kind criteria and a source selector, `agents/plans/source-selection.md`.
 
 Answered since this list was written: persisted settings and the XDG stats
-store shipped as `recommendation.json` and `history.jsonl`
-(`doc/recommendation-config.md`), and filtering by category is a planned tab,
-not a CLI-only affair.
+store shipped as `recommendation.json` and a per-day binary attempt store
+(`history/YYYY-MM-DD.bin`, one `TTH1` file per UTC day, plan
+`agents/plans/history-binary.md`; the old `history.jsonl` is migrated once
+and kept as `.v1.bak`) (`doc/recommendation-config.md`), and filtering by
+category is a planned tab, not a CLI-only affair.

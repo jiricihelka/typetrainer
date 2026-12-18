@@ -461,19 +461,13 @@ fn finished_trial_is_recorded_exactly_once() {
         "one record per session"
     );
 
-    // The record survives the real codec as exactly one parseable line.
-    let file = std::env::temp_dir().join(format!(
-        "typetrainer-app-record-{}.jsonl",
-        std::process::id()
-    ));
-    // `append_to` really appends — start from a clean file even if a
-    // crashed earlier run left one behind under this pid.
-    let _ = std::fs::remove_file(&file);
-    crate::persist::append_to(&file, &attempt).expect("append");
-    let text = std::fs::read_to_string(&file).expect("read back");
-    assert_eq!(text.lines().count(), 1, "exactly one line");
-    let (loaded, warning) = crate::persist::load_from(std::path::Path::new(&file));
-    let _ = std::fs::remove_file(&file);
+    // The record survives the real store: its day file, one row.
+    let dir = std::env::temp_dir().join(format!("typetrainer-app-record-{}", std::process::id()));
+    // A crashed earlier run could have left a dir under this very pid.
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::persist::append_store(&dir, &attempt).expect("append");
+    let (loaded, warning) = crate::persist::load_store(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
     assert!(warning.is_none());
     assert_eq!(loaded, vec![attempt]);
 }

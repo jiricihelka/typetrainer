@@ -31,14 +31,27 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free
   editing, finish gate, keystroke progress, corpus section tags) ✅ →
   `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges, restyle) ✅ →
-  `plans/source-selection.md` ✅ 5/5 — now on `feat/source-selection`, cut
-  from main after practice-stats merged (PR #1); owner OK'd that branch
-  2026-12-18 — awaits review + merge. Corpus tags audited against the kind
-  rule: the bundled corpus reads clean as-is, no retags (2026-12-18). The
+  `plans/source-selection.md` ✅ 5/5 — merged 2026-12-18 as PR #2 (branch
+  cut from main after practice-stats merged; owner OK'd that branch
+  2026-12-18). Corpus tags audited against the kind
+  rule: the bundled corpus reads clean as-is, no retags (2026-12-18).
+  `plans/history-binary.md` implemented 2026-12-18 on `feat/history-binary`
+  (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge.
+  `plans/profiles.md` implemented 2026-12-18 on `feat/profiles`, stacked on
+  history-binary (6/6: `-p/--profile` roots under `<data>/profiles/<name>/`,
+  clap-validated names, `$TYPETRAINER_ROOT` as the layout root that combines
+  with `-p`, `list-profiles`/`delete-profile <name>` with typed-name
+  confirmation and `-f`, create-prompt for missing `-p` profiles (TTY-only,
+  non-TTY creates), `-p` + file override refused at exit 2, panels name a
+  non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
+  awaits review + merge; rebase onto `main` after the
+  history-binary merge lands. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
-  a typo kept and finished-around, `Ctrl-D` in a time trial).
+  a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
+  prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
+  type-the-name).
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

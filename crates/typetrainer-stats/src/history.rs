@@ -381,5 +381,7 @@ pub fn parse_log(text: &str) -> (Vec<Attempt>, Option<String>) {
     (attempts, warning)
 }
 
+pub mod binary;
+
 #[cfg(test)]
 mod tests;
