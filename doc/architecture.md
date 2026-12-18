@@ -152,6 +152,8 @@ is the opposite case — developer tooling (the VHS screenshot pipeline,
   per-kind criteria and a source selector, `agents/plans/source-selection.md`.
 
 Answered since this list was written: persisted settings and the XDG stats
-store shipped as `recommendation.json` and `history.jsonl`
-(`doc/recommendation-config.md`), and filtering by category is a planned tab,
-not a CLI-only affair.
+store shipped as `recommendation.json` and a per-day binary attempt store
+(`history/YYYY-MM-DD.bin`, one `TTH1` file per UTC day, plan
+`agents/plans/history-binary.md`; the old `history.jsonl` is migrated once
+and kept as `.v1.bak`) (`doc/recommendation-config.md`), and filtering by
+category is a planned tab, not a CLI-only affair.

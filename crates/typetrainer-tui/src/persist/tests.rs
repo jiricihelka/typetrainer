@@ -100,52 +100,60 @@ fn attempt(id: &str) -> Attempt {
     }
 }
 
+/// Write attempts as a v1 JSONL log — the migration's input.
+fn write_v1(path: &Path, attempts: &[Attempt]) {
+    let lines: Vec<String> = attempts
+        .iter()
+        .map(|a| history::encode_line(a).expect("json"))
+        .collect();
+    std::fs::write(path, format!("{}\n", lines.join("\n"))).expect("write v1 log");
+}
+
 #[test]
-fn appended_lines_survive_repeated_restarts() {
-    let file = TempFile::new("append");
-    // Run 1: two trials finished, each appended one line.
-    append_to(&file.0, &attempt("books/en/one")).expect("append 1");
-    append_to(&file.0, &attempt("books/en/two")).expect("append 2");
-    // Run 2 (fresh process simulation): both lines load back intact.
-    let (attempts, warning) = load_from(&file.0);
-    assert!(warning.is_none(), "clean file: {warning:?}");
-    assert_eq!(attempts.len(), 2);
-    assert_eq!(attempts[0], attempt("books/en/one"));
-    assert_eq!(attempts[1].text_id, "books/en/two");
-    // Run 2 appends too — three lines, in order.
-    append_to(&file.0, &attempt("books/en/three")).expect("append 3");
-    let (attempts, _) = load_from(&file.0);
+fn a_migrated_log_and_new_trials_read_back_intact() {
+    let store = TempStore::new("restart");
+    let legacy = TempFile::new("restart");
+    write_v1(
+        &legacy.0,
+        &[attempt("books/en/one"), attempt("books/en/two")],
+    );
+    let _ = migrate_at(&legacy.0, &store.0);
+    // Run 2: a new trial lands in the migrated day file…
+    append_store(&store.0, &attempt("books/en/three")).expect("append 3");
+    // …and Run 3 loads all three back, oldest first.
+    let (attempts, warning) = load_store(&store.0);
+    assert!(warning.is_none(), "clean store: {warning:?}");
     assert_eq!(attempts.len(), 3);
+    assert_eq!(attempts[0], attempt("books/en/one"));
     assert_eq!(attempts[2].text_id, "books/en/three");
 }
 
 #[test]
 fn append_creates_parent_dirs_lazily() {
-    let nested = TempFile::new("nested");
-    let path = nested.0.parent().expect("temp dir").join(format!(
-        "typetrainer-nested-{} dirs/hi.jsonl",
-        std::process::id()
-    ));
-    append_to(&path, &attempt("books/en/one")).expect("append into new dirs");
-    assert!(Path::new(&path).is_file());
-    let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
-}
-
-#[test]
-fn absent_file_is_not_a_warning() {
-    let (attempts, warning) = load_from(Path::new("/nonexistent-dir-42/hist.jsonl"));
-    assert_eq!(attempts, Vec::new(), "fresh user, no attempts");
-    assert!(warning.is_none(), "fresh user, no warning: {warning:?}");
-}
-
-#[test]
-fn corrupt_tail_warns_but_keeps_the_good_lines() {
-    let file = TempFile::new("corrupt");
-    let good = history::encode_line(&attempt("books/en/one")).expect("json");
-    std::fs::write(&file.0, format!("{good}\n{{\"v\":1,\"t\":17")).expect("write");
-    let (attempts, warning) = load_from(&file.0);
+    let base = TempStore::new("nested");
+    let dir = base.0.join("deep/deeper/history");
+    append_store(&dir, &attempt("books/en/one")).expect("append into new dirs");
+    let (attempts, _) = load_store(&dir);
     assert_eq!(attempts.len(), 1);
-    assert!(warning.expect("warning").contains("1 line"));
+}
+
+#[test]
+fn a_migration_survives_a_corrupt_v1_tail_and_says_so() {
+    let store = TempStore::new("migrjunk");
+    let legacy = TempFile::new("migrjunk");
+    let good = history::encode_line(&attempt("books/en/one")).expect("json");
+    std::fs::write(&legacy.0, format!("{good}\n{{\"v\":1,\"t\":17")).expect("write");
+    let note = migrate_at(&legacy.0, &store.0).expect("the skip is reported");
+    assert!(
+        note.contains("migration:") && note.contains("1 line(s) skipped"),
+        "{note}"
+    );
+    assert!(!legacy.0.exists(), "even a half-readable log retires…");
+    assert!(bak_path(&legacy.0).is_file(), "…into the backup");
+    let (loaded, note) = load_store(&store.0);
+    assert_eq!(loaded.len(), 1, "the good line made it across");
+    assert_eq!(note, None);
+    let _ = std::fs::remove_file(bak_path(&legacy.0));
 }
 
 #[test]
@@ -270,10 +278,16 @@ fn keyboard_profile_at_falls_back_broken_and_absent() {
 fn lab_feed_exports_a_temp_history_intact() {
     let hist = TempFile::new("feed-hist");
     let feed = TempFile::new("feed-out");
-    append_to(&hist.0, &attempt("books/en/one")).expect("append 1");
-    append_to(&hist.0, &attempt("books/en/gone")).expect("append 2");
-    append_to(&hist.0, &attempt("books/en/one")).expect("append 3");
-    let (attempts, warning) = load_from(&hist.0);
+    write_v1(
+        &hist.0,
+        &[
+            attempt("books/en/one"),
+            attempt("books/en/gone"),
+            attempt("books/en/one"),
+        ],
+    );
+    let text = std::fs::read_to_string(&hist.0).expect("read log");
+    let (attempts, warning) = history::parse_log(&text);
     assert!(warning.is_none(), "clean history: {warning:?}");
     let texts = [("books/en/one", "aa bb\n\ncc dd")];
     let export = export_lab(&feed.0, &attempts, |id| {
@@ -584,4 +598,48 @@ fn reset_clears_the_store_the_log_and_the_backup() {
     let outcome = reset_at(&store.0, Some(&legacy.0)).expect("reset again");
     assert!(matches!(outcome, ResetOutcome::WasAbsent(_)), "{outcome:?}");
     let _ = std::fs::remove_file(&bak);
+}
+
+#[test]
+fn a_v1_log_migrates_once_into_day_files() {
+    let store = TempStore::new("migrate");
+    let legacy = TempFile::new("migrate");
+    write_v1(
+        &legacy.0,
+        &[attempt("books/en/one"), attempt("books/en/two")],
+    );
+
+    let note = migrate_at(&legacy.0, &store.0).expect("the user is told");
+    assert!(note.contains("2 attempt(s)"), "{note}");
+    assert!(!legacy.0.exists(), "the old log retires…");
+    assert!(
+        bak_path(&legacy.0).is_file(),
+        "…as the user's untouched backup"
+    );
+    assert_eq!(
+        store.day_names(),
+        [format!(
+            "{}.bin",
+            binary::day_name(attempt("x").finished_at)
+        )]
+    );
+    let (loaded, note) = load_store(&store.0);
+    assert_eq!(loaded.len(), 2, "the attempts live in the store now");
+    assert_eq!(note, None);
+
+    // A later start: no log, so nothing to migrate and nothing to add.
+    assert_eq!(migrate_at(&legacy.0, &store.0), None);
+    let (again, note) = load_store(&store.0);
+    assert_eq!(again, loaded);
+    assert_eq!(note, None, "steady starts are silent");
+
+    // The crash window: a renamed-away log that exists again replays, and
+    // the loader's dedup absorbs the copies.
+    write_v1(&legacy.0, &[attempt("books/en/one")]);
+    let _ = migrate_at(&legacy.0, &store.0);
+    let (deduped, note) = load_store(&store.0);
+    assert_eq!(deduped, loaded, "the replay changes nothing");
+    let note = note.expect("but it is noticed");
+    assert!(note.contains("1 duplicate"), "{note}");
+    let _ = std::fs::remove_file(bak_path(&legacy.0));
 }

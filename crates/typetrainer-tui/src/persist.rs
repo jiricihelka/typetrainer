@@ -110,7 +110,7 @@ pub fn history_dir() -> Option<PathBuf> {
 fn bak_path(legacy: &Path) -> PathBuf {
     let mut name = legacy
         .file_name()
-        .map_or_else(OsString::new, |name| name.to_os_string());
+        .map_or_else(OsString::new, std::ffi::OsStr::to_os_string);
     name.push(".v1.bak");
     legacy.with_file_name(name)
 }
@@ -233,43 +233,84 @@ pub fn save_settings_to(path: &Path, settings: &Settings) -> io::Result<()> {
     std::fs::write(path, text)
 }
 
-/// Load the log at startup: attempts (file order) plus an optional
-/// warning for the footer. An absent file is a fresh user, not a warning.
+/// Load at startup: migrate the legacy log if one exists, then read every
+/// day file of the store. Attempts come out oldest-first; the optional
+/// warning (migration report or damage) is one footer line. An absent
+/// store is a fresh user, not a warning.
 #[must_use]
 pub fn load_history() -> (Vec<Attempt>, Option<String>) {
-    let Some(path) = history_path() else {
+    let Some(dir) = history_dir() else {
         return (
             Vec::new(),
             Some("history disabled: $XDG_DATA_HOME/$HOME unset".to_owned()),
         );
     };
-    load_from(&path)
-}
-
-/// [`load_history`] from an explicit file — the **v1 JSONL reader**, kept
-/// for the migration and for restoring a `.v1.bak` backup.
-#[must_use]
-pub fn load_from(path: &Path) -> (Vec<Attempt>, Option<String>) {
-    match std::fs::read_to_string(path) {
-        Ok(text) => history::parse_log(&text),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => (Vec::new(), None),
-        Err(err) => (
-            Vec::new(),
-            Some(format!("{}: history unreadable: {err}", path.display())),
-        ),
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(legacy) = history_path() {
+        notes.extend(migrate_at(&legacy, &dir));
     }
+    let (attempts, store_note) = load_store(&dir);
+    notes.extend(store_note);
+    (attempts, one_line(notes))
 }
 
-/// Append one attempt as a JSONL line, creating parent dirs lazily (the
-/// file appears on the first finished trial).
+/// One-shot v1 migration (plan `history-binary`, "read once, rename old"):
+/// parse the legacy JSONL log with the kept v1 reader, append every
+/// attempt to its day file, then rename the log to `.v1.bak` — the rename
+/// is what makes this once-only. A crash between appending and renaming
+/// replays the log next start, which is exactly what the loader's dedup
+/// absorbs. A half-written migration stops at the first failing append and
+/// leaves the log in place. Returns the footer note; `None` when no log
+/// exists (the steady state after the first migrated start).
+#[must_use]
+pub fn migrate_at(legacy: &Path, dir: &Path) -> Option<String> {
+    let text = match std::fs::read_to_string(legacy) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            return Some(format!("{}: history not migrated: {err}", legacy.display()));
+        }
+    };
+    let (attempts, skipped) = history::parse_log(&text);
+    let mut notes: Vec<String> = skipped
+        .map(|note| format!("migration: {note}"))
+        .into_iter()
+        .collect();
+    for attempt in &attempts {
+        if let Err(err) = append_store(dir, attempt) {
+            notes.push(format!(
+                "{}: migration stopped: {err}; the log stays where it is",
+                legacy.display()
+            ));
+            return one_line(notes);
+        }
+    }
+    if let Err(err) = std::fs::rename(legacy, bak_path(legacy)) {
+        notes.push(format!(
+            "{}: migrated but not retired: {err}",
+            legacy.display()
+        ));
+    }
+    if !attempts.is_empty() {
+        notes.push(format!(
+            "history: migrated {} attempt(s) from {}",
+            attempts.len(),
+            legacy.display()
+        ));
+    }
+    one_line(notes)
+}
+
+/// Append one attempt to its UTC day file of the store (the directory,
+/// the file and its header all appear on the first finished trial).
 pub fn append_attempt(attempt: &Attempt) -> io::Result<()> {
-    let path = history_path().ok_or_else(|| {
+    let dir = history_dir().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            "no history path: set $XDG_DATA_HOME or $HOME",
+            "no history dir: set $XDG_DATA_HOME or $HOME",
         )
     })?;
-    append_to(&path, attempt)
+    append_store(&dir, attempt)
 }
 
 /// Load every day file of the store, oldest day first: file names are UTC
@@ -366,19 +407,6 @@ pub fn append_store(dir: &Path, attempt: &Attempt) -> io::Result<()> {
         .append(true)
         .open(path)?;
     file.write_all(&bytes)
-}
-
-/// [`append_attempt`] to an explicit file.
-pub fn append_to(path: &Path, attempt: &Attempt) -> io::Result<()> {
-    let line = history::encode_line(attempt).map_err(io::Error::other)?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
-    writeln!(file, "{line}")
 }
 
 /// Outcome of `--reset-history`.

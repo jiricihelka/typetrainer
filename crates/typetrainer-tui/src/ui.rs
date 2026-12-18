@@ -1362,10 +1362,11 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(" help — esc or enter to type "))
 }
 
-/// The history file location for the config panel, trimmed of the file
-/// name when long (the dir is what users need).
+/// Where the attempt store lives, for the help panel (the directory is
+/// what users need — the day files inside it are an implementation
+/// detail).
 fn persist_path_note() -> Option<String> {
-    crate::persist::history_path().map(|p| p.display().to_string())
+    crate::persist::history_dir().map(|p| p.display().to_string())
 }
 
 /// A `w`x`h` rectangle centered inside `area`.

@@ -71,12 +71,12 @@ text's band and 3.4 ms for 24 texts (budgets ≤ 5 ms / ≤ 50 ms).
 ## Post-merge tuning protocol
 
 Real-history validation is deliberately *after* merge: the model is
-**recomputed on load** — the JSONL log stores raw key events, never
+**recomputed on load** — the attempt store keeps raw key events, never
 situation ids — so bumping an `identify`/`sim` version costs no schema
 change and no migration. The loop:
 
-1. **Accumulate** normal practice sessions (the log grows
-   automatically in the data dir; `$TYPETRAINER_HISTORY` overrides).
+1. **Accumulate** normal practice sessions (the store grows
+   automatically in the data dir; `$TYPETRAINER_HISTORY_DIR` overrides).
 2. **Export the feed**: `typetrainer --stats-lab ~/feed.jsonl` writes
    the full attempt log plus the *content* of every referenced text
    (so the rerun never depends on the corpus being unchanged) and
