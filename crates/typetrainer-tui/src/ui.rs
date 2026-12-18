@@ -32,7 +32,7 @@ use typetrainer_core::select::{
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
-use crate::app::{App, DraftPanel, Overlay, Screen};
+use crate::app::{App, DraftPanel, Hit, Overlay, Played, Replay, Screen};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -50,24 +50,28 @@ fn panel(app: &App) -> Block<'static> {
 /// The shell: one tab bar on top, the active tab in the middle, one footer
 /// language on the bottom. The bar and the footer are painted **last** because
 /// the overlays clear the area they sit on — the shell has to survive them.
-pub fn draw(frame: &mut Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Min(3),
-            Constraint::Length(1),
-        ])
-        .split(frame.area());
+/// The shell's three rows — tab bar, tab body, footer — cut once so the
+/// renderer ([`draw`]) and the click handler ([`stats_hit`]) agree on where
+/// the tab lives without either naming the other's business.
+fn shell_rows(area: Rect) -> [Rect; 3] {
+    Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(3),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
 
+pub fn draw(frame: &mut Frame, app: &App) {
+    let [bar, body, foot] = shell_rows(frame.area());
     match app.screen {
-        Screen::Practice => draw_practice(frame, app, chunks[1]),
-        Screen::Config => draw_config(frame, app, chunks[1]),
-        Screen::Stats => draw_stats(frame, app, chunks[1]),
-        Screen::Help => draw_help(frame, app, chunks[1]),
+        Screen::Practice => draw_practice(frame, app, body),
+        Screen::Config => draw_config(frame, app, body),
+        Screen::Stats => draw_stats(frame, app, body),
+        Screen::Help => draw_help(frame, app, body),
     }
-    frame.render_widget(footer(app, chunks[2]), chunks[2]);
-    frame.render_widget(tab_bar(app, chunks[0]), chunks[0]);
+    frame.render_widget(footer(app, foot), foot);
+    frame.render_widget(tab_bar(app, bar), bar);
 }
 
 /// The tab strip: the active tab carries a `▸` as well as the accent ink, so it
@@ -175,10 +179,17 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             hint("?", "help");
             hint("q", "quit");
         }
+        (_, Screen::Stats) if app.replay.is_some() => {
+            hint("space", "play / pause");
+            hint("-/+", "speed");
+            hint("end", "to the end");
+            hint("esc", "back to the list");
+        }
         (_, Screen::Stats) => {
             hint("esc", "back to typing");
             hint("←/→", "language");
             hint("↑/↓", "runs");
+            hint("enter", "replay the run");
             hint("?", "help");
         }
         (_, Screen::Help) => {
@@ -861,23 +872,17 @@ fn config_panel(app: &App) -> Paragraph<'static> {
 fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
     frame.render_widget(headline_panel(app), rects.headline);
+    if let Some(replay) = &app.replay {
+        draw_replay(frame, app, replay, rects.viewer);
+        return;
+    }
     frame.render_widget(languages_panel(app), rects.languages);
     render_year_chart(frame, app, rects.chart);
-    // The run list (M4) owns the last row; until then an empty log says
-    // so where it will live.
-    let runs_body = if app.attempts.is_empty() {
-        Paragraph::new(Line::from(Span::styled(
-            " no attempts recorded yet — finish a run and it lands here",
-            app.theme.muted(),
-        )))
-    } else {
-        Paragraph::default()
-    };
-    frame.render_widget(runs_body.block(panel(app).title(" runs ")), rects.runs);
+    frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
 }
 
-/// The Stats tab's four regions, computed in one place so the click handler
-/// (M4) hits exactly the geometry the renderer drew.
+/// The Stats tab's regions, computed in one place so a mouse press means
+/// exactly the row the renderer drew ([`stats_hit`]).
 #[derive(Debug, Clone, Copy)]
 struct StatsRects {
     /// The EWPM headline across the top.
@@ -888,9 +893,13 @@ struct StatsRects {
     chart: Rect,
     /// The run list, bottom right.
     runs: Rect,
+    /// The replay viewer: everything under the headline, which is what a
+    /// wall of text needs.
+    viewer: Rect,
 }
 
-/// `EWPM` / `languages` across the top; chart over runs at the right.
+/// `EWPM` across the top; `languages` beside chart-over-runs; the viewer
+/// takes the whole body when a run is being replayed.
 fn stats_layout(area: Rect) -> StatsRects {
     let [headline, body] =
         Layout::vertical([Constraint::Length(3), Constraint::Min(3)]).areas(area);
@@ -903,7 +912,229 @@ fn stats_layout(area: Rect) -> StatsRects {
         languages,
         chart,
         runs,
+        viewer: body,
     }
+}
+
+/// A run's name in the list: the last `id` segment, the part a person
+/// recognises (`books/en/night-castle` → `night-castle`).
+fn title_of(text_id: &str) -> &str {
+    text_id.rsplit('/').next().unwrap_or(text_id)
+}
+
+/// The slice of a list a panel `rows` rows tall shows: `(first, count)`,
+/// with the highlight centred the way the practice view centres the cursor.
+/// The renderer and the click handler both ask, so a click lands on the row
+/// the eye is on.
+fn list_window(len: usize, rows: u16, selected: usize) -> (usize, usize) {
+    let rows = usize::from(rows);
+    if rows == 0 || len == 0 {
+        return (0, 0);
+    }
+    let count = rows.min(len);
+    let first = selected
+        .min(len - 1)
+        .saturating_sub(rows / 2)
+        .min(len - count);
+    (first, count)
+}
+
+/// One row per finished run of the current language, newest first: when it
+/// happened, what it was, how it was practiced, how fast and how clean. The
+/// count rides the border so the list never loses a row to a header.
+fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
+    let th = &app.theme;
+    let runs = app.stats_runs();
+    if runs.is_empty() {
+        return Paragraph::new(Line::from(Span::styled(
+            " no attempts recorded yet — finish a run and it lands here",
+            th.muted(),
+        )))
+        .block(panel(app).title(" runs "));
+    }
+    let (first, count) = list_window(runs.len(), height.saturating_sub(2), app.stats_selected);
+    let lines: Vec<Line<'static>> = runs
+        .iter()
+        .skip(first)
+        .take(count)
+        .enumerate()
+        .map(|(row, attempt)| {
+            let active = first + row == app.stats_selected;
+            let mark = if active { "▸" } else { " " };
+            let ink = if active { th.value() } else { th.text() };
+            Line::from(vec![
+                Span::styled(
+                    format!("{mark} {} ", crate::stamp::stamp(attempt.finished_at)),
+                    if active { th.accent() } else { th.muted() },
+                ),
+                Span::styled(
+                    format!(
+                        "{:<12} ",
+                        ellipsize(title_of(&attempt.text_id).to_owned(), 12)
+                    ),
+                    ink,
+                ),
+                Span::styled(format!("{:<6} ", attempt.mode), th.muted()),
+                Span::styled(format!("{:>5.1} wpm ", attempt.wpm), ink),
+                Span::styled(format!("{:>5.1}%", attempt.acc * 100.0), th.muted()),
+            ])
+        })
+        .collect();
+    Paragraph::new(lines).block(
+        panel(app).title(" runs ").title(
+            Line::from(format!(" {} runs ", runs.len()))
+                .style(th.muted())
+                .alignment(Alignment::Right),
+        ),
+    )
+}
+
+/// The replay viewer: the practiced slice with the keystrokes unrolled over
+/// it, the clock and the rate in the border. A slice longer than the panel
+/// scrolls with the cursor; a run whose text left the corpus says which.
+fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
+    let th = &app.theme;
+    let rate = if replay.speed % 1.0 == 0.0 {
+        format!("{:.0}", replay.speed)
+    } else {
+        format!("{:.1}", replay.speed)
+    };
+    let title = Line::from(vec![
+        Span::raw(" replay · "),
+        Span::styled(title_of(&replay.text_id).to_owned(), th.muted()),
+        Span::styled(
+            format!(
+                " · {} / {} · {rate}×{} ",
+                crate::stamp::clock(replay.at()),
+                crate::stamp::clock(replay.duration()),
+                if replay.playing { "" } else { " · paused" }
+            ),
+            th.muted(),
+        ),
+    ]);
+    let Some(text) = &replay.text else {
+        let note = Paragraph::new(Line::from(Span::styled(
+            format!(
+                " this run was typed in {} — that text is not in the corpus any more, \
+                 so there is nothing to replay",
+                replay.text_id
+            ),
+            th.warn(),
+        )))
+        .wrap(Wrap { trim: false });
+        frame.render_widget(note.block(panel(app).title(title)), area);
+        return;
+    };
+    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let (lines, cursor_row) = replay_lines(text, &replay.played(), replay.cursor(), width, th);
+    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let first = cursor_row.map_or(0, |row| {
+        row.saturating_sub(visible / 2)
+            .min(lines.len().saturating_sub(visible))
+    });
+    let body = Paragraph::new(lines)
+        .scroll((u16::try_from(first).unwrap_or(0), 0))
+        .block(panel(app).title(title));
+    frame.render_widget(body, area);
+}
+
+/// The replayed slice wrapped at `width`, every character wearing what the
+/// hands had done to it, whole words kept as in the practice view. Returns
+/// the lines and the line the cursor sits on (`None` once the recording has
+/// ended), which is what the view scrolls by.
+fn replay_lines(
+    text: &str,
+    played: &[Played],
+    cursor: Option<usize>,
+    width: usize,
+    th: &Theme,
+) -> (Vec<Line<'static>>, Option<usize>) {
+    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut cursor_row = None;
+    for (i, c) in text.chars().enumerate() {
+        if c == '\n' {
+            if cursor == Some(i) {
+                cursor_row = Some(rows.len() - 1);
+            }
+            rows.push(Vec::new());
+            continue;
+        }
+        if rows.last().is_some_and(|row| row.len() >= width) {
+            let row = rows.last_mut().expect("one open row");
+            let split_at = row
+                .iter()
+                .rposition(|s| s.content.as_ref() == " ")
+                .filter(|&i| i + 1 < row.len())
+                .map_or(row.len(), |i| i + 1);
+            let tail = row.split_off(split_at);
+            rows.push(tail);
+        }
+        if cursor == Some(i) {
+            cursor_row = Some(rows.len() - 1);
+        }
+        let state = played.get(i).copied().unwrap_or(Played::Pending);
+        let glyph = match state {
+            Played::Wrong(typed) if !c.is_whitespace() => typed.to_string(),
+            Played::Wrong(_) => WRONG_GAP_MARK.to_owned(),
+            _ => c.to_string(),
+        };
+        let style = if cursor == Some(i) {
+            th.text().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        } else if c.is_whitespace() && matches!(state, Played::Wrong(_)) {
+            // A wrong space cannot be coloured ink on empty paper.
+            th.wrong_block()
+        } else {
+            match state {
+                Played::Right => th.ok(),
+                Played::Wrong(_) => th.mistake(),
+                Played::Pending => th.faint(),
+            }
+        };
+        rows.last_mut()
+            .expect("one open row")
+            .push(Span::styled(glyph, style));
+    }
+    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+        rows.pop();
+    }
+    (rows.into_iter().map(Line::from).collect(), cursor_row)
+}
+
+/// What a mouse press at terminal coordinates `at` was aimed at on the Stats
+/// tab. `area` is the frame the last frame was drawn into, so the geometry is
+/// the one on screen; anything off the two lists means nothing.
+pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    if app.screen != Screen::Stats || app.replay.is_some() {
+        return Hit::Nothing;
+    }
+    let rects = stats_layout(shell_rows(area)[1]);
+    if let Some(row) = row_in(rects.languages, at)
+        && row < app.stats_languages().len()
+    {
+        return Hit::Language(row);
+    }
+    if let Some(row) = row_in(rects.runs, at) {
+        let runs = app.stats_runs();
+        let (first, count) = list_window(
+            runs.len(),
+            rects.runs.height.saturating_sub(2),
+            app.stats_selected,
+        );
+        if row < count {
+            return Hit::Run(first + row);
+        }
+    }
+    Hit::Nothing
+}
+
+/// The zero-based list row a point lands on inside `area` (its border
+/// excluded), `None` when the point is outside the panel.
+fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
+    let inner = area.inner(Margin::new(1, 1));
+    if inner.width == 0 || !inner.contains(ratatui::layout::Position::new(at.0, at.1)) {
+        return None;
+    }
+    Some(usize::from(at.1 - inner.y))
 }
 
 /// The headline: the length-weighted exponential average of the selection's

@@ -1222,3 +1222,172 @@ fn k_flips_the_profile_under_the_draft_and_esc_commits_both() {
     assert_eq!(app.config.prose.length.weight, Weight::Preference);
     assert_eq!(app.config.code.length.weight, Weight::Requirement);
 }
+
+#[test]
+fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = app();
+    app.attempts.push(stored_attempt(
+        "books/en/one",
+        5_000,
+        40.0,
+        vec![
+            KeyRecord::correct(0.4, 0),
+            KeyRecord::correct(0.9, 1),
+            KeyRecord::wrong(1.4, 2, 'x'),
+            KeyRecord::correct(2.2, 2),
+            KeyRecord::correct(3.0, 20),
+        ],
+    ));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Enter);
+    let replay = app.replay.clone().expect("enter opens the replay");
+    assert_eq!(replay.text.as_deref(), Some("hello world"));
+    assert!(
+        replay.playing,
+        "a replay starts rolling the moment it opens"
+    );
+    assert!(
+        replay.played().iter().all(|cell| *cell == Played::Pending),
+        "nothing is typed before the clock moves"
+    );
+    assert_eq!(replay.cursor(), Some(0));
+
+    app.on_replay_tick(0.5);
+    let replay = app.replay.clone().expect("still open");
+    assert_eq!(replay.played()[0], Played::Right, "the 'h' is down");
+    assert_eq!(replay.played()[1], Played::Pending, "the 'e' is not yet");
+    assert_eq!(replay.cursor(), Some(1), "the hands wait on the next key");
+
+    app.on_replay_tick(1.0);
+    let replay = app.replay.clone().expect("still open");
+    assert_eq!(
+        replay.played()[2],
+        Played::Wrong('x'),
+        "the miss shows what was pressed"
+    );
+
+    app.on_replay_tick(1.0);
+    let replay = app.replay.clone().expect("still open");
+    assert_eq!(
+        replay.played()[2],
+        Played::Right,
+        "the later hit at the same spot overwrites the miss"
+    );
+
+    app.on_replay_tick(10.0);
+    let mut replay = app.replay.clone().expect("still open");
+    assert_eq!(replay.at(), 3.0, "the clock stops at the last keystroke");
+    assert!(
+        !replay.playing,
+        "and the playback rests on the finished run"
+    );
+    assert_eq!(replay.cursor(), None);
+
+    replay.toggle();
+    assert_eq!(replay.at(), 0.0, "play again means from the start");
+    assert!(replay.playing);
+}
+
+#[test]
+fn replay_speed_walks_the_ladder_and_clamps_at_both_ends() {
+    let mut replay = Replay::new(&stored_attempt("books/en/one", 1, 10.0, Vec::new()), None);
+    assert_eq!(replay.speed, 1.0);
+    replay.change_speed(true);
+    assert_eq!(replay.speed, 2.0);
+    for _ in 0..5 {
+        replay.change_speed(true);
+    }
+    assert_eq!(replay.speed, 8.0, "eight times is as fast as it goes");
+    for _ in 0..9 {
+        replay.change_speed(false);
+    }
+    assert_eq!(replay.speed, 0.5, "half speed is as slow as it reads");
+    assert_eq!(replay.duration(), 0.0, "no keys, no length");
+    replay.jump_end();
+    assert_eq!(replay.at(), 0.0);
+    assert!(!replay.playing);
+    assert!(replay.played().is_empty(), "text gone means no cells");
+}
+
+#[test]
+fn enter_opens_a_replay_esc_returns_to_the_list_and_tabs_leave_it_behind() {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("songs/pl/oberek", 6_000, 30.0, Vec::new()));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Enter);
+    let replay = app.replay.clone().expect("opens");
+    assert_eq!(replay.text_id, "songs/pl/oberek", "the newest run");
+    assert_eq!(
+        replay.text, None,
+        "a text the corpus no longer carries opens anyway, and says so"
+    );
+    // The viewer's keys are its own; 'q' and '?' still reach the shell.
+    press(&mut app, KeyCode::Char('-'));
+    assert_eq!(app.replay.as_ref().expect("open").speed, 0.5);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.replay.is_none(), "esc closes back onto the list");
+    assert_eq!(app.screen, Screen::Stats);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Help);
+    assert!(
+        app.replay.is_none(),
+        "the replay is the stats tab's own view"
+    );
+}
+
+#[test]
+fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
+    let mut app = app();
+    let mut slow = stored_attempt("books/cs/dva", 1_000, 20.0, Vec::new());
+    slow.len = 400;
+    app.attempts
+        .push(stored_attempt("books/en/one", 2_000, 60.0, Vec::new()));
+    app.attempts.push(slow);
+    app.screen = Screen::Stats;
+
+    app.on_hit(Hit::Language(1));
+    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(app.stats_runs().len(), 1);
+    app.on_hit(Hit::Language(0));
+
+    app.on_hit(Hit::Run(1));
+    assert_eq!(
+        app.stats_selected, 1,
+        "the clicked row is the highlighted one"
+    );
+    let replay = app.replay.clone().expect("a clicked run plays");
+    assert_eq!(replay.text_id, "books/cs/dva");
+    app.on_hit(Hit::Language(2));
+    assert_eq!(
+        app.stats_scope(),
+        ALL_LANG,
+        "with the viewer up, clicks wait"
+    );
+
+    app.attempts
+        .push(stored_attempt("books/en/two", 3_000, 55.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("books/en/three", 4_000, 57.0, Vec::new()));
+    app.replay = None;
+    app.stats_selected = 0;
+    app.on_scroll(false);
+    assert_eq!(app.stats_selected, 3, "the wheel is three runs");
+    app.on_scroll(false);
+    assert_eq!(app.stats_selected, 3, "and clamps at the last run");
+    app.on_scroll(true);
+    assert_eq!(app.stats_selected, 0, "and at the top");
+    app.screen = Screen::Practice;
+    app.on_scroll(false);
+    assert_eq!(
+        app.stats_selected, 0,
+        "off the stats tab the wheel is silence"
+    );
+}

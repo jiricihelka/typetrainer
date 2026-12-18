@@ -1188,3 +1188,121 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
         "`k` flips the titled profile:\n{screen}"
     );
 }
+
+#[test]
+fn stats_run_list_shows_every_run_newest_first() {
+    let app = stats_app();
+    let screen = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(
+        screen.contains(" 32 runs "),
+        "the count rides the border:\n{screen}"
+    );
+    assert!(
+        screen.contains("▸ 05-17 03:33"),
+        "newest first, highlighted:\n{screen}"
+    );
+    assert!(
+        screen.contains("44.0 wpm"),
+        "the newest run's speed:\n{screen}"
+    );
+    assert!(screen.contains("whole"), "the mode column:\n{screen}");
+    assert!(screen.contains("90.0%"), "the accuracy column:\n{screen}");
+}
+
+#[test]
+fn stats_run_list_scrolls_to_keep_the_highlight_visible() {
+    let mut app = stats_app();
+    let top = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(
+        !top.contains("30.0 wpm"),
+        "the oldest run is below the fold:\n{top}"
+    );
+    app.on_key(KeyCode::End.into());
+    let bottom = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(bottom.contains("30.0 wpm"), "End brings it up:\n{bottom}");
+    assert!(
+        !bottom.contains("44.0 wpm"),
+        "and the newest scrolled away:\n{bottom}"
+    );
+    app.on_key(KeyCode::Home.into());
+    let back = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(back.contains("44.0 wpm"), "Home is back on top:\n{back}");
+}
+
+#[test]
+fn stats_clicks_land_on_the_rows_the_renderer_drew() {
+    use crate::app::Hit;
+
+    let app = stats_app();
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    assert_eq!(stats_hit(&app, area, (5, 5)), Hit::Language(0));
+    assert_eq!(stats_hit(&app, area, (5, 7)), Hit::Language(2));
+    assert_eq!(stats_hit(&app, area, (40, 17)), Hit::Run(0));
+    assert_eq!(stats_hit(&app, area, (40, 19)), Hit::Run(2));
+    assert_eq!(
+        stats_hit(&app, area, (40, 2)),
+        Hit::Nothing,
+        "the headline is not a button"
+    );
+    assert_eq!(
+        stats_hit(&app, area, (40, 25)),
+        Hit::Nothing,
+        "nor is the footer"
+    );
+}
+
+#[test]
+fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = stats_app();
+    app.stats_selected = 2; // the newest is `u`, then `dva`, then a `t` run
+    let idx = app.attempts.len() - 3;
+    app.attempts[idx].keys = vec![
+        KeyRecord::correct(0.4, 0),
+        KeyRecord::correct(0.9, 1),
+        KeyRecord::wrong(1.4, 2, 'x'),
+        KeyRecord::correct(2.2, 7),
+    ];
+    app.on_key(KeyCode::Enter.into());
+    app.on_replay_tick(1.6);
+    let screen = render(&app);
+    assert!(
+        screen.contains(" replay · t "),
+        "the viewer names the run:\n{screen}"
+    );
+    assert!(screen.contains("1×"), "and the rate:\n{screen}");
+    assert!(
+        screen.contains("aa×bb"),
+        "the wrong space wears the gap mark:\n{screen}"
+    );
+    assert!(
+        screen.contains("cc d"),
+        "the slice keeps its line breaks:\n{screen}"
+    );
+    assert!(
+        screen.contains("[space]"),
+        "the footer carries the viewer's keys:\n{screen}"
+    );
+    app.on_key(KeyCode::Char(' ').into());
+    let screen = render(&app);
+    assert!(screen.contains("paused"), "space pauses:\n{screen}");
+    let at = app.replay.as_ref().expect("open").at();
+    app.on_replay_tick(5.0);
+    assert_eq!(
+        app.replay.as_ref().expect("open").at(),
+        at,
+        "a paused clock never moves"
+    );
+    app.on_key(KeyCode::Char('q').into());
+    assert!(app.should_quit, "q still quits from the viewer");
+}
+
+#[test]
+fn replay_of_a_vanished_text_says_so() {
+    let mut app = stats_app();
+    app.on_key(KeyCode::Enter.into()); // the newest run: songs/en/u, not installed
+    let screen = render(&app);
+    assert!(screen.contains("replay · u"), "{screen}");
+    assert!(screen.contains("not in the corpus any more"), "{screen}");
+}

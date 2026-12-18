@@ -11,7 +11,7 @@ use typetrainer_core::select::{
     Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
-use typetrainer_stats::history::Attempt;
+use typetrainer_stats::history::{Attempt, KeyRecord};
 use typetrainer_stats::keyboard::KeyboardProfile;
 use typetrainer_stats::model::Model;
 use typetrainer_stats::score::{
@@ -90,6 +90,163 @@ impl Screen {
 /// segment, so it can never collide with a real one (`series::languages`
 /// buckets nameless ids under [`typetrainer_stats::series::NO_LANGUAGE`]).
 pub const ALL_LANG: &str = "all";
+
+/// What a mouse press on the Stats tab was aimed at, already resolved to a
+/// row of the app's own lists by [`crate::ui::stats_hit`]: the geometry
+/// lives with the renderer, the meaning lives here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    /// The language selector's row `n` (`0` is [`ALL_LANG`]).
+    Language(usize),
+    /// The run list's row `n` of the window it is showing.
+    Run(usize),
+    /// Border, headline, chart: nothing to act on.
+    Nothing,
+}
+
+/// One character of a replayed slice at the playback time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Played {
+    /// The hands had not reached it yet (or never touched it).
+    Pending,
+    /// The expected character was hit there.
+    Right,
+    /// The last keystroke there was a miss: shows what was pressed.
+    Wrong(char),
+}
+
+/// The rates `+`/`-` walk: half speed to eight times. A ten-minute run at
+/// 1× is why the fast end exists; learning the rhythm wants the slow end.
+pub const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
+
+/// A finished run, played back. The recorded keystrokes unroll against a
+/// clock the event loop feeds — `Session` is not involved, nothing is
+/// typed, and a replay is never recorded (owner: re-typing is a later,
+/// separate feature).
+#[derive(Debug, Clone)]
+pub struct Replay {
+    /// The corpus id it was typed in, named on the panel even when the
+    /// text itself is gone.
+    pub text_id: String,
+    /// The practiced slice, resolved from the corpus. `None` = that text is
+    /// no longer installed, which the viewer says instead of crashing.
+    pub text: Option<String>,
+    /// Playback rate: 1.0 is the speed the run was typed at.
+    pub speed: f64,
+    /// Whether the clock advances on each frame.
+    pub playing: bool,
+    /// Whole-text index the slice starts at; keylog positions map onto it
+    /// by subtracting this.
+    start: usize,
+    /// The recording, oldest keystroke first.
+    keys: Vec<KeyRecord>,
+    /// Seconds of the recording played so far.
+    t: f64,
+}
+
+impl Replay {
+    /// A replay of a stored attempt; `text` is the slice it practiced
+    /// (`None` when the corpus no longer carries the text).
+    #[must_use]
+    pub fn new(attempt: &Attempt, text: Option<String>) -> Self {
+        Self {
+            text_id: attempt.text_id.clone(),
+            text,
+            speed: 1.0,
+            playing: true,
+            start: attempt.start,
+            keys: attempt.keys.clone(),
+            t: 0.0,
+        }
+    }
+
+    /// The recording's length: its last keystroke.
+    #[must_use]
+    pub fn duration(&self) -> f64 {
+        self.keys.iter().map(|key| key.at).fold(0.0, f64::max)
+    }
+
+    /// Seconds played so far.
+    #[must_use]
+    pub fn at(&self) -> f64 {
+        self.t
+    }
+
+    /// Advance the recording by `dt` real seconds at the current rate, and
+    /// stop at the end so the last frame is the finished run.
+    pub fn tick(&mut self, dt: f64) {
+        if !self.playing {
+            return;
+        }
+        let end = self.duration();
+        self.t = (self.t + dt * self.speed).min(end);
+        self.playing = self.t < end;
+    }
+
+    /// `Space`: play or pause. At the end it restarts — the run is over, so
+    /// the only thing left to do is watch it again.
+    pub fn toggle(&mut self) {
+        if !self.playing && self.t >= self.duration() {
+            self.t = 0.0;
+        }
+        self.playing = !self.playing;
+    }
+
+    /// `+` / `-`: one step along [`SPEEDS`], clamped at both ends.
+    pub fn change_speed(&mut self, faster: bool) {
+        let here = SPEEDS
+            .iter()
+            .position(|rate| (rate - self.speed).abs() < f64::EPSILON)
+            .unwrap_or(1);
+        let next = if faster {
+            here + 1
+        } else {
+            here.saturating_sub(1)
+        };
+        self.speed = SPEEDS[next.min(SPEEDS.len() - 1)];
+    }
+
+    /// `End`: the finished run, paused.
+    pub fn jump_end(&mut self) {
+        self.t = self.duration();
+        self.playing = false;
+    }
+
+    /// The slice as it stood at `t`. A later keystroke at the same position
+    /// overwrites an earlier one, so a corrected miss shows its fix — the
+    /// rule the practice screen follows, read off the log instead of a live
+    /// engine.
+    #[must_use]
+    pub fn played(&self) -> Vec<Played> {
+        let Some(text) = &self.text else {
+            return Vec::new();
+        };
+        let mut cells = vec![Played::Pending; text.chars().count()];
+        for key in self.keys.iter().take_while(|key| key.at <= self.t) {
+            let Some(relative) = key.pos.checked_sub(self.start) else {
+                continue;
+            };
+            if let Some(cell) = cells.get_mut(relative) {
+                *cell = match key.typed {
+                    Some(typed) if !key.ok => Played::Wrong(typed),
+                    _ => Played::Right,
+                };
+            }
+        }
+        cells
+    }
+
+    /// Where the hands go next: the expected position of the first
+    /// keystroke after `t` in slice coordinates (`None` once the recording
+    /// has run out).
+    #[must_use]
+    pub fn cursor(&self) -> Option<usize> {
+        self.keys
+            .iter()
+            .find(|key| key.at > self.t)
+            .and_then(|key| key.pos.checked_sub(self.start))
+    }
+}
 
 /// Which half of the configuration overlay the keyboard is on: the gauge
 /// rows or the source chips. `Tab` walks between the two, mirroring the
@@ -258,6 +415,9 @@ pub struct App {
     /// The highlighted row of the Stats tab's run list, within the
     /// current language (accessors clamp it to the list length).
     pub stats_selected: usize,
+    /// The run being replayed, while the Stats tab shows it (`None` = the
+    /// list is up). Plan `improved-statistics`.
+    pub replay: Option<Replay>,
     /// Wall clock at the last tick — the app never reads the clock
     /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
     pub now: i64,
@@ -355,6 +515,7 @@ impl App {
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
             stats_lang: 0,
             stats_selected: 0,
+            replay: None,
             now: 0,
             model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
             seqs: TextSituations::default(),
@@ -429,12 +590,16 @@ impl App {
     /// keystroke** (`Session::on_char` unpauses), mirroring how a fresh
     /// run only starts its clock on first type.
     fn goto_practice(&mut self) {
+        self.replay = None;
         self.screen = Screen::Practice;
     }
 
     /// Move to another tab. Anything but practice is "away from typing", so it
-    /// pauses the clock exactly the way `Esc` to config always did.
+    /// pauses the clock exactly the way `Esc` to config always did. A replay
+    /// is the Stats tab's own view, so it does not travel: the tab bar can
+    /// leave it behind, never carry it along.
     fn goto(&mut self, screen: Screen) {
+        self.replay = None;
         if screen == Screen::Practice {
             self.goto_practice();
         } else {
@@ -660,17 +825,84 @@ impl App {
         series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
     }
 
+    /// `Enter` on a highlighted run, or a click on its row: open its replay,
+    /// with the practiced slice resolved out of the corpus. A text that has
+    /// since left the corpus still opens — the viewer says so rather than
+    /// showing an empty panel.
+    fn open_replay(&mut self) {
+        let runs = self.stats_runs();
+        let Some(attempt) = runs
+            .get(self.stats_selected.min(runs.len().saturating_sub(1)))
+            .copied()
+        else {
+            return;
+        };
+        let text = self.corpus.find(&attempt.text_id).map(|entry| {
+            entry
+                .text
+                .chars()
+                .skip(attempt.start)
+                .take(attempt.len)
+                .collect()
+        });
+        self.replay = Some(Replay::new(attempt, text));
+    }
+
+    /// A click on the Stats tab: a language row selects it, a run row
+    /// selects *and* replays it (owner: "click on a run and run it").
+    /// Anywhere else, or while a replay is up, a click means nothing.
+    pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen != Screen::Stats || self.replay.is_some() {
+            return;
+        }
+        match hit {
+            Hit::Language(row) => {
+                let rows = self.stats_languages().len().max(1);
+                self.stats_lang = row.min(rows - 1);
+                self.stats_selected = 0;
+            }
+            Hit::Run(row) => {
+                let last = self.stats_runs().len().saturating_sub(1);
+                self.stats_selected = row.min(last);
+                self.open_replay();
+            }
+            Hit::Nothing => {}
+        }
+    }
+
+    /// The wheel over the Stats tab: three runs at a time. Over the replay
+    /// there is nothing to scroll — its text follows the cursor by itself.
+    pub fn on_scroll(&mut self, up: bool) {
+        if self.screen != Screen::Stats || self.replay.is_some() {
+            return;
+        }
+        self.move_stats_run(3, !up);
+    }
+
+    /// The replay's own clock: the event loop hands over the seconds since
+    /// the last frame, so the app still never reads a clock itself.
+    pub fn on_replay_tick(&mut self, dt: f64) {
+        if let Some(replay) = &mut self.replay {
+            replay.tick(dt);
+        }
+    }
+
     /// Stats tab keys: the tab shell (`Tab`, `?`, `q`, `Esc`) plus the two
     /// lists — `←/→` (`h`/`l`) walk the language selector, `↑/↓` (`j`/`k`)
     /// the run list, `PgUp`/`PgDn` ten rows at a time, `Home`/`End` to the
     /// ends.
     fn on_stats_key(&mut self, code: KeyCode) {
+        if self.replay.is_some() {
+            self.on_replay_key(code);
+            return;
+        }
         match code {
             KeyCode::Esc => self.goto_practice(),
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Enter => self.open_replay(),
             KeyCode::Left | KeyCode::Char('h') => self.cycle_stats_lang(false),
             KeyCode::Right | KeyCode::Char('l') => self.cycle_stats_lang(true),
             KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
@@ -680,6 +912,32 @@ impl App {
             KeyCode::Home => self.stats_selected = 0,
             KeyCode::End => self.stats_selected = self.stats_runs().len().saturating_sub(1),
             _ => {}
+        }
+    }
+
+    /// The replay viewer owns the keyboard while it is up: `Space` plays or
+    /// pauses, `+`/`-` step the rate, `End` jumps to the finished run, `Esc`
+    /// closes it back onto the list (whose highlight never moved). The shell
+    /// keys still work, so a viewer is never a trap.
+    fn on_replay_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => self.replay = None,
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('?') => self.goto(Screen::Help),
+            KeyCode::Char('q') => self.should_quit = true,
+            code => {
+                let Some(replay) = &mut self.replay else {
+                    return;
+                };
+                match code {
+                    KeyCode::Char(' ') => replay.toggle(),
+                    KeyCode::Char('+' | '=') => replay.change_speed(true),
+                    KeyCode::Char('-' | '_') => replay.change_speed(false),
+                    KeyCode::End => replay.jump_end(),
+                    _ => {}
+                }
+            }
         }
     }
 

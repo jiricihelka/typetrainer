@@ -20,7 +20,7 @@ explicitly out of scope (owner, 2026-12-18).
 | 1 | `typetrainer-stats::series`: language extraction/rollups, length-weighted EWPM (span 100), running EWPM trend + attempt dots for a day window; pure unit tests | done |
 | 2 | `Screen::Stats` tab shell: tab bar 4 tabs, keys, headline EWPM following the selector, vertical language selector, footer hints; `Overlay::Stats` and its 's' paths removed; render/app tests | done |
 | 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | done |
-| 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | planned |
+| 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | done |
 | 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | planned |
 
 ## Context
@@ -146,12 +146,14 @@ no dep does exactly the length-weighted span-100 rule).
       assert cell symbols present (Braille cluster somewhere in the plot
       rect, title text).
       Landed shape: `App::stats_window(secs) -> (Vec<&Attempt>, until)` —
-      the one place the "last year" window is cut (M4's list cuts it the
-      same way), `ui::render_year_chart` with `GraphType::Line` +
+      the one place the year window is cut (`ui::render_year_chart` is its
+      only client: the run list shows *all* runs of the selected language,
+      owner wording "list of all runs"), `ui::render_year_chart` with
+      `GraphType::Line` +
       `GraphType::Scatter` (0.30 renamed `Point`, see
       `notes/ratatui-0.30.md`), `ui::YEAR_SECS`, and `main` seeding
       `app.now` at startup so the first frame's window is right.
-- [ ] M4: run list (`←/→`/`↑↓`/`j/k`/`Enter`, wheel, fixed-width cols
+- [x] M4: run list (`←/→`/`↑↓`/`j/k`/`Enter`, wheel, fixed-width cols
       `MM-DD hh:mm · title · mode · wpm · acc%`), `Replay` state +
       viewer (styled-slice paragraph from the keylog prefix at `t`,
       progress line `mm:ss / mm:ss · speed`), `run()` passes `dt`,
@@ -160,6 +162,21 @@ no dep does exactly the length-weighted span-100 rule).
       click handler. Tests: replay state machine pure fn (keys→styled
       prefix at t), speed/pause transitions, hit-test fn (row→run id),
       missing-text run says so; render test for the viewer.
+      Landed shape: `Replay`/`Played`/`Hit`/`SPEEDS` in `app.rs`
+      (newest key at a position overwrites an earlier one; a slice char
+      shows the pressed glyph when wrong, `×` on a wrong space);
+      `App::{open_replay, on_replay_key, on_hit, on_scroll,
+      on_replay_tick}` — `on_hit` selects *and* replays a clicked run
+      (owner: "click on a run and run it"), the wheel is three rows,
+      and `goto` drops the replay (it is the Stats tab's own view).
+      `ui::{runs_panel, list_window, replay_lines, draw_replay,
+      stats_hit, row_in, shell_rows, title_of}` — `shell_rows` cuts bar/
+      body/footer so the hit-test sees the geometry `draw` used;
+      `stamp.rs` hand-rolls the `MM-DD hh:mm` / `mm:ss` labels
+      (Hinnant `civil_from_days`, no date dependency). `main.rs`:
+      `MouseCapture` Drop-guard, `Instant`-derived `dt`
+      (`now_unix()` is whole seconds, too coarse), frame-area capture,
+      `Event::Mouse` routing (left-down + wheel only).
 - [ ] M5: help-tab `stats` section (keys + how to read the chart),
       `doc/practice-stats.md` retargeted from overlay to tab (EWPM
       formula paragraph, replay notes, mouse note incl. Shift-select),

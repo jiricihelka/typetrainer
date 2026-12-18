@@ -15,15 +15,20 @@ mod app;
 mod cli;
 mod loader;
 mod persist;
+mod stamp;
 mod ui;
 
 use std::io::{IsTerminal, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{io, process};
 
 use clap::Parser;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::ExecutableCommand;
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
+use ratatui::layout::Rect;
 
 fn main() -> io::Result<()> {
     let cli = cli::Cli::parse();
@@ -276,27 +281,82 @@ fn delete_profile(name: &str, force: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Turns mouse capture on for the session and off again on every exit
+/// path — including `return` from the loop — so a panic or a quit never
+/// leaves the terminal swallowing the user's clicks. Capture is global;
+/// only the Stats tab acts on it (the rest of the app has nothing to
+/// click).
+struct MouseCapture;
+
+impl MouseCapture {
+    fn new() -> Self {
+        // A failure here (no mouse support) only costs the Stats tab its
+        // clicks, never the session.
+        let _ = io::stdout().execute(event::EnableMouseCapture);
+        Self
+    }
+}
+
+impl Drop for MouseCapture {
+    fn drop(&mut self) {
+        let _ = io::stdout().execute(event::DisableMouseCapture);
+    }
+}
+
 fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
+    let _mouse = MouseCapture::new();
     // The event loop, not the app, remembers what is on disk: the app stays
     // I/O-free. Only criteria and source selection are saved — the trial
     // window comes from `--window-words`.
     let mut saved = app.settings();
+    // The last frame's area (mouse hits are resolved against the geometry
+    // that was actually drawn) and the replay's clock source: `now_unix()`
+    // ticks whole seconds, far too coarse for playback.
+    let mut area = Rect::default();
+    let mut last = Instant::now();
     loop {
-        terminal.draw(|frame| ui::draw(frame, app))?;
+        terminal.draw(|frame| {
+            area = frame.area();
+            ui::draw(frame, app);
+        })?;
 
-        // 100 ms poll keeps the elapsed/time-left readouts ticking smoothly.
-        if event::poll(Duration::from_millis(100))?
-            && let Event::Key(key) = event::read()?
-        {
-            if key.kind != KeyEventKind::Press {
-                continue;
+        // 100 ms poll keeps the elapsed/time-left readouts ticking smoothly
+        // and a replay frame-fluent enough to read.
+        if event::poll(Duration::from_millis(100))? {
+            match event::read()? {
+                Event::Key(key) => {
+                    if key.kind != KeyEventKind::Press {
+                        continue;
+                    }
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.code == KeyCode::Char('c')
+                    {
+                        return Ok(());
+                    }
+                    app.on_key(key);
+                }
+                // Presses only: hover and release would repaint on nothing.
+                Event::Mouse(mouse)
+                    if matches!(
+                        mouse.kind,
+                        MouseEventKind::Down(MouseButton::Left)
+                            | MouseEventKind::ScrollUp
+                            | MouseEventKind::ScrollDown
+                    ) =>
+                {
+                    if matches!(mouse.kind, MouseEventKind::Down(_)) {
+                        app.on_hit(ui::stats_hit(app, area, (mouse.column, mouse.row)));
+                    } else {
+                        app.on_scroll(matches!(mouse.kind, MouseEventKind::ScrollUp));
+                    }
+                }
+                _ => {}
             }
-            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-                return Ok(());
-            }
-            app.on_key(key);
         }
         app.on_tick(persist::now_unix());
+        let now = Instant::now();
+        app.on_replay_tick(now.duration_since(last).as_secs_f64());
+        last = now;
         // Persistence hook: a just-finished trial is appended once; a
         // failed write only warns in the footer and never interrupts.
         if let Some(attempt) = app.take_finished_attempt(persist::now_unix())
