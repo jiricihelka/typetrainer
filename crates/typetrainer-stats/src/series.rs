@@ -12,6 +12,8 @@
 //! the crate: "now" enters only through the explicit `since`/`until` of
 //! [`dots`].
 
+use std::borrow::Borrow;
+
 use crate::history::Attempt;
 
 /// The run window the Stats screen headline uses.
@@ -35,11 +37,17 @@ pub fn language_of(text_id: &str) -> &str {
 
 /// Every language present in the log with its run count, sorted by name
 /// — the vertical selector's rows (an `All` pseudo-row is the UI's).
+///
+/// Every entry point here takes `Borrow<Attempt>` so a caller holding
+/// `&[&Attempt]` — the Stats screen filters the log every frame — pays
+/// for the filter, never for cloning keystroke logs.
 #[must_use]
-pub fn languages(attempts: &[Attempt]) -> Vec<(String, usize)> {
+pub fn languages<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for attempt in attempts {
-        *counts.entry(language_of(&attempt.text_id)).or_default() += 1;
+        *counts
+            .entry(language_of(&attempt.borrow().text_id))
+            .or_default() += 1;
     }
     counts
         .into_iter()
@@ -51,10 +59,10 @@ pub fn languages(attempts: &[Attempt]) -> Vec<(String, usize)> {
 /// `None` = empty selection (render an em-dash). The newest-first order
 /// is taken by sorting on `finished_at` (ties keep the caller's order).
 #[must_use]
-pub fn ewpm(attempts: &[Attempt], span: usize) -> Option<f64> {
+pub fn ewpm<'a, A: Borrow<Attempt> + 'a>(attempts: &'a [A], span: usize) -> Option<f64> {
     let span = span.max(1);
     let decay = 2.0 / (f64::from(u32::try_from(span).unwrap_or(u32::MAX)) + 1.0);
-    let mut newest_first = attempts.to_vec();
+    let mut newest_first: Vec<&Attempt> = attempts.iter().map(Borrow::borrow).collect();
     newest_first.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
     let mut weight_sum = 0.0;
     let mut value_sum = 0.0;
@@ -72,8 +80,8 @@ pub fn ewpm(attempts: &[Attempt], span: usize) -> Option<f64> {
 /// pairs, x strictly non-decreasing. One point per attempt; the last
 /// point equals `ewpm(attempts, span)`.
 #[must_use]
-pub fn ewpm_trend(attempts: &[Attempt], span: usize) -> Vec<(i64, f64)> {
-    let mut oldest_first = attempts.to_vec();
+pub fn ewpm_trend<'a, A: Borrow<Attempt> + 'a>(attempts: &'a [A], span: usize) -> Vec<(i64, f64)> {
+    let mut oldest_first: Vec<&Attempt> = attempts.iter().map(Borrow::borrow).collect();
     oldest_first.sort_by_key(|attempt| attempt.finished_at);
     let span = span.max(1);
     oldest_first
@@ -89,10 +97,11 @@ pub fn ewpm_trend(attempts: &[Attempt], span: usize) -> Vec<(i64, f64)> {
 /// The chart's raw dots: attempts finished in `[since, until]` mapped to
 /// `(days since since, wpm)` — the x unit the chart bounds on.
 #[must_use]
-pub fn dots(attempts: &[Attempt], since: i64, until: i64) -> Vec<(f64, f64)> {
+pub fn dots<A: Borrow<Attempt>>(attempts: &[A], since: i64, until: i64) -> Vec<(f64, f64)> {
     const SECS_PER_DAY: f64 = 86_400.0;
     attempts
         .iter()
+        .map(Borrow::borrow)
         .filter(|a| a.finished_at >= since && a.finished_at <= until)
         .map(|a| ((a.finished_at - since) as f64 / SECS_PER_DAY, a.wpm))
         .collect()

@@ -793,84 +793,90 @@ fn a_non_default_profile_names_itself_on_both_panels() {
     );
 }
 
-/// App on a multi-paragraph text with a 32-attempt log (two categories,
-/// one miss so the weakest list has content), stats overlay open.
+/// App on a multi-paragraph text with a 32-attempt log in two languages
+/// (one miss logged too), sitting on the stats tab. Multi-paragraph on
+/// purpose: single-screen fixtures once hid a range panic.
 fn stats_app() -> App {
     let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
     app.attempts = (0..30)
         .map(|i| stored_attempt("books/en/t", 1_000 + i, 30.0 + i as f64, Vec::new()))
         .collect();
     app.attempts.push(stored_attempt(
-        "books/en/t",
+        "books/cs/dva",
         1_040,
         20.0,
-        vec![
-            typetrainer_stats::history::KeyRecord::wrong(1.0, 1, 'x'),
-            typetrainer_stats::history::KeyRecord::correct(2.0, 1),
-        ],
+        vec![typetrainer_stats::history::KeyRecord::wrong(1.0, 1, 'x')],
     ));
     app.attempts
         .push(stored_attempt("songs/en/u", 1_050, 44.0, Vec::new()));
     app.now = 2_000;
-    app.screen = Screen::Config;
-    app.on_key(KeyCode::Char('s').into());
+    app.screen = Screen::Stats;
     app
 }
 
 #[test]
-fn stats_overlay_renders_every_section() {
+fn stats_tab_shows_the_headline_and_the_languages() {
     let app = stats_app();
-    assert_eq!(app.overlay, Overlay::Stats);
-    let screen = lines(&buffer(&app, 100, 40)).join("\n");
-    assert!(screen.contains("wpm by week"), "trend:\n{screen}");
+    let screen = render(&app);
+    assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']),
-        "sparkline drawn:\n{screen}"
+        screen.contains("· all · 32 runs"),
+        "the headline names its scope:\n{screen}"
     );
-    assert!(screen.contains("categories"), "{screen}");
+    assert!(screen.contains("languages"), "{screen}");
     assert!(
-        screen.contains("books") && screen.contains("songs"),
-        "both categories:\n{screen}"
-    );
-    assert!(screen.contains("weakest"), "{screen}");
-    assert!(screen.contains("need"), "rank rows carry need:\n{screen}");
-    assert!(screen.contains("recent attempts"), "{screen}");
-    assert!(
-        screen.contains("44.0 wpm"),
-        "newest run listed first:\n{screen}"
+        screen.contains("▸ all"),
+        "the whole log is the selected first row:\n{screen}"
     );
     assert!(
-        !screen.contains("30.0 wpm"),
-        "only the newest runs are listed:\n{screen}"
+        screen.contains("cs") && screen.contains("en"),
+        "both languages, with counts:\n{screen}"
+    );
+    assert!(screen.contains("year"), "chart panel:\n{screen}");
+    assert!(screen.contains("runs"), "run list panel:\n{screen}");
+    assert!(
+        !screen.contains("no attempts recorded yet"),
+        "a logged-in user is not told to log in:\n{screen}"
     );
 }
 
 #[test]
-fn stats_overlay_scrolls_to_the_bottom() {
+fn stats_tab_keys_walk_the_language_and_the_runs() {
     let mut app = stats_app();
-    let top = lines(&buffer(&app, 100, 24)).join("\n");
-    assert!(top.contains("32 attempts"), "header at the top:\n{top}");
-    assert!(
-        !top.contains("54.0 wpm"),
-        "the oldest listed run is below the fold:\n{top}"
-    );
-    app.on_key(KeyCode::End.into()); // renderer clamps the overshoot
-    let bottom = lines(&buffer(&app, 100, 24)).join("\n");
-    assert!(bottom.contains("54.0 wpm"), "clamped at the end:\n{bottom}");
-    assert!(
-        !bottom.contains("32 attempts"),
-        "the header scrolled out:\n{bottom}"
-    );
+    app.on_key(KeyCode::Right.into());
+    assert_eq!(app.stats_scope(), "cs");
+    let screen = render(&app);
+    assert!(screen.contains("▸ cs"), "the mark follows:\n{screen}");
+    app.on_key(KeyCode::Char('h').into());
+    assert_eq!(app.stats_scope(), "all", "h/l are the arrows");
+    app.on_key(KeyCode::PageDown.into());
+    assert_eq!(app.stats_selected, 10);
+    app.on_key(KeyCode::End.into());
+    assert_eq!(app.stats_selected, 31, "clamped to the last run");
+    app.on_key(KeyCode::Char('l').into());
+    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(app.stats_selected, 0, "a new language starts at its top");
+    app.on_key(KeyCode::Down.into());
+    assert_eq!(app.stats_selected, 0, "and one run cannot be overshot");
+    app.on_key(KeyCode::Esc.into());
+    assert_eq!(app.screen, Screen::Practice, "esc is back to typing");
 }
 
 #[test]
-fn stats_overlay_on_an_empty_log_is_friendly() {
+fn stats_tab_on_an_empty_log_is_friendly() {
     let mut app = app_fixture();
-    app.screen = Screen::Config;
-    app.on_key(KeyCode::Char('s').into());
-    assert_eq!(app.overlay, Overlay::Stats);
+    app.screen = Screen::Stats;
     let screen = render(&app);
     assert!(screen.contains("no attempts recorded yet"), "{screen}");
+    assert!(screen.contains("EWPM —"), "no runs, no number:\n{screen}");
+    app.on_key(KeyCode::End.into());
+    assert_eq!(app.stats_selected, 0, "nothing to select");
+    app.on_key(KeyCode::Right.into());
+    assert_eq!(
+        app.stats_scope(),
+        "all",
+        "the lone row cannot wrap anywhere else"
+    );
 }
 
 #[test]

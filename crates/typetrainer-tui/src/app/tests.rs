@@ -122,9 +122,11 @@ fn tab_walks_the_bar_wrapping_and_pauses_the_clock() {
     press(&mut app, KeyCode::Char('h'));
     assert!(!app.session.is_paused(), "typing runs the clock");
     press(&mut app, KeyCode::Tab); // practice -> config
-    press(&mut app, KeyCode::Tab); // config -> help
-    assert_eq!(app.screen, Screen::Help);
+    press(&mut app, KeyCode::Tab); // config -> stats
+    assert_eq!(app.screen, Screen::Stats);
     assert!(app.session.is_paused(), "any tab but practice pauses");
+    press(&mut app, KeyCode::Tab); // stats -> help
+    assert_eq!(app.screen, Screen::Help);
     press(&mut app, KeyCode::Tab); // help -> practice (wrap)
     assert_eq!(app.screen, Screen::Practice);
     assert!(
@@ -489,75 +491,107 @@ fn restarted_trial_records_again() {
 }
 
 #[test]
-fn stats_overlay_opens_scrolls_and_closes() {
+fn stats_tab_opens_from_config_and_walks_its_lists() {
     let mut app = app();
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.overlay, Overlay::Stats, "s opens stats from config");
-    let total = app.stats.clone().expect("snapshot on open").total;
+    assert_eq!(
+        app.screen,
+        Screen::Stats,
+        "s goes to the stats tab from config"
+    );
+    assert_eq!(app.stats_lang, 0, "the whole log by default");
+    assert_eq!(app.stats_scope(), ALL_LANG);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stats_lang, 0, "a fresh user has one row: `all`");
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('j'));
-    assert_eq!(app.stats_scroll, 2);
-    press(&mut app, KeyCode::PageUp);
-    assert_eq!(app.stats_scroll, 0, "scroll clamps at the top");
-    press(&mut app, KeyCode::Char('q'));
-    assert_eq!(app.overlay, Overlay::None, "q closes the overlay");
-    assert!(!app.should_quit, "and does not quit from inside it");
-    assert_eq!(app.screen, Screen::Config, "back on the config screen");
-    press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.stats_scroll, 0, "reopening rebuilds and resets scroll");
-    assert_eq!(app.stats.as_ref().expect("rebuilt").total, total);
+    press(&mut app, KeyCode::PageDown);
+    assert_eq!(app.stats_selected, 0, "and no runs to highlight");
+    press(&mut app, KeyCode::Char('?'));
+    assert_eq!(app.screen, Screen::Help, "the shell keys work here too");
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(
+        app.screen,
+        Screen::Stats,
+        "the tab bar reaches stats from help"
+    );
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.overlay, Overlay::None, "esc closes too");
+    assert_eq!(app.screen, Screen::Practice, "esc is back to typing");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.screen,
+        Screen::Stats,
+        "practice → config → stats in two tabs"
+    );
+    press(&mut app, KeyCode::Char('q'));
+    assert!(
+        app.should_quit,
+        "q quits from the stats tab like from config"
+    );
 }
 
 #[test]
-fn stats_snapshot_aggregates_the_attempt_log() {
-    use typetrainer_stats::history::KeyRecord;
-
+fn stats_headline_and_list_follow_the_language() {
     let mut app = app();
-    // One miss on the 'h' of "hello world" (text books/en/one), 100 s
-    // before the clock the snapshot will read.
-    app.attempts.push(stored_attempt(
-        "books/en/one",
-        900,
-        40.0,
-        vec![KeyRecord::wrong(2.0, 0, 'x')],
-    ));
-    // The stats overlay reads the *live* model, and a log pushed by
-    // hand only reaches it through the app's own reload path — the one
-    // startup uses after loading the history file.
-    app.set_keyboard(KeyboardProfile::default_us());
-    app.now = 1_000;
+    let mut long_slow = stored_attempt("books/cs/dva", 1_000, 20.0, Vec::new());
+    long_slow.len = 400; // a long run says more about the hands
+    app.attempts
+        .push(stored_attempt("books/en/one", 2_000, 60.0, Vec::new()));
+    app.attempts.push(long_slow);
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
-    let snap = app.stats.clone().expect("snapshot");
-    assert_eq!(snap.total, 1);
-    assert_eq!(snap.trend.len(), TREND_WEEKS);
-    assert_eq!(snap.trend[0].attempts, 1, "finished this week");
-    assert_eq!(snap.categories[0].category, "books");
-    assert_eq!(snap.recent[0].wpm, 40.0);
-    assert!(
-        snap.weakest
-            .iter()
-            .any(|s| s.situation.target == 'h' && s.fail == 1),
-        "the missed h ranks: {:?}",
-        snap.weakest
+
+    assert_eq!(
+        app.stats_languages(),
+        vec![
+            ("all".to_owned(), 2),
+            ("cs".to_owned(), 1),
+            ("en".to_owned(), 1)
+        ],
+        "the pseudo-row first, then the log sorted by name"
     );
+    assert_eq!(
+        app.stats_runs()
+            .iter()
+            .map(|a| a.text_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["books/en/one", "books/cs/dva"],
+        "newest first"
+    );
+    // Length-weighted: the 400-char run out-weighs the short fast one.
+    let all = app.stats_ewpm().expect("two runs");
+    assert!(all < 30.0, "{all} sits near the long run, not the middle");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.stats_selected, 1, "both runs are listable");
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stats_scope(), "cs");
+    assert_eq!(app.stats_ewpm(), Some(20.0), "only the cs run counts now");
+    assert_eq!(app.stats_runs().len(), 1);
+    assert_eq!(
+        app.stats_selected, 0,
+        "the highlight starts over per language"
+    );
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stats_scope(), "en");
+    assert_eq!(app.stats_ewpm(), Some(60.0));
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stats_scope(), ALL_LANG, "the selector wraps");
+    assert_eq!(app.stats_ewpm(), Some(all), "back to the whole log");
 }
 
 #[test]
 fn end_screen_offers_stats_but_typing_still_types() {
     let mut app = app();
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.overlay, Overlay::None, "mid-run s is a keystroke");
+    assert_eq!(app.screen, Screen::Practice, "mid-run s is a keystroke");
     assert_eq!(app.session.pos(), 1, "and it went to the session");
     // The 's' made the first word unsealable, so undo it before typing.
     press(&mut app, KeyCode::Backspace);
     type_str(&mut app, "hello world");
     assert!(app.session.is_finished());
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.overlay, Overlay::Stats, "on the end screen it opens");
+    assert_eq!(app.screen, Screen::Stats, "on the end screen it opens");
 }
 
 #[test]

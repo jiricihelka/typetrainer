@@ -17,8 +17,8 @@ explicitly out of scope (owner, 2026-12-18).
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | `typetrainer-stats::series`: language extraction/rollups, length-weighted EWPM (span 100), running EWPM trend + attempt dots for a day window; pure unit tests | planned |
-| 2 | `Screen::Stats` tab shell: tab bar 4 tabs, keys, headline EWPM following the selector, vertical language selector, footer hints; `Overlay::Stats` and its 's' paths removed; render/app tests | planned |
+| 1 | `typetrainer-stats::series`: language extraction/rollups, length-weighted EWPM (span 100), running EWPM trend + attempt dots for a day window; pure unit tests | done |
+| 2 | `Screen::Stats` tab shell: tab bar 4 tabs, keys, headline EWPM following the selector, vertical language selector, footer hints; `Overlay::Stats` and its 's' paths removed; render/app tests | done |
 | 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | planned |
 | 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | planned |
 | 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | planned |
@@ -112,7 +112,7 @@ no dep does exactly the length-weighted span-100 rule).
 
 ## Steps
 
-- [ ] M1: `crates/typetrainer-stats/src/series.rs` (+ `tests.rs`):
+- [x] M1: `crates/typetrainer-stats/src/series.rs` (+ `tests.rs`):
       `language_of(&Attempt) -> &str` (2nd id segment, `"(none)"` if
       absent), `languages(&[Attempt]) -> Vec<(String, usize)>` (sorted by
       name, counts), `ewpm(&[Attempt], span) -> Option<f64>` (newest
@@ -122,7 +122,7 @@ no dep does exactly the length-weighted span-100 rule).
       of a long run dominates at equal recency; decay favours recent;
       cap at span; empty → None; trend is non-empty iff input is; window
       filters. `cargo test -p typetrainer-stats`.
-- [ ] M2: `Screen::Stats` (TABS 4: practice, config, **stats**, help);
+- [x] M2: `Screen::Stats` (TABS 4: practice, config, **stats**, help);
       `s` → `goto(Screen::Stats)` from practice-finished/config/help,
       `Overlay::Stats` + `draw_stats` overlay + `open_stats` +
       `stats_scroll` deleted (`Overlay::Reco` untouched); headline EWPM +
@@ -130,6 +130,15 @@ no dep does exactly the length-weighted span-100 rule).
       App tests (selection change, headline value via fixture attempts)
       + TestBackend renders incl. multi-paragraph/empty-log fixtures
       (repo gotcha). `cargo test -p typetrainer-tui`.
+      Landed shape: `App::{stats_languages, stats_runs, stats_scope,
+      stats_ewpm}` (`stats_lang == 0` means `ALL_LANG` — every `series`
+      entry point now takes `Borrow<Attempt>` so `stats_runs` returns
+      `Vec<&Attempt>` instead of cloning keylogs per frame),
+      `ALL_LANG = "all"`, and `ui::{stats_layout, StatsRects}` — M3 fills
+      `StatsRects::chart`, M4 fills `runs` and reuses the fn for
+      hit-testing. Keys: `←/→`/`h/l` language (wraps, resets the run
+      highlight), `↑/↓`/`j/k`, `PgUp/PgDn` (10), `Home`/`End`, `?`, `q`,
+      `Esc` → practice.
 - [ ] M3: chart block via `series::*`; new theme roles `chart_dot` +
       `chart_trend` (palette: two hues distinct at both depths — theme
       tests guard); y = `0..=max·1.1` of visible dots, x fixed 365 d with

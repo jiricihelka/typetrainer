@@ -22,7 +22,7 @@ fn a_single_run_is_its_own_average() {
     let one = run("books/en/one", 1_000, 120, 42.5);
     assert_eq!(ewpm(&[one], DEFAULT_SPAN), Some(42.5));
     assert_eq!(
-        ewpm(&[], DEFAULT_SPAN),
+        ewpm(&[] as &[Attempt], DEFAULT_SPAN),
         None,
         "an empty selection renders a dash"
     );
@@ -157,5 +157,5 @@ fn trend_runs_once_through_and_ends_at_the_headline() {
         (trend.last().expect("non-empty").1 - headline).abs() < 1e-9,
         "the trend's last point is the headline"
     );
-    assert_eq!(ewpm_trend(&[], DEFAULT_SPAN).len(), 0);
+    assert_eq!(ewpm_trend(&[] as &[Attempt], DEFAULT_SPAN).len(), 0);
 }

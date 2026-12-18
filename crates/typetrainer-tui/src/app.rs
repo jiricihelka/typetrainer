@@ -11,14 +11,14 @@ use typetrainer_core::select::{
     Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
-use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
 use typetrainer_stats::history::Attempt;
 use typetrainer_stats::keyboard::KeyboardProfile;
-use typetrainer_stats::model::{Model, SituationStat};
+use typetrainer_stats::model::Model;
 use typetrainer_stats::score::{
     self, Candidate, Prefs, TextHistory, TextSituations, band_chars, dominant_factor,
     selection_weights,
 };
+use typetrainer_stats::series::{self, DEFAULT_SPAN};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
@@ -32,8 +32,6 @@ pub enum Overlay {
     None,
     /// The recommendation configuration screen (`f` from the config screen).
     Reco,
-    /// The attempt-log stats view (`s` from config or the end screen).
-    Stats,
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -46,6 +44,9 @@ pub enum Screen {
     Practice,
     /// Config: hotkeys for text/mode/restart/configuration, the run's identity.
     Config,
+    /// Stats: the headline EWPM, the language it was typed in, the year of
+    /// runs and a replay of any one of them. `s` from anywhere lands here.
+    Stats,
     /// Help: how to read the screens — colours, free editing, the finish gate,
     /// the whole key map (the app's only user manual, per root `AGENTS.md`).
     Help,
@@ -53,7 +54,7 @@ pub enum Screen {
 
 impl Screen {
     /// The tabs, left to right in the tab bar.
-    pub const TABS: [Self; 3] = [Self::Practice, Self::Config, Self::Help];
+    pub const TABS: [Self; 4] = [Self::Practice, Self::Config, Self::Stats, Self::Help];
 
     /// The tab's word in the tab bar.
     #[must_use]
@@ -61,6 +62,7 @@ impl Screen {
         match self {
             Self::Practice => "practice",
             Self::Config => "config",
+            Self::Stats => "stats",
             Self::Help => "help",
         }
     }
@@ -71,7 +73,8 @@ impl Screen {
         match self {
             Self::Practice => 0,
             Self::Config => 1,
-            Self::Help => 2,
+            Self::Stats => 2,
+            Self::Help => 3,
         }
     }
 
@@ -82,6 +85,11 @@ impl Screen {
         Self::TABS[(self.index() + if forward { 1 } else { len - 1 }) % len]
     }
 }
+
+/// The Stats selector's first row: every language at once. Not a language
+/// segment, so it can never collide with a real one (`series::languages`
+/// buckets nameless ids under [`typetrainer_stats::series::NO_LANGUAGE`]).
+pub const ALL_LANG: &str = "all";
 
 /// Which half of the configuration overlay the keyboard is on: the gauge
 /// rows or the source chips. `Tab` walks between the two, mirroring the
@@ -193,35 +201,6 @@ fn difficulty_step(mods: KeyModifiers) -> f64 {
     }
 }
 
-/// Weeks of history the stats overlay's trend covers.
-const TREND_WEEKS: usize = 8;
-/// Recent attempts listed on the stats overlay.
-const RECENT_COUNT: usize = 8;
-/// Situations ranked on the stats overlay.
-const WEAKEST_COUNT: usize = 10;
-
-/// Everything the stats overlay shows, rebuilt from the attempt log
-/// every time the overlay opens (the decay cutoffs keep training the
-/// model on the whole log bounded).
-#[derive(Debug, Clone, Default)]
-pub struct StatsSnapshot {
-    /// Weekly WPM trend, newest bucket first (`TREND_WEEKS` buckets).
-    pub trend: Vec<WeekStat>,
-    /// Per-category rollups, most attempts first.
-    pub categories: Vec<CategoryStat>,
-    /// Situations ranked by need (`W + speed_gain·V`), strongest first.
-    pub weakest: Vec<SituationStat>,
-    /// Reference speed `R` (decay-weighted median correct-key latency,
-    /// secs); `None` until enough correct keystrokes exist.
-    pub baseline: Option<f64>,
-    /// Newest finished attempts, newest first (≤ `RECENT_COUNT`).
-    pub recent: Vec<Attempt>,
-    /// Total attempts in the log when the snapshot was taken.
-    pub total: usize,
-    /// Wall time the snapshot was taken (unix secs) — for "how long ago".
-    pub now: i64,
-}
-
 /// One-line explanation of why the recommender chose the current trial
 /// (shown on the results screen when selection ran through the model).
 #[derive(Debug, Clone)]
@@ -273,11 +252,12 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
-    /// The stats overlay content, rebuilt on every `open_stats`.
-    pub stats: Option<StatsSnapshot>,
-    /// Vertical scroll of the stats overlay (the renderer clamps it to
-    /// the visible content, so overshoot is harmless).
-    pub stats_scroll: u16,
+    /// Which language the Stats tab reports: an index into
+    /// [`App::stats_languages`], so `0` is the `all` pseudo-row.
+    pub stats_lang: usize,
+    /// The highlighted row of the Stats tab's run list, within the
+    /// current language (accessors clamp it to the list length).
+    pub stats_selected: usize,
     /// Wall clock at the last tick — the app never reads the clock
     /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
     pub now: i64,
@@ -373,8 +353,8 @@ impl App {
             attempts: Vec::new(),
             warning: None,
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
-            stats: None,
-            stats_scroll: 0,
+            stats_lang: 0,
+            stats_selected: 0,
             now: 0,
             model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
             seqs: TextSituations::default(),
@@ -430,10 +410,10 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
             Overlay::Reco => self.on_reco_key(key),
-            Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
+                Screen::Stats => self.on_stats_key(key.code),
                 Screen::Help => self.on_help_key(key.code),
             },
         }
@@ -487,7 +467,7 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            KeyCode::Char('s') if self.session.is_finished() => self.open_stats(),
+            KeyCode::Char('s') if self.session.is_finished() => self.goto(Screen::Stats),
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -536,7 +516,7 @@ impl App {
                 };
                 self.overlay = Overlay::Reco;
             }
-            KeyCode::Char('s') => self.open_stats(),
+            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -549,7 +529,7 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('s') => self.open_stats(),
+            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -609,48 +589,100 @@ impl App {
             })
     }
 
-    /// Rebuild [`StatsSnapshot`] from the attempt log and open the
-    /// overlay. Training the model on the spot is bounded work (decay
-    /// cutoffs drop stale events), so this stays a cheap key press.
-    fn open_stats(&mut self) {
-        // The overlay reads the *live* model — the same one that drives
-        // selection — so "weakest spots" always show what the next pick
-        // was based on (a fresh `Model::train` here drifted after every
-        // finished trial until restart).
-        let now = self.now as f64;
-        let mut recent = self.attempts.clone();
-        recent.sort_by_key(|a| std::cmp::Reverse(a.finished_at));
-        recent.truncate(RECENT_COUNT);
-        self.stats = Some(StatsSnapshot {
-            trend: aggregate::weekly(&self.attempts, now, TREND_WEEKS),
-            categories: aggregate::by_category(&self.attempts),
-            weakest: self.model.weakest(now, WEAKEST_COUNT),
-            baseline: self.model.baseline(now),
-            recent,
-            total: self.attempts.len(),
-            now: self.now,
-        });
-        self.stats_scroll = 0;
-        self.overlay = Overlay::Stats;
+    /// The Stats selector's rows: [`ALL_LANG`] first, then every language
+    /// in the log with its run count, sorted by name.
+    #[must_use]
+    pub fn stats_languages(&self) -> Vec<(String, usize)> {
+        std::iter::once((ALL_LANG.to_owned(), self.attempts.len()))
+            .chain(series::languages(&self.attempts))
+            .collect()
     }
 
-    /// Stats overlay keys: `q`/`s`/`Esc` close (quitting stays one `q`
-    /// away on the config screen behind), arrows and `j`/`k` scroll.
+    /// The runs the Stats tab shows: the selected language's attempts,
+    /// newest first — the highlighted one is what `Enter` replays. Borrowed
+    /// so a frame costs a filter and a sort, not a copy of every keylog.
+    #[must_use]
+    pub fn stats_runs(&self) -> Vec<&Attempt> {
+        let lang = if self.stats_lang == 0 {
+            None
+        } else {
+            series::languages(&self.attempts)
+                .into_iter()
+                .nth(self.stats_lang - 1)
+                .map(|(name, _)| name)
+        };
+        let mut runs: Vec<&Attempt> = self
+            .attempts
+            .iter()
+            .filter(|attempt| {
+                lang.as_deref()
+                    .is_none_or(|lang| series::language_of(&attempt.text_id) == lang)
+            })
+            .collect();
+        runs.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
+        runs
+    }
+
+    /// The language the Stats tab reports: the selected row's name, or
+    /// [`ALL_LANG`] while the pseudo-row is on it.
+    #[must_use]
+    pub fn stats_scope(&self) -> String {
+        self.stats_languages()
+            .get(self.stats_lang)
+            .map_or_else(|| ALL_LANG.to_owned(), |(name, _)| name.clone())
+    }
+
+    /// The headline: the length-weighted exponential average of the
+    /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
+    /// screen, which renders a dash rather than a zero.
+    #[must_use]
+    pub fn stats_ewpm(&self) -> Option<f64> {
+        series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
+    }
+
+    /// Stats tab keys: the tab shell (`Tab`, `?`, `q`, `Esc`) plus the two
+    /// lists — `←/→` (`h`/`l`) walk the language selector, `↑/↓` (`j`/`k`)
+    /// the run list, `PgUp`/`PgDn` ten rows at a time, `Home`/`End` to the
+    /// ends.
     fn on_stats_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc | KeyCode::Char('q' | 's') => self.overlay = Overlay::None,
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.stats_scroll = self.stats_scroll.saturating_add(1);
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.stats_scroll = self.stats_scroll.saturating_sub(1);
-            }
-            KeyCode::PageDown => self.stats_scroll = self.stats_scroll.saturating_add(5),
-            KeyCode::PageUp => self.stats_scroll = self.stats_scroll.saturating_sub(5),
-            KeyCode::Home => self.stats_scroll = 0,
-            KeyCode::End => self.stats_scroll = u16::MAX / 2, // renderer clamps
+            KeyCode::Esc => self.goto_practice(),
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('?') => self.goto(Screen::Help),
+            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Left | KeyCode::Char('h') => self.cycle_stats_lang(false),
+            KeyCode::Right | KeyCode::Char('l') => self.cycle_stats_lang(true),
+            KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
+            KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
+            KeyCode::PageUp => self.move_stats_run(10, false),
+            KeyCode::PageDown => self.move_stats_run(10, true),
+            KeyCode::Home => self.stats_selected = 0,
+            KeyCode::End => self.stats_selected = self.stats_runs().len().saturating_sub(1),
             _ => {}
         }
+    }
+
+    /// `←/→`: change the language the whole screen reports, wrapping
+    /// through [`ALL_LANG`]. The run list is per-language, so the
+    /// highlight starts again at the top (a fresh context, a fresh focus).
+    fn cycle_stats_lang(&mut self, forward: bool) {
+        let rows = series::languages(&self.attempts).len() + 1;
+        let step = if forward { 1 } else { rows - 1 };
+        self.stats_lang = (self.stats_lang + step) % rows;
+        self.stats_selected = 0;
+    }
+
+    /// `↑/↓`: move the highlighted run, clamped to the runs on screen —
+    /// an empty list stays at 0, so `End` on a fresh log cannot overshoot.
+    fn move_stats_run(&mut self, steps: usize, forward: bool) {
+        let last = self.stats_runs().len().saturating_sub(1);
+        let current = self.stats_selected.min(last);
+        self.stats_selected = if forward {
+            (current + steps).min(last)
+        } else {
+            current.saturating_sub(steps)
+        };
     }
 
     /// Rebuild the session from the current trial text (also used when the

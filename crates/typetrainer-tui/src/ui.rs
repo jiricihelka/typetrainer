@@ -1,7 +1,8 @@
 //! Rendering: one immediate-mode draw per frame, no state kept here.
 //!
 //! A tab shell — bar on top, footer below, one tab in between: `Practice`
-//! (typing), `Config` (the run and its keys) and `Help` (the manual).
+//! (typing), `Config` (the run and its keys), `Stats` (the year of runs
+//! behind the headline EWPM) and `Help` (the manual).
 //! Visual language (modern-TUI inspired): rounded panels, dim labels with
 //! bold values, a progress bar and one-line key hints. The practice view
 //! word-wraps the text; typed characters are correct or wrong, the cursor is
@@ -29,7 +30,7 @@ use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
 };
 use typetrainer_core::trial::TrialMode;
-use typetrainer_stats::aggregate::WeekStat;
+use typetrainer_stats::series::DEFAULT_SPAN;
 
 use crate::app::{App, DraftPanel, Overlay, Screen};
 use crate::ui::theme::Theme;
@@ -62,12 +63,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
         Screen::Practice => draw_practice(frame, app, chunks[1]),
         Screen::Config => draw_config(frame, app, chunks[1]),
+        Screen::Stats => draw_stats(frame, app, chunks[1]),
         Screen::Help => draw_help(frame, app, chunks[1]),
-    }
-    if app.overlay == Overlay::Stats {
-        // Openable from several tabs, so it paints over whichever is up —
-        // but only over the body: the bar and the footer outlive it.
-        draw_stats(frame, app, chunks[1]);
     }
     frame.render_widget(footer(app, chunks[2]), chunks[2]);
     frame.render_widget(tab_bar(app, chunks[0]), chunks[0]);
@@ -177,6 +174,12 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             hint("s", "stats");
             hint("?", "help");
             hint("q", "quit");
+        }
+        (_, Screen::Stats) => {
+            hint("esc", "back to typing");
+            hint("←/→", "language");
+            hint("↑/↓", "runs");
+            hint("?", "help");
         }
         (_, Screen::Help) => {
             hint("esc", "back to typing");
@@ -801,7 +804,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("r", "restart this run"),
         key("f", "recommendation configuration (saved)"),
         key("tab", "criteria ⇄ sources, inside the f screen"),
-        key("s", "stats: trend, weakest spots"),
+        key("s", "stats tab: ewpm, languages, year, runs"),
         key("q", "quit"),
         Line::from(""),
     ];
@@ -850,164 +853,103 @@ fn config_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(" config — esc or enter to type "))
 }
 
-/// The stats overlay (`s`): weekly trend, category rollups, the weakest
-/// situations the model ranks, and the newest attempts — one scrollable
-/// text panel built from [`crate::app::StatsSnapshot`].
+/// The Stats tab (`s`, or `Tab` to it): the headline **EWPM**, the language
+/// it was typed in, the year behind the headline and the runs themselves.
+/// Every number is computed from the stored log as it is drawn
+/// ([`App::stats_runs`]), so a finished run shows up here on the next frame
+/// with no snapshot to invalidate.
 fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
-    frame.render_widget(Clear, area);
-    let rect = centered_rect(74, 22, area);
-    let inner = rect.inner(Margin::new(1, 1));
-    let lines = stats_lines(app);
-    let overflow = u16::try_from(lines.len())
-        .unwrap_or(u16::MAX)
-        .saturating_sub(inner.height);
-    let body = Paragraph::new(lines)
-        .scroll((app.stats_scroll.min(overflow), 0))
-        .block(
-            panel(app).title(" stats ").title(
-                Line::from(" ↑↓/jk/pg scroll · esc close ")
-                    .style(app.theme.muted())
-                    .alignment(Alignment::Right),
-            ),
-        );
-    frame.render_widget(body, rect);
-}
-
-/// The overlay's scrollable content: trend → categories → weakest
-/// situations → recent attempts (sections separated by blank rows).
-fn stats_lines(app: &App) -> Vec<Line<'static>> {
-    let dim = app.theme.muted();
-    let bold = app.theme.value();
-    let head = |text: &str| Line::from(Span::styled(format!(" {text}"), bold));
-    let Some(snap) = &app.stats else {
-        return vec![Line::from(Span::styled(" no attempt log loaded", dim))];
+    let rects = stats_layout(area);
+    frame.render_widget(headline_panel(app), rects.headline);
+    frame.render_widget(languages_panel(app), rects.languages);
+    // The year chart (M3) and the run list (M4) own these two rows; until
+    // then an empty log says so where the list will live.
+    frame.render_widget(panel(app).title(" year "), rects.chart);
+    let runs_body = if app.attempts.is_empty() {
+        Paragraph::new(Line::from(Span::styled(
+            " no attempts recorded yet — finish a run and it lands here",
+            app.theme.muted(),
+        )))
+    } else {
+        Paragraph::default()
     };
-    if snap.total == 0 {
-        return vec![
-            Line::from(Span::styled(" no attempts recorded yet", bold)),
-            Line::from(Span::styled(
-                " finish a run, then press s again — everything shown\n here comes from your own history.",
-                dim,
-            )),
-        ];
-    }
-    let mut lines = vec![Line::from(vec![
-        Span::styled(format!(" {} attempts", snap.total), bold),
-        Span::styled(
-            match snap.baseline {
-                Some(r) => format!(" · reference speed {r:.2} s/key"),
-                None => " · reference speed: keep typing".to_owned(),
-            },
-            dim,
-        ),
-    ])];
-
-    lines.push(Line::from(""));
-    lines.push(head(&format!(
-        "wpm by week — best per week, last {} weeks",
-        snap.trend.len()
-    )));
-    lines.push(trend_sparkline(&snap.trend, dim));
-
-    lines.push(Line::from(""));
-    lines.push(head("categories"));
-    lines.push(Line::from(Span::styled(
-        "  category            tries    best     avg     acc",
-        dim,
-    )));
-    for c in &snap.categories {
-        lines.push(Line::from(format!(
-            "  {:<20} {:>5}  {:>6.1}  {:>6.1}  {:>5.1}%",
-            c.category,
-            c.attempts,
-            c.best_wpm,
-            c.avg_wpm,
-            c.avg_acc * 100.0
-        )));
-    }
-
-    lines.push(Line::from(""));
-    lines.push(head(
-        "weakest situations — need = misses (W) + slowness (V)",
-    ));
-    if snap.weakest.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "  nothing ranked yet — clean fast typing has no weak spots",
-            dim,
-        )));
-    }
-    for s in &snap.weakest {
-        let ratio = s
-            .lat_ratio
-            .map_or_else(|| "  —  ".to_owned(), |r| format!("{r:.1}x"));
-        lines.push(Line::from(vec![
-            Span::styled(format!("  {:<4}", s.situation), bold),
-            Span::styled(
-                format!(
-                    "need {:>6.2}  W {:>6.2}  V {:>5.2}  lat/R {ratio:>5}",
-                    s.need, s.w, s.v
-                ),
-                dim,
-            ),
-        ]));
-    }
-
-    lines.push(Line::from(""));
-    lines.push(head("recent attempts"));
-    for a in &snap.recent {
-        lines.push(Line::from(format!(
-            "  {:>6.1} wpm  {:>5.1}%  {:<8}  {:>4} ago  {}",
-            a.wpm,
-            a.acc * 100.0,
-            a.mode,
-            age_ago(a.finished_at, snap.now),
-            a.text_id
-        )));
-    }
-    lines
+    frame.render_widget(runs_body.block(panel(app).title(" runs ")), rects.runs);
 }
 
-/// One-row block-ramp sparkline of the weekly bests (oldest on the
-/// left, `·` for empty weeks) plus a min/max summary.
-fn trend_sparkline(trend: &[WeekStat], dim: Style) -> Line<'static> {
-    const RAMP: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let max = trend.iter().map(|w| w.best_wpm).fold(0.0_f64, f64::max);
-    if max <= 0.0 {
-        return Line::from(Span::styled("  nothing recorded in this window", dim));
+/// The Stats tab's four regions, computed in one place so the click handler
+/// (M4) hits exactly the geometry the renderer drew.
+#[derive(Debug, Clone, Copy)]
+struct StatsRects {
+    /// The EWPM headline across the top.
+    headline: Rect,
+    /// The vertical language selector, left.
+    languages: Rect,
+    /// The year chart, top right.
+    chart: Rect,
+    /// The run list, bottom right.
+    runs: Rect,
+}
+
+/// `EWPM` / `languages` across the top; chart over runs at the right.
+fn stats_layout(area: Rect) -> StatsRects {
+    let [headline, body] =
+        Layout::vertical([Constraint::Length(3), Constraint::Min(3)]).areas(area);
+    let [languages, right] =
+        Layout::horizontal([Constraint::Length(18), Constraint::Min(16)]).areas(body);
+    let [chart, runs] =
+        Layout::vertical([Constraint::Percentage(55), Constraint::Min(3)]).areas(right);
+    StatsRects {
+        headline,
+        languages,
+        chart,
+        runs,
     }
-    let cells: String = trend
+}
+
+/// The headline: the length-weighted exponential average of the selection's
+/// recent runs. No runs → an em-dash: a `0` would read as "unspeakably
+/// slow", not as "nothing recorded yet".
+fn headline_panel(app: &App) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let runs = app.stats_runs().len();
+    let speed = match app.stats_ewpm() {
+        Some(wpm) => format!("{wpm:.0}"),
+        None => "—".to_owned(),
+    };
+    let scope = app.stats_scope();
+    let window = if runs > DEFAULT_SPAN {
+        format!(" · {scope} · {runs} runs · last {DEFAULT_SPAN}")
+    } else {
+        format!(" · {scope} · {runs} runs")
+    };
+    Paragraph::new(Line::from(vec![
+        Span::styled(" EWPM ", dim),
+        Span::styled(speed, app.theme.value()),
+        Span::styled(window, dim),
+    ]))
+    .block(panel(app).title(" stats "))
+}
+
+/// The selector's rows: `▸` marks the language the rest of the screen
+/// reports, the same mark the tab bar uses, so the choice survives a
+/// monochrome terminal.
+fn languages_panel(app: &App) -> Paragraph<'static> {
+    let rows = app.stats_languages();
+    let dim = app.theme.muted();
+    let lines: Vec<Line<'static>> = rows
         .iter()
-        .rev()
-        .map(|w| {
-            if w.best_wpm <= 0.0 {
-                '·'
-            } else {
-                // `as usize` is safe: the value is clamped to 0..=7.
-                RAMP[(w.best_wpm / max * 7.0).round().clamp(0.0, 7.0) as usize]
-            }
+        .enumerate()
+        .map(|(i, (name, runs))| {
+            let active = i == app.stats_lang;
+            let glyph = if active { "▸" } else { " " };
+            let ink = if active { app.theme.value() } else { dim };
+            Line::from(vec![
+                Span::styled(format!("{glyph} {name:<9}"), ink),
+                Span::styled(format!("{runs:>4}"), dim),
+            ])
         })
         .collect();
-    let weeks = trend.iter().filter(|w| w.attempts > 0).count().max(1);
-    let avg = trend.iter().map(|w| w.avg_wpm).sum::<f64>() / weeks as f64;
-    Line::from(vec![
-        Span::raw(format!("  {cells} ")),
-        Span::styled(format!("best {max:.1} · avg {avg:.1} wpm"), dim),
-    ])
-}
-
-/// Coarse "how long ago" for the recent list (`now` comes with the
-/// snapshot — the app never reads the clock at render time).
-fn age_ago(finished_at: i64, now: i64) -> String {
-    let secs = now.saturating_sub(finished_at).max(0);
-    if secs < 60 {
-        "now".to_owned()
-    } else if secs < 3600 {
-        format!("{}m", secs / 60)
-    } else if secs < 86_400 {
-        format!("{}h", secs / 3600)
-    } else {
-        format!("{}d", secs / 86_400)
-    }
+    Paragraph::new(lines).block(panel(app).title(" languages "))
 }
 
 /// The recommendation configuration screen: the trial window plus the five
