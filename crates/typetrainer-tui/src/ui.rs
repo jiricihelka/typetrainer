@@ -32,7 +32,7 @@ use typetrainer_core::select::{
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
-use crate::app::{App, DraftPanel, Hit, Overlay, Played, Replay, Screen};
+use crate::app::{App, DraftPanel, Hit, Overlay, Played, Replay, Screen, YEAR_SECS};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -1183,37 +1183,35 @@ fn languages_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(" languages "))
 }
 
-/// A year of attempts, in seconds — the chart's window (owner: "up to a
-/// year WPM graph").
-const YEAR_SECS: i64 = 365 * 86_400;
-
-/// One day, in the seconds the attempt log stores.
+/// One day, in the seconds the attempt log stores (the chart's x unit).
 const DAY_SECS: f64 = 86_400.0;
 
-/// The year chart: every attempt of the current selection as a faint dot
-/// at its day and speed, with the bright length-weighted EWPM line through
-/// them. Two series in one `Chart` — the multi-line answer: one is what
-/// happened, the other is what it means, and neither is a third line's
-/// worth of noise. Unnamed datasets keep ratatui's legend away; the title
-/// says what is what (the `render_speed_chart` finding). The line averages
-/// what the axis can show, so it starts at the left edge with the run that
-/// is there rather than with history the chart cannot reach.
+/// The chart panel: every attempt of the current selection inside the
+/// window ([`App::stats_window`] — a year at most, stretched to the data's
+/// span while it is young) as a faint dot at its moment and speed, with
+/// the bright length-weighted EWPM line through them. Two series in one
+/// `Chart` — the multi-line answer: one is what happened, the other is
+/// what it means, and neither is a third line's worth of noise. Unnamed
+/// datasets keep ratatui's legend away; the title says what is what (the
+/// `render_speed_chart` finding). The line averages what the axis can
+/// show, so it starts at the left edge with the run that is there rather
+/// than with history the chart cannot reach.
 fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     let dim = app.theme.muted();
-    let (visible, until) = app.stats_window(YEAR_SECS);
-    let since = until - YEAR_SECS;
+    let (visible, (from, until)) = app.stats_window();
     if visible.is_empty() {
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(" nothing in the last year", dim)))
-                .block(panel(app).title(" year ")),
+            Paragraph::new(Line::from(Span::styled(" no runs in this window", dim)))
+                .block(panel(app).title(" chart ")),
             area,
         );
         return;
     }
-    let dots = series::dots(&visible, since, until);
+    let days = (until - from) as f64 / DAY_SECS;
+    let dots = series::dots(&visible, from, until);
     let trend: Vec<(f64, f64)> = series::ewpm_trend(&visible, DEFAULT_SPAN)
         .into_iter()
-        .map(|(at, ewpm)| ((at - since) as f64 / DAY_SECS, ewpm))
+        .map(|(at, ewpm)| ((at - from) as f64 / DAY_SECS, ewpm))
         .collect();
     let top = dots
         .iter()
@@ -1238,9 +1236,36 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
             .style(app.theme.chart_dot())
             .data(&dots),
     ];
+    let secs = until - from;
+    let window = if secs >= YEAR_SECS {
+        "year".to_owned()
+    } else if secs <= DAY_SECS as i64 {
+        "day".to_owned()
+    } else {
+        format!("{}d", secs / DAY_SECS as i64)
+    };
     let title = match app.stats_ewpm() {
-        Some(ewpm) => format!(" year · {} runs · line EWPM {ewpm:.0} ", visible.len()),
-        None => format!(" year · {} runs ", visible.len()),
+        Some(ewpm) => format!(" {window} · {} runs · line EWPM {ewpm:.0} ", visible.len()),
+        None => format!(" {window} · {} runs ", visible.len()),
+    };
+    // The time axis follows the stretched window: a day or two of fresh
+    // data ticks in hours, a young log in dates, and only a full year
+    // earns the relative `−12m` form again.
+    let mid = from + secs / 2;
+    let x_labels = if secs <= 2 * DAY_SECS as i64 {
+        vec![
+            Span::raw(crate::stamp::hm(from)),
+            Span::raw(crate::stamp::hm(mid)),
+            Span::raw("now"),
+        ]
+    } else if secs < YEAR_SECS {
+        vec![
+            Span::raw(crate::stamp::day(from)),
+            Span::raw(crate::stamp::day(mid)),
+            Span::raw("now"),
+        ]
+    } else {
+        vec![Span::raw("−12m"), Span::raw("−6m"), Span::raw("now")]
     };
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
@@ -1250,8 +1275,8 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
         .x_axis(
             Axis::default()
                 .style(dim)
-                .bounds([0.0, YEAR_SECS as f64 / DAY_SECS])
-                .labels(vec![Span::raw("−12m"), Span::raw("−6m"), Span::raw("now")]),
+                .bounds([0.0, days])
+                .labels(x_labels),
         )
         .y_axis(
             Axis::default()

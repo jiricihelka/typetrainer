@@ -925,10 +925,37 @@ fn stats_year_chart_is_friendly_when_the_year_is_empty() {
     let mut app = stats_app();
     app.now += 400 * 86_400; // the clock moved on, the log did not
     let screen = render(&app);
-    assert!(screen.contains("nothing in the last year"), "{screen}");
+    assert!(screen.contains("no runs in this window"), "{screen}");
     assert!(
         screen.contains("EWPM 45"),
         "the headline still averages the whole log:\n{screen}"
+    );
+}
+
+#[test]
+fn stats_chart_stretches_its_axis_to_young_data() {
+    let mut app = stats_app();
+    app.attempts.clear();
+    app.attempts.push(stored_attempt(
+        "songs/en/fresh",
+        app.now - 3 * 3_600,
+        38.0,
+        Vec::new(),
+    ));
+    let screen = render(&app);
+    assert!(
+        screen.contains(" day "),
+        "a fresh log charts its day:\n{screen}"
+    );
+    assert!(
+        !screen.contains("−12m") && screen.contains("now"),
+        "the year ticks retire while the data is young:\n{screen}"
+    );
+    assert!(
+        screen
+            .chars()
+            .any(|c| ('\u{2800}'..='\u{28ff}').contains(&c)),
+        "the dots still land inside the stretched plot:\n{screen}"
     );
 }
 

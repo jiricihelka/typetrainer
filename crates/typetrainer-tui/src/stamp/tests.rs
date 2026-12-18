@@ -44,3 +44,12 @@ fn the_replay_clock_counts_minutes() {
     assert_eq!(clock(600.0), "10:00");
     assert_eq!(clock(-3.0), " 0:00", "never a negative clock");
 }
+
+#[test]
+fn the_chart_ticks_split_the_stamp() {
+    // 2023-11-14 22:13:20 UTC — the same afternoon as above.
+    assert_eq!(day(1_700_000_000), "11-14");
+    assert_eq!(hm(1_700_000_000), "22:13");
+    assert_eq!(day(0), "01-01");
+    assert_eq!(hm(0), "00:00");
+}

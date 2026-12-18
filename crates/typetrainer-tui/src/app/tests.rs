@@ -540,17 +540,47 @@ fn stats_window_cuts_a_year_and_follows_the_newest_run() {
     app.attempts
         .push(stored_attempt("books/en/old", 10 * day, 10.0, Vec::new()));
     // No clock fed yet: the window ends at the newest run, not in 1970.
-    let (runs, until) = app.stats_window(365 * day);
+    let (runs, (_, until)) = app.stats_window();
     assert_eq!(until, 100 * day);
     assert_eq!(runs.len(), 2, "both runs fit in a year ending today");
     app.now = 400 * day;
-    let (runs, until) = app.stats_window(365 * day);
+    let (runs, (_, until)) = app.stats_window();
     assert_eq!(until, 400 * day, "a fed clock owns the right edge");
     assert_eq!(
         runs.iter().map(|a| a.text_id.as_str()).collect::<Vec<_>>(),
         vec!["books/en/new"],
         "the 390-day gap drops the older run out of the year"
     );
+}
+
+#[test]
+fn stats_window_stretches_to_young_data() {
+    let day = 86_400;
+    let mut app = app();
+    app.now = 1_000 * day;
+    // A log a few hours old gets its own hour on screen, padded up to the
+    // smallest round step — not 365 mostly empty days (owner, round 2).
+    app.attempts.push(stored_attempt(
+        "books/en/a",
+        1_000 * day - 3 * 3_600,
+        40.0,
+        Vec::new(),
+    ));
+    let (runs, (from, until)) = app.stats_window();
+    assert_eq!(
+        (from, until),
+        (999 * day, 1_000 * day),
+        "three hours stretch to one day"
+    );
+    assert_eq!(runs.len(), 1);
+    app.attempts
+        .push(stored_attempt("books/en/b", 990 * day, 30.0, Vec::new()));
+    let (_, (from, _)) = app.stats_window();
+    assert_eq!(until - from, 14 * day, "ten days pad up to the 14d step");
+    app.attempts
+        .push(stored_attempt("books/en/c", 600 * day, 55.0, Vec::new()));
+    let (_, (from, _)) = app.stats_window();
+    assert_eq!(until - from, 365 * day, "the window never exceeds a year");
 }
 
 #[test]

@@ -91,6 +91,30 @@ impl Screen {
 /// buckets nameless ids under [`typetrainer_stats::series::NO_LANGUAGE`]).
 pub const ALL_LANG: &str = "all";
 
+/// One day / one year, in the seconds the attempt log stores.
+pub(crate) const DAY_SECS: i64 = 86_400;
+pub(crate) const YEAR_SECS: i64 = 365 * DAY_SECS;
+
+/// Round window sizes (days) the chart axis snaps up to — `1` so a fresh
+/// log stretches to a day, `365` capping it at a year.
+const WINDOW_DAYS: [i64; 10] = [1, 2, 3, 7, 14, 30, 60, 90, 182, 365];
+
+/// The chart's window `(from, until)` for a log spanning `oldest..=until`:
+/// **up to a year**, but stretched down to the data's own span when the
+/// data is younger (owner: "if not enough data is available, stretch the
+/// time axis") — one hour-old runs fill the screen with hours instead of
+/// 364 empty days. The span is padded up to the next round step
+/// ([`WINDOW_DAYS`]) so the axis ends on a tick worth naming.
+fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
+    let span = (until - oldest).clamp(DAY_SECS, YEAR_SECS);
+    let padded = WINDOW_DAYS
+        .iter()
+        .map(|days| days * DAY_SECS)
+        .find(|&unit| unit >= span)
+        .unwrap_or(YEAR_SECS);
+    (until - padded, until)
+}
+
 /// What a mouse press on the Stats tab was aimed at, already resolved to a
 /// row of the app's own lists by [`crate::ui::stats_hit`]: the geometry
 /// lives with the renderer, the meaning lives here.
@@ -797,24 +821,24 @@ impl App {
             .map_or_else(|| ALL_LANG.to_owned(), |(name, _)| name.clone())
     }
 
-    /// The selection inside the last `secs` of the log, newest first, with
-    /// the window's right edge: `(runs, until)`. "Now" is the app's clock,
-    /// or the newest run when the clock has not been fed yet — a year
-    /// ending in 1970 is not a year of anything. The chart and the run list
-    /// both ask for this, so the window exists once.
+    /// The chart's selection: the runs inside its window, and the window's
+    /// `(from, until)`. The window is [`chart_window`] — a year at most,
+    /// stretched to the log's span while the data is young. The right edge
+    /// is the app's clock, or the newest run when the clock has not been
+    /// fed yet — a year ending in 1970 is not a year of anything.
     #[must_use]
-    pub fn stats_window(&self, secs: i64) -> (Vec<&Attempt>, i64) {
+    pub fn stats_window(&self) -> (Vec<&Attempt>, (i64, i64)) {
         let all = self.stats_runs();
         let until = all
             .first()
-            .map_or(0, |attempt| attempt.finished_at)
-            .max(self.now);
-        let since = until - secs;
+            .map_or(self.now, |attempt| attempt.finished_at.max(self.now));
+        let oldest = all.last().map_or(until, |attempt| attempt.finished_at);
+        let (from, until) = chart_window(oldest, until);
         let runs = all
             .into_iter()
-            .filter(|attempt| attempt.finished_at >= since && attempt.finished_at <= until)
+            .filter(|attempt| attempt.finished_at >= from && attempt.finished_at <= until)
             .collect();
-        (runs, until)
+        (runs, (from, until))
     }
 
     /// The headline: the length-weighted exponential average of the

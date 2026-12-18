@@ -58,6 +58,21 @@ pub fn stamp(stamp: i64) -> String {
     format!("{month:02}-{day:02} {hour:02}:{minute:02}")
 }
 
+/// `MM-DD` — the chart's date ticks (the run-list stamp without the time).
+#[must_use]
+pub fn day(stamp: i64) -> String {
+    let (_, month, day, ..) = civil(stamp);
+    format!("{month:02}-{day:02}")
+}
+
+/// `hh:mm` — the chart's ticks when the window is shorter than a day or
+/// two and dates would repeat.
+#[must_use]
+pub fn hm(stamp: i64) -> String {
+    let (_, _, _, hour, minute) = civil(stamp);
+    format!("{hour:02}:{minute:02}")
+}
+
 /// `mm:ss` — the replay's clock (runs are minutes, not hours).
 #[must_use]
 pub fn clock(secs: f64) -> String {
