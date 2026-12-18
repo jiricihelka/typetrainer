@@ -124,7 +124,9 @@ whitespace keystroke like space: it writes a line break while a run is live.
 `Ctrl-D` ends a *time trial* — but only a clean one. The config tab (where
 the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
-`f` recommendation configuration (esc applies and saves) · `s` stats ·
+`f` recommendation configuration (esc applies and saves; inside it `tab`
+walks criteria ⇄ sources and `k` switches the prose · code profile) ·
+`s` stats ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
 manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
 text. Nothing is silently refused while a run is live, and a run ends only

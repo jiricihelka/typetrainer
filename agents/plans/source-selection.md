@@ -18,7 +18,7 @@ Ends the state where `app.filter` exists but nothing in the app can change it.
 | 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | done |
 | 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | done |
 | 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | done |
-| 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | planned |
+| 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | done |
 
 ## Context
 
@@ -90,7 +90,7 @@ None. `serde`/`serde_json` are already core dependencies; no flake change, no
 - [x] M4: the prose · code switch (a key, not a mouse-only affordance), with
       the row labels reading the same in both; screenshots of both profiles
       through the pipeline from `plans/ui-modern.md` M1.
-- [ ] M5: `doc/recommendation-config.md` gains the sources tab and the two
+- [x] M5: `doc/recommendation-config.md` gains the sources tab and the two
       profiles (and says plainly why code needs its own), `doc/architecture.md`
       key map, `agents/todos/backlog.md`, index entries, then
       `cargo fmt --all --check` · `clippy --workspace --all-targets
