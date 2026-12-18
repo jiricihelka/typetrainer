@@ -105,6 +105,9 @@ pub struct Theme {
     chart_speed: Ink,
     chart_avg: Ink,
     chart_dot: Ink,
+    table_date: Ink,
+    table_tag: Ink,
+    table_slice: Ink,
 }
 
 impl Theme {
@@ -124,6 +127,11 @@ impl Theme {
     const CHART_SPEED: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
     const CHART_AVG: Ink = Ink::new((249, 226, 175), Color::Yellow); // f9e2af
     const CHART_DOT: Ink = Ink::new((108, 112, 134), Color::DarkGray); // 6c7086
+    // The runs table's column accents: quiet hues, one per column family,
+    // never louder than the wpm value they sit beside.
+    const TABLE_DATE: Ink = Ink::new((116, 199, 236), Color::Blue); // 74c7ec
+    const TABLE_TAG: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
+    const TABLE_SLICE: Ink = Ink::new((225, 178, 190), Color::Red); // e1b2be
 
     /// Palette for the terminal this process is attached to.
     #[must_use]
@@ -149,6 +157,9 @@ impl Theme {
             chart_speed: Self::CHART_SPEED,
             chart_avg: Self::CHART_AVG,
             chart_dot: Self::CHART_DOT,
+            table_date: Self::TABLE_DATE,
+            table_tag: Self::TABLE_TAG,
+            table_slice: Self::TABLE_SLICE,
         }
     }
 
@@ -244,6 +255,26 @@ impl Theme {
         Style::new().fg(self.chart_dot.at(self.depth))
     }
 
+    /// The runs table's date column: a soft blue, quiet under the headline.
+    #[must_use]
+    pub const fn table_date(&self) -> Style {
+        Style::new().fg(self.table_date.at(self.depth))
+    }
+
+    /// The runs table's language and kind columns: a sage accent, the same
+    /// family as the chart's speed trace.
+    #[must_use]
+    pub const fn table_tag(&self) -> Style {
+        Style::new().fg(self.table_tag.at(self.depth))
+    }
+
+    /// The runs table's slice column: a dusty rose, distinct from both the
+    /// green tags and the blue dates at every depth.
+    #[must_use]
+    pub const fn table_slice(&self) -> Style {
+        Style::new().fg(self.table_slice.at(self.depth))
+    }
+
     /// A value standing out from its label: text, bold.
     #[must_use]
     pub const fn value(&self) -> Style {
@@ -278,6 +309,23 @@ mod tests {
         for depth in [Depth::Truecolour, Depth::Ansi16] {
             let th = Theme::at(depth);
             let roles = [th.ok().fg, th.error().fg, th.warn().fg, th.accent().fg];
+            for (i, a) in roles.iter().enumerate() {
+                assert!(a.is_some(), "a role must name a colour");
+                for b in &roles[i + 1..] {
+                    assert_ne!(a, b, "{depth:?} collides {a:?} with {b:?}");
+                }
+            }
+        }
+    }
+
+    /// The three runs-table column accents must stay tellable apart, at both
+    /// depths: the table's colour coding is decoration, but three columns in
+    /// one colour would be no coding at all.
+    #[test]
+    fn the_table_accents_are_distinct_at_both_depths() {
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            let roles = [th.table_date().fg, th.table_tag().fg, th.table_slice().fg];
             for (i, a) in roles.iter().enumerate() {
                 assert!(a.is_some(), "a role must name a colour");
                 for b in &roles[i + 1..] {

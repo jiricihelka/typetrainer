@@ -520,9 +520,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 34 rows: 32 content lines since the drill-down joined the manual
-    // (2026-12-18), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 34, area));
+    // 35 rows: 33 content lines since the runs-table note joined the
+    // manual (round 4), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 35, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -907,28 +907,15 @@ fn config_panel(app: &App) -> Paragraph<'static> {
 /// with no snapshot to invalidate.
 fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
-    frame.render_widget(headline_panel(app), rects.headline);
-    frame.render_widget(selector_panel(app), rects.languages);
-    render_year_chart(frame, app, rects.chart);
-    frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
-    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
-    // Dialogs (round 3, owner: "the dialog darkens the rest of the
-    // screen"): the page is always drawn, and the top layer dims the body
-    // and floats its own window over it. The headline and the escape
-    // strip stay lit — they are how you leave.
-    let faint = app.theme.faint().fg.unwrap_or(Color::DarkGray);
+    // The two full-body views (round 4, owner: "the show text page should
+    // be a separate page … the old page should not peek through"): while
+    // one of them is on top the stats page is not drawn at all — the view
+    // owns the body, and only the escape strip stays under it, because it
+    // is how you leave.
     match app.top_layer() {
-        Some(Layer::Menu {
-            finished_at, item, ..
-        }) => {
-            dim_region(frame.buffer_mut(), rects.body, faint);
-            draw_run_menu(frame, app, rects.right, *finished_at, *item);
-        }
         Some(Layer::Replay(replay)) => {
-            dim_region(frame.buffer_mut(), rects.body, faint);
-            let modal = rects.body.inner(Margin::new(2, 1));
-            frame.render_widget(Clear, modal);
-            draw_replay(frame, app, replay, modal);
+            frame.render_widget(Clear, rects.body);
+            draw_replay(frame, app, replay, rects.body);
         }
         Some(Layer::Viewer {
             text_id,
@@ -937,9 +924,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             slice,
             scroll,
         }) => {
-            dim_region(frame.buffer_mut(), rects.body, faint);
-            let modal = rects.body.inner(Margin::new(2, 1));
-            frame.render_widget(Clear, modal);
+            frame.render_widget(Clear, rects.body);
             draw_viewer(
                 frame,
                 app,
@@ -948,11 +933,33 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
                 meta.as_ref(),
                 *slice,
                 *scroll,
-                modal,
+                rects.body,
             );
         }
-        _ => {}
+        _ => {
+            frame.render_widget(headline_panel(app), rects.headline);
+            frame.render_widget(selector_panel(app), rects.languages);
+            render_year_chart(frame, app, rects.chart);
+            frame.render_widget(
+                runs_panel(app, rects.runs.height, rects.runs.width),
+                rects.runs,
+            );
+            // The run menu is the one dialog that dims (round 3, owner:
+            // "the dialog darkens the rest of the screen"). The popup is
+            // drawn after the dim pass and keeps its full brightness, and
+            // its border is one shade brighter than the rules elsewhere
+            // so it separates from the darkened page (round 4).
+            if let Some(Layer::Menu {
+                finished_at, item, ..
+            }) = app.top_layer()
+            {
+                let faint = app.theme.faint().fg.unwrap_or(Color::DarkGray);
+                dim_region(frame.buffer_mut(), rects.body, faint);
+                draw_run_menu(frame, app, rects.right, *finished_at, *item);
+            }
+        }
     }
+    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
 }
 
 /// Darken everything already drawn inside `area`: each painted cell keeps
@@ -1043,7 +1050,24 @@ fn list_window(len: usize, rows: u16, selected: usize) -> (usize, usize) {
 /// column heading: when it happened, its language and kind, what text was
 /// typed and in what mode, which slice, how fast and how clean. The count
 /// rides the border so the list never loses a row to it.
-fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
+///
+/// The fixed columns keep their widths (the constants below, shared by
+/// heading and rows); the text column takes everything `width` still has
+/// to give, so on a wide terminal a long title shows in full (round 4).
+/// The columns are colour-coded with the theme's quiet accents — blue
+/// dates, sage tags, rose slices — while mode and accuracy stay grey and
+/// the wpm keeps the value ink.
+fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
+    // Column widths, shared by the heading and the rows so they stay in
+    // one grid. 67 is what the fixed columns, their separators, the text
+    // column's own separator and the two panel borders cost.
+    const LANG: usize = 4;
+    const KIND: usize = 8;
+    const MODE: usize = 6;
+    const SLICE: usize = 9;
+    const WPM: usize = 5;
+    const ACC: usize = 5;
+    const OVERHEAD: u16 = 67;
     let th = &app.theme;
     let runs = app.stats_runs();
     if runs.is_empty() {
@@ -1053,17 +1077,18 @@ fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
         )))
         .block(panel(app).title(" runs "));
     }
+    let text = usize::from(width.saturating_sub(OVERHEAD)).max(8);
     // The heading and the rows share these columns exactly.
     let heading = Line::from(vec![
         Span::raw("  "),
         Span::styled(format!("{:<16} ", "date"), th.faint()),
-        Span::styled(format!("{:<4} ", "lang"), th.faint()),
-        Span::styled(format!("{:<8} ", "kind"), th.faint()),
-        Span::styled(format!("{:<12} ", "text"), th.faint()),
-        Span::styled(format!("{:<6} ", "mode"), th.faint()),
-        Span::styled(format!("{:<11} ", "slice"), th.faint()),
-        Span::styled(format!("{:>5} ", "wpm"), th.faint()),
-        Span::styled("  acc", th.faint()),
+        Span::styled(format!("{:<LANG$} ", "lang"), th.faint()),
+        Span::styled(format!("{:<KIND$} ", "kind"), th.faint()),
+        Span::styled(format!("{:<text$} ", "text"), th.faint()),
+        Span::styled(format!("{:<MODE$} ", "mode"), th.faint()),
+        Span::styled(format!("{:<SLICE$} ", "slice"), th.faint()),
+        Span::styled(format!("{:>WPM$} ", "wpm"), th.faint()),
+        Span::styled(format!("{:>ACC$}", "acc"), th.faint()),
     ]);
     let (first, count) = list_window(runs.len(), height.saturating_sub(3), app.stats_selected);
     let mut lines = vec![heading];
@@ -1080,27 +1105,27 @@ fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
                 Line::from(vec![
                     Span::styled(
                         format!("{mark} {} ", crate::stamp::stamp(attempt.finished_at)),
-                        if active { th.accent() } else { th.muted() },
+                        if active { th.accent() } else { th.table_date() },
                     ),
                     Span::styled(
-                        format!("{:<4} ", series::language_of(&attempt.text_id)),
-                        th.muted(),
+                        format!("{:<LANG$} ", series::language_of(&attempt.text_id)),
+                        th.table_tag(),
                     ),
                     Span::styled(
-                        format!("{:<8} ", series::category_of(&attempt.text_id)),
-                        th.muted(),
+                        format!("{:<KIND$} ", series::category_of(&attempt.text_id)),
+                        th.table_tag(),
                     ),
                     Span::styled(
                         format!(
-                            "{:<12} ",
-                            ellipsize(title_of(&attempt.text_id).to_owned(), 12)
+                            "{:<text$} ",
+                            ellipsize(title_of(&attempt.text_id).to_owned(), text)
                         ),
                         ink,
                     ),
-                    Span::styled(format!("{:<6} ", attempt.mode), th.muted()),
-                    Span::styled(format!("{slice:<11} "), th.muted()),
-                    Span::styled(format!("{:>5.1} ", attempt.wpm), ink),
-                    Span::styled(format!("{:>5.1}%", attempt.acc * 100.0), th.muted()),
+                    Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
+                    Span::styled(format!("{slice:<SLICE$} "), th.table_slice()),
+                    Span::styled(format!("{:>WPM$.1} ", attempt.wpm), ink),
+                    Span::styled(format!("{:>ACC$.1}%", attempt.acc * 100.0), th.muted()),
                 ])
             }),
     );
@@ -1126,9 +1151,13 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let title = Line::from(vec![
         Span::raw(" replay · "),
         Span::styled(title_of(&replay.text_id).to_owned(), th.muted()),
+        // Where the run came from, so the own-page view (round 4) says
+        // more than its title once the stats page is gone behind it.
         Span::styled(
             format!(
-                " · {} / {} · {rate}×{} ",
+                " · {} · {} · {} / {} · {rate}×{} ",
+                series::language_of(&replay.text_id),
+                series::category_of(&replay.text_id),
                 crate::stamp::clock(replay.at()),
                 crate::stamp::clock(replay.duration()),
                 if replay.playing { "" } else { " · paused" }
@@ -1397,8 +1426,13 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
 /// The selector column: at the root the `all` pseudo-row, the languages
 /// and the `texts` row; in the drill-down, the level below the one in
 /// scope. `▸` marks the active row, the same mark the tab bar uses, so the
-/// choice survives a monochrome terminal.
+/// choice survives a monochrome terminal. The label is padded to a fixed
+/// width and the run count sits flush with the panel's right edge, so the
+/// counts form one right-aligned column (round 4).
 fn selector_panel(app: &App) -> Paragraph<'static> {
+    // The 40-column panel has 38 inner columns: one for the mark, one
+    // space, this label width, four for the count.
+    const LABEL: usize = 32;
     let rows = app.selector_rows();
     let selected = app.selector_selected();
     let dim = app.theme.muted();
@@ -1415,11 +1449,11 @@ fn selector_panel(app: &App) -> Paragraph<'static> {
                     l.clone()
                 }
                 SelectorRow::Texts => "texts ▸".to_owned(),
-                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), 26),
-                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), 26),
+                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), LABEL),
+                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
             };
             Line::from(vec![
-                Span::styled(format!("{glyph} {label:<26}"), ink),
+                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
                 Span::styled(format!("{runs:>4}"), dim),
             ])
         })
@@ -1473,7 +1507,16 @@ fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, it
         })
         .collect();
     let title = format!(" run {} · enter ", crate::stamp::stamp(finished_at));
-    frame.render_widget(Paragraph::new(lines).block(panel(app).title(title)), area);
+    frame.render_widget(
+        Paragraph::new(lines).block(
+            panel(app)
+                .title(title)
+                // One shade above the rules: the page behind is dimmed to
+                // `faint`, and a `rule` border would sit right in it.
+                .border_style(app.theme.muted()),
+        ),
+        area,
+    );
 }
 
 /// The plain text view (owner round 2: "Show text" and "Show slice" just
@@ -2027,6 +2070,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("←/→ lists · ↑/↓ runs · enter menus a run · o drills the row"),
         note("menu: replay · text info · slice info · show text · show slice"),
         note("text page: text + slice rows — ←/→ switches · esc pops one layer"),
+        note("runs table: text fills the width · colours split the columns"),
         note("replay: space play/pause · -/+ speed · end · esc back"),
         Line::from(""),
         head("texts"),

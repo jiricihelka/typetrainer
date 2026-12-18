@@ -155,6 +155,9 @@ fn every_token_in_the_palette_survives_both_depths() {
             th.gauge_track(),
             th.chart_speed(),
             th.chart_avg(),
+            th.table_date(),
+            th.table_tag(),
+            th.table_slice(),
             th.value(),
             th.mistake(),
             th.wrong_block(),
@@ -572,10 +575,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 38 rows: the whole manual panel (34 since the drill-down joined it,
-    // 2026-12-18) plus the tab bar and footer must fit for the bottom
-    // lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 38)).join("\n");
+    // 39 rows: the whole manual panel (35 since the runs-table line
+    // joined it, round 4) plus the tab bar and footer must fit for the
+    // bottom lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 39)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -1283,6 +1286,99 @@ fn stats_run_list_shows_every_run_newest_first() {
 }
 
 #[test]
+fn the_selector_counts_stand_in_one_right_aligned_column() {
+    let app = stats_app();
+    let buf = buffer(&app, 100, 26);
+    // The selector panel is 40 wide: a mark, a space, a label padded to
+    // 32, and the count flush with the right edge — so every count's
+    // last digit sits on the same column (round 4).
+    assert_eq!(
+        buf[(38, 6)].symbol(),
+        "2",
+        "the `all` row's 32 ends at the panel's right edge"
+    );
+    assert_eq!(buf[(37, 6)].symbol(), "3");
+    assert_eq!(
+        buf[(38, 8)].symbol(),
+        "1",
+        "the `cs` row's single digit shares the column"
+    );
+    assert_eq!(buf[(37, 8)].symbol(), " ", "and nothing spills to its left");
+}
+
+#[test]
+fn the_text_column_fills_the_rest_of_the_row() {
+    let mut app = stats_app();
+    app.attempts.push(stored_attempt(
+        "books/en/a-story-about-the-night-castle-and-its-moonlight",
+        2_000_000_000,
+        61.0,
+        Vec::new(),
+    ));
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(
+        screen.contains("night-castle-a…"),
+        "a long title reaches deep into the row before the ellipsis:\n{screen}"
+    );
+    // Byte offsets would lie (`…` and `▸` are multibyte): compare columns
+    // as character counts.
+    let whole_at = |needle: &str| {
+        screen
+            .lines()
+            .find(|line| line.contains(needle))
+            .map(|line| {
+                line[..line.find(" whole ").expect("the mode column")]
+                    .chars()
+                    .count()
+            })
+    };
+    let long = whole_at("61.0 ").expect("the long row is on screen");
+    let short = whole_at("44.0 ").expect("the short row is on screen");
+    assert_eq!(
+        long, short,
+        "the fixed columns hold their place behind any title"
+    );
+    assert!(
+        long > 45,
+        "the text column outgrew the old 12 cells:\n{screen}"
+    );
+}
+
+#[test]
+fn the_runs_columns_wear_quiet_colour_accents() {
+    let mut app = stats_app();
+    app.theme = Theme::at(Depth::Truecolour);
+    let buf = buffer(&app, 140, 26);
+    // The panel starts at x 40; its first row is y 17 (active), the next
+    // y 18. Column starts inside the row: date 3, lang 60, kind 65, mode
+    // 108, slice 115, acc's last cell 135.
+    assert_eq!(
+        fg(&buf, 43, 17),
+        app.theme.accent().fg,
+        "the active row's date keeps the accent"
+    );
+    assert_eq!(
+        fg(&buf, 43, 18),
+        app.theme.table_date().fg,
+        "inactive dates wear the soft blue, not grey"
+    );
+    assert_eq!(fg(&buf, 60, 18), app.theme.table_tag().fg, "lang");
+    assert_eq!(fg(&buf, 65, 18), app.theme.table_tag().fg, "kind");
+    assert_eq!(
+        fg(&buf, 115, 18),
+        app.theme.table_slice().fg,
+        "slice in dusty rose"
+    );
+    assert_eq!(fg(&buf, 108, 18), app.theme.muted().fg, "mode stays grey");
+    assert_eq!(fg(&buf, 135, 18), app.theme.muted().fg, "acc stays grey");
+    assert_eq!(
+        fg(&buf, 126, 18),
+        app.theme.text().fg,
+        "the wpm keeps the row's value ink"
+    );
+}
+
+#[test]
 fn stats_run_list_scrolls_to_keep_the_highlight_visible() {
     let mut app = stats_app();
     let top = lines(&buffer(&app, 140, 26)).join("\n");
@@ -1373,6 +1469,10 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
         screen.contains("[space]"),
         "the footer carries the viewer's keys:\n{screen}"
     );
+    assert!(
+        !screen.contains("▸ all") && !screen.contains("date"),
+        "the replay is its own page: the stats list stays hidden:\n{screen}"
+    );
     app.on_key(KeyCode::Char(' ').into());
     let screen = render(&app);
     assert!(screen.contains("paused"), "space pauses:\n{screen}");
@@ -1410,7 +1510,7 @@ fn dim_region_dresses_painted_cells_in_the_quietest_ink() {
 }
 
 #[test]
-fn the_viewer_floats_over_the_page_and_shows_the_metadata() {
+fn the_text_page_is_its_own_page_and_shows_the_metadata() {
     let mut app = stats_app();
     app.stats_selected = 2; // the newest books/en/t run — installed
     app.on_key(KeyCode::Enter.into()); // the menu
@@ -1418,10 +1518,11 @@ fn the_viewer_floats_over_the_page_and_shows_the_metadata() {
         app.on_key(KeyCode::Down.into()); // to "show text"
     }
     app.on_key(KeyCode::Enter.into());
-    let screen = lines(&buffer(&app, 100, 20)).join("\n");
+    let buf = buffer(&app, 100, 20);
+    let screen = lines(&buf).join("\n");
     assert!(
         screen.contains(" text · t "),
-        "the viewer is a modal:\n{screen}"
+        "the page names the text it shows:\n{screen}"
     );
     assert!(
         screen.contains("Ada Lovelace · 1843 · cc0-1.0 · books · #fixture"),
@@ -1431,14 +1532,17 @@ fn the_viewer_floats_over_the_page_and_shows_the_metadata() {
         screen.contains("Show text"),
         "the escape stack still names the view at the bottom:\n{screen}"
     );
-    // The modal leaves the page standing beside it — the selector panel's
-    // border is still ink on the far left, where a full-body viewer used
-    // to erase everything.
-    let buf = buffer(&app, 100, 20);
+    // Round 4: the stats page is not drawn behind this view at all —
+    // nothing of it may peek through. The escape strip's root crumb is
+    // allowed to read "All runs"; the page's own pieces are not.
+    assert!(
+        !screen.contains("▸ all") && !screen.contains("date"),
+        "no selector, no runs heading:\n{screen}"
+    );
     assert_eq!(
         buf[(0, 5)].symbol(),
-        "╭",
-        "the dimmed page peeks out:\n{screen}"
+        " ",
+        "the selector's corner is clean paper:\n{screen}"
     );
 }
 

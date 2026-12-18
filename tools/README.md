@@ -53,6 +53,11 @@ junk to it, and the stats screen looks the same on every run.
 - Inside typetrainer, `Space` and `Enter` both write a whitespace gap while a run
   is live, but `Enter` also means *next text* on the end screen — so tapes seal
   a line break with `Space` and reserve `Enter` for advancing.
+- **Arrows through `Type` are unreliable**: `Type "Right"` moves the selector,
+  but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
+  (verified against a live menu, M13). Where a tape must move a selection,
+  prefer the keys the app binds as literals — `j` / `k` walk the run menu,
+  `h` / `l` the drill-down.
 - `vhs validate <tape>` only parses; a tape can validate and still fail at run
   time (that is how the theme syntax bit us). The real check is the PNG.
 - `Env <NAME> <value>` sets the PTY's environment, which the typed command

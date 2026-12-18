@@ -1,5 +1,5 @@
-# typetrainer — the stats tab (`s`) with history, its run menu, and a
-# run replay.
+# typetrainer — the stats tab (`s`) with history, its run menu, a run
+# replay and the show-text page.
 #
 # Two finished runs are typed first (one fast, one slow at 320 ms/char so
 # there is something to watch mid-replay), because the tab is only worth
@@ -39,13 +39,25 @@ Enter
 Sleep 0.4s
 Screenshot "target/screenshots/13-menu.png"
 
-# Pick replay (the first item) and catch it mid-keystroke.
+# Pick replay (the first item) and catch it mid-keystroke. The replay is
+# its own page now: the list does not stand behind it.
 Enter
 Sleep 1.4s
 Screenshot "target/screenshots/13-replay.png"
 
-# Esc pops one layer each: replay, menu, list; then out of the tab to
-# config, where q quits.
+# Esc pops the replay; `jjj` walks to "show text" (VHS `Type` sends the
+# letters, and `j` is the menu's vim-down). The page is its own now:
+# metadata under the title, nothing of the stats screen visible.
+Escape
+Sleep 0.3s
+Type "jjj"
+Sleep 0.4s
+Enter
+Sleep 0.5s
+Screenshot "target/screenshots/13-showtext.png"
+
+# Esc pops one layer each: the text page, the menu, the tab; then the
+# way out to config, where q quits.
 Escape
 Sleep 0.3s
 Escape
