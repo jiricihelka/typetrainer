@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: active
+Status: implemented 2026-12-18 (M1–M10) — branch awaits owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -26,7 +26,7 @@ explicitly out of scope (owner, 2026-12-18).
 | 7 | Round 2 · navigation stack: `Layer`/`TreeLevel`/`Scope`, breadcrumb bar replacing the EWPM headline (clickable), `Esc`/`←` pop one layer, root `texts` row, By-Texts drill (category ▸ language ▸ text ▸ slice) scoping chart + run list | done |
 | 8 | Round 2 · run menu: Enter/click on a run opens an actions popup — replay · text info · slice info · show text · show slice — each an action that *pushes* a layer (keyboard + mouse) | done |
 | 9 | Round 2 · text/slice viewer: wrapped text, the run's slice highlighted, keys + wheel scroll | done |
-| 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | planned |
+| 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | done |
 
 ## Context
 

@@ -46,5 +46,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/source-selection.md` | MERGED 2026-12-18 (PR #2): source-selection plan/log — sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch | 1 | 2026-12-18 |
 | `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
 | `plans/profiles.md` | PLAN **done** 2026-12-18 on `feat/profiles` (6/6): `-p/--profile` isolated data+config roots, `$TYPETRAINER_ROOT` layout root, `list-profiles`/`delete-profile`, create-prompt, file-override refusal — awaits owner review/merge | 0 | — |
-| `plans/improved-statistics.md` | PLAN done 2026-12-18 on `feat/improved-statistics` (stacked on profiles, M1–M5 done, awaiting review): Stats main tab — EWPM headline, language selector, year chart, run list, keystroke replay, mouse | 0 | — |
+| `plans/improved-statistics.md` | PLAN done 2026-12-18 on `feat/improved-statistics` (stacked on profiles, M1–M10 done, awaiting review): Stats main tab — EWPM headline, adaptive chart, breadcrumb + drill-down tree, run menu, replay/text viewers, mouse | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

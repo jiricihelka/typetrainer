@@ -46,11 +46,16 @@ Format: `- [ ] item` — check off when done, add date when finished.
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
   awaits review + merge; rebase onto `main` after the
   history-binary merge lands. `plans/improved-statistics.md` implemented
-  2026-12-18 on `feat/improved-statistics`, stacked on profiles (5/5: Stats
-  main tab — length-weighted EWPM headline, vertical language selector,
-  year chart of dots + EWPM line, run list, keystroke replay viewer, mouse
-  clicks + wheel; `typetrainer-stats::series`, `stamp.rs`, `doc/stats-tab.md`,
-  tape `13-stats`) — awaits review + merge; merge order history-binary →
+  2026-12-18 on `feat/improved-statistics`, stacked on profiles (10/10:
+  round 1 — Stats main tab, length-weighted EWPM headline, language
+  selector, year chart of dots + EWPM line, run list, keystroke replay
+  viewer, mouse (`series`, `stamp.rs`, `13-stats`); round 2 — adaptive
+  chart window (≤ 1y stretched to the data span), breadcrumb location bar,
+  stack-based nav (`Esc` pops one layer), By-Texts drill-down category ▸
+  language ▸ text ▸ slice, five-item run menu (replay · text info · slice
+  info · show text · show slice), text/slice viewer, `o` drills a
+  selector row; tape `14-drilldown`, `doc/stats-tab.md` reworked) —
+  awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:

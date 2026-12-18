@@ -20,4 +20,7 @@ Sleep 0.8s
 Screenshot "target/screenshots/06-stats.png"
 
 Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
 Type "q"

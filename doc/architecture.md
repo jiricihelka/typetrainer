@@ -68,9 +68,12 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     stack, mode cycling, caps-lock heuristic, clock expiry in `on_tick`.
     `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
     tab but `Practice` pauses the session clock — it stays frozen until the
-    first keystroke back in practice. The `Replay` viewer is the Stats tab's
-    own view: the event loop feeds it a frame-derived `dt`, and leaving the
-    tab drops it.
+    first keystroke back in practice. The Stats tab owns a **layer stack**
+    (`nav`): breadcrumb layers of a drill-down tree, the run menu, the
+    keystroke replay and the plain text viewer each push a layer, `esc`
+    pops exactly one, and the deepest tree layer scopes the chart and the
+    run list. The event loop feeds the replay a frame-derived `dt`;
+    leaving the tab drops the whole stack.
   - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
     alone), rounded panels with a stats row (dim labels, bold values) and a
     `Gauge` progress bar, and one footer on every tab — key caps
@@ -92,10 +95,14 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    an EWPM headline, a vertical language selector, a year chart (faint run
-    dots plus the EWPM line) over a run list, and a keystroke replay viewer
-    (`doc/stats-tab.md`) — and is the only tab that honours the mouse
-    (`ui::stats_hit` shares its layout so a click hits what was drawn);
+    a clickable breadcrumb location bar over the scoped EWPM line, a
+    context-following selector column (languages at the root, the tree's
+    next level while drilled), a chart whose window is up to a year
+    stretched down to the data's span while young (faint run dots plus the
+    EWPM line), the scoped run list, a five-item run menu popup, and the
+    replay / plain-text viewers (`doc/stats-tab.md`) — and is the only tab
+    that honours the mouse (`ui::stats_hit` shares its layout so a click
+    hits what was drawn — crumbs, selector rows, runs, menu items);
     overlays (all tested via `TestBackend`).
 
 ## Data and profiles
@@ -172,9 +179,11 @@ the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats (tab: `←/→` language · `↑/↓` runs · `enter` replays a run —
-`space` play/pause, `-`/`+` speed, `end` to the end; clicks and the wheel
-work here only · `esc` back to typing) ·
+`s` stats (tab: `←/→` lists · `↑/↓` runs · `enter` menus a run — replay ·
+text info · slice info · show text · show slice — · `o` drills the
+highlighted row down the category ▸ language ▸ text ▸ slice tree ·
+`space` play/pause, `-`/`+` speed in a replay; clicks and the wheel work
+here only · `esc` pops one layer, `esc` at the root is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
 manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
 text. Nothing is silently refused while a run is live, and a run ends only

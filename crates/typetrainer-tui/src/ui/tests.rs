@@ -572,9 +572,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 36 rows: the manual grew the stats section (2026-12-18) and the
-    // palette line sits at its bottom.
-    let screen = lines(&buffer(&app, 100, 36)).join("\n");
+    // 38 rows: the whole manual panel (34 since the drill-down joined it,
+    // 2026-12-18) plus the tab bar and footer must fit for the bottom
+    // lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 38)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -590,6 +591,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     assert!(
         screen.contains("space play/pause"),
         "the replay keys are in the manual:\n{screen}"
+    );
+    assert!(
+        screen.contains("esc pops one layer"),
+        "the drill-down rules are in the manual:\n{screen}"
     );
     assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
     assert!(
@@ -782,13 +787,13 @@ fn a_non_default_profile_names_itself_on_both_panels() {
     // only a named one inserts `profile <name> · ` before the path.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 32)).join("\n");
+    let screen = lines(&buffer(&app, 100, 38)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 32)).join("\n");
+    let screen = lines(&buffer(&app, 100, 38)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
         "help must say which dataset the run touches: {screen}"

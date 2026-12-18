@@ -176,11 +176,13 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("?", "help");
         }
         None => {
+            // Shorter caps than the drilled layers: the root line has the
+            // most hints and the footer's right half must keep its space.
             hint("esc", "back to typing");
             hint("←/→", "language");
             hint("↑/↓", "runs");
-            hint("enter", "run menu");
-            hint("o", "open texts");
+            hint("enter", "menu");
+            hint("o", "open");
             hint("?", "help");
         }
     }
@@ -518,9 +520,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 32 rows: 30 content lines since the stats section joined the manual
+    // 34 rows: 32 content lines since the drill-down joined the manual
     // (2026-12-18), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 32, area));
+    frame.render_widget(help_panel(app), centered_rect(72, 34, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -1893,8 +1895,11 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),
-        note("year chart: faint dots are runs, the line is the ewpm"),
-        note("←/→ language · ↑/↓ runs · enter or click replays a run"),
+        note("chart: faint dots are runs, the line is the ewpm — up to a year"),
+        note("crumbs » All runs > Texts > … mark the scope · click pops to it"),
+        note("←/→ lists · ↑/↓ runs · enter menus a run · o drills the row"),
+        note("menu: replay · text info · slice info · show text · show slice"),
+        note("drill: category ▸ language ▸ text ▸ slice — esc pops one layer"),
         note("replay: space play/pause · -/+ speed · end · esc back"),
         Line::from(""),
         head("texts"),
