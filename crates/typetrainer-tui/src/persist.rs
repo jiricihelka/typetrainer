@@ -77,6 +77,27 @@ pub fn now_unix() -> i64 {
 /// path is exactly what it was before profiles existed.
 pub const DEFAULT_PROFILE: &str = "default";
 
+/// Profile name rule (plan `profiles`): non-empty `[A-Za-z0-9_-]+`. The
+/// charset excludes `.` `..` and `/` by construction, so a valid name is
+/// always exactly one directory under `profiles/`, never a traversal.
+/// Used as clap `value_parser` in `cli` (a bad name is a usage error, exit
+/// 2) and here to tell real profile directories apart from foreign ones
+/// when the layout is scanned (lives in `persist` so the dependency
+/// direction stays `cli -> persist`).
+pub fn valid_profile_name(name: &str) -> Result<String, String> {
+    let clean = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if clean {
+        Ok(name.to_owned())
+    } else {
+        Err(format!(
+            "'{name}' must be non-empty and use only a-z, A-Z, 0-9, '_' or '-'"
+        ))
+    }
+}
+
 /// The data directory — root of the profile layout: `$TYPETRAINER_ROOT`
 /// wins outright (it IS the dir, no `typetrainer/` subdir appended), else
 /// `$XDG_DATA_HOME/typetrainer`, else `$HOME/.local/share/typetrainer`;
@@ -96,6 +117,24 @@ fn data_root(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
             .map(|home| PathBuf::from(home).join(".local/share"))?,
     };
     Some(dir.join("typetrainer"))
+}
+
+/// The data directory from the real environment — root of the whole
+/// profile layout, `None` = no data dir is configured anywhere. The
+/// profile-management subcommands (plan `profiles`, M5) resolve through
+/// the layout alone; the file/dir overrides never apply to them.
+#[must_use]
+pub fn data_dir() -> Option<PathBuf> {
+    data_root(|key| std::env::var_os(key))
+}
+
+/// A profile's root directory from the real environment: the default
+/// profile is the data dir itself, every other name `profiles/<name>`
+/// inside it (present or not — the root is lazy, created by the first
+/// write, so existence is what makes a profile real).
+#[must_use]
+pub fn profile_root_for(profile: &str) -> Option<PathBuf> {
+    profile_root(|key| std::env::var_os(key), profile)
 }
 
 /// A profile's private root (plan `profiles`): the default profile IS the
@@ -597,6 +636,9 @@ pub fn export_lab(
         summary,
     })
 }
+
+mod summary;
+pub use summary::{profile_summaries, profile_summary_at};
 
 #[cfg(test)]
 mod tests;

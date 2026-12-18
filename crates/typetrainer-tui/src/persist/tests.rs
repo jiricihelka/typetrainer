@@ -852,3 +852,55 @@ fn a_root_run_needs_no_xdg_or_home() {
         "one variable places any profile anywhere, data dir or not"
     );
 }
+
+#[test]
+fn summaries_list_default_first_then_named_alphabetically() {
+    let root = TempStore::new("sumroot");
+    let on = |secs: i64| {
+        let mut a = attempt("books/en/one");
+        a.finished_at = secs;
+        a
+    };
+    append_store(&root.0.join("history"), &on(1_766_000_000)).expect("default run 1");
+    append_store(&root.0.join("history"), &on(1_767_000_000)).expect("default run 2");
+    append_store(&root.0.join("profiles/drill/history"), &on(1_766_500_000)).expect("drill run");
+    std::fs::create_dir_all(root.0.join("profiles/alpha")).expect("empty profile");
+    std::fs::create_dir_all(root.0.join("profiles/bad.name")).expect("foreign dir");
+    std::fs::write(root.0.join("profiles/stray.txt"), "x").expect("foreign file");
+    let got = profile_summaries(&root.0);
+    let names: Vec<&str> = got.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["default", "alpha", "drill"],
+        "default first, named sorted, non-profiles ignored"
+    );
+    assert_eq!(got[0].runs, 2);
+    assert_eq!(got[0].first.as_deref(), Some("2025-12-17"), "UTC days");
+    assert_eq!(got[0].last.as_deref(), Some("2025-12-29"));
+    assert_eq!(
+        got[1],
+        summary::ProfileSummary {
+            name: "alpha".to_owned(),
+            runs: 0,
+            first: None,
+            last: None,
+        },
+        "a profile without runs is still listed"
+    );
+    assert_eq!(got[2].runs, 1);
+    assert_eq!(got[2].first, got[2].last, "one run: first == last");
+}
+
+#[test]
+fn summaries_never_migrate_a_legacy_log() {
+    let root = TempStore::new("sumlegacy");
+    std::fs::create_dir_all(&root.0).expect("data root");
+    write_v1(&root.0.join("history.jsonl"), &[attempt("books/en/one")]);
+    let got = profile_summaries(&root.0);
+    assert_eq!(
+        got[0].runs, 0,
+        "listing is read-only: the app migrates, not ls"
+    );
+    assert!(root.0.join("history.jsonl").exists(), "the log stays put");
+    assert!(!root.0.join("history.jsonl.v1.bak").exists());
+}

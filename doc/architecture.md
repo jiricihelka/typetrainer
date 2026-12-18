@@ -120,6 +120,17 @@ escape hatches that ignore the profile layout — combined with an explicit
 profile's files across two roots. Help and config panels name the active
 profile next to the store path (plan `profiles`).
 
+Managing them from the CLI: `typetrainer list-profiles` prints every profile
+with its run count and first/last run date; `typetrainer delete-profile
+<name>` prints the same summary and removes the profile root after you type
+its name to confirm (`-f` skips prompts, for scripts; `default` is the data
+dir itself and cannot be deleted — `--reset-history` is the wipe). Starting
+with an explicit `-p <name>` that does not exist yet asks *create it? [y/N]*
+on a terminal — a non-terminal run creates (a script passed the name on
+purpose) and `-f` never asks. The subcommands take no session flags and work
+through the profile layout, honouring `$TYPETRAINER_ROOT` (plan `profiles`,
+M5/M6).
+
 ## Corpus format
 
 ```
