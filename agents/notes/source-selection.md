@@ -1,7 +1,6 @@
 # Plan: Source selection and per-kind recommendations
 
-Status: done 2026-12-18 — all five milestones on `feat/source-selection`,
-awaiting owner review + merge (move to `notes/` after merging)
+Status: **merged** 2026-12-18 (PR #2) — plan + log, kept as history
 Created: 2026-12-16
 
 ## Goal

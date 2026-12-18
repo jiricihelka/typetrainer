@@ -31,10 +31,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `plans/ui-modern.md` M1 (VHS screenshots) ✅ → `plans/edit-model.md` (free
   editing, finish gate, keystroke progress, corpus section tags) ✅ →
   `plans/ui-modern.md` M2–M5 (theme tokens, tab shell, gauges, restyle) ✅ →
-  `plans/source-selection.md` ✅ 5/5 — now on `feat/source-selection`, cut
-  from main after practice-stats merged (PR #1); owner OK'd that branch
-  2026-12-18 — awaits review + merge. Corpus tags audited against the kind
-  rule: the bundled corpus reads clean as-is, no retags (2026-12-18). The
+  `plans/source-selection.md` ✅ 5/5 — merged 2026-12-18 as PR #2 (branch
+  cut from main after practice-stats merged; owner OK'd that branch
+  2026-12-18). Corpus tags audited against the kind
+  rule: the bundled corpus reads clean as-is, no retags (2026-12-18).
+  `plans/history-binary.md` (binary store, one file per day) is now
+  implemented on `feat/history-binary`. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,

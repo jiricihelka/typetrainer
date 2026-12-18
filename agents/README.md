@@ -43,6 +43,6 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/practice-stats.md` | ACTIVE PLAN: `feat/practice-stats` — M1–M4 done, branch awaits review/merge; reduction-lab decision + tuning protocol in `doc/practice-stats.md` | 0 | — |
 | `plans/ui-modern.md` | PLAN: VHS screenshot pipeline **done** (M1: `tools/`, 7 tapes, images reviewed); then theme tokens, tab shell, criteria gauges, whole-app restyle | 1 | 2026-12-16 |
 | `plans/edit-model.md` | PLAN **done** 2026-12-17 (`feat/practice-stats`): free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section tags; the replay property is a test | 1 | 2026-12-17 |
-| `plans/source-selection.md` | PLAN **done** 2026-12-18 on `feat/source-selection` (5/5): sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch — awaits owner review/merge | 1 | 2026-12-18 |
-| `plans/history-binary.md` | PLAN (draft, implementation held for source-selection merge): history store — versioned binary append rows, one file per UTC day; v1 jsonl read once, renamed `.v1.bak` | 0 | — |
+| `notes/source-selection.md` | MERGED 2026-12-18 (PR #2): source-selection plan/log — sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch | 1 | 2026-12-18 |
+| `plans/history-binary.md` | PLAN **active** since 2026-12-18 (source-selection merged): history store — versioned binary append rows, one file per UTC day; v1 jsonl read once, renamed `.v1.bak` | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

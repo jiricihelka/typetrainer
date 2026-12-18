@@ -1,7 +1,7 @@
 # Plan: History binary store
 
-Status: draft — implementation **held** until `feat/source-selection` is
-reviewed and merged (owner ruling, 2026-12-18)
+Status: **active** — `feat/source-selection` merged 2026-12-18 (PR #2),
+implementation started on `feat/history-binary`
 Created: 2026-12-18
 
 ## Goal
@@ -105,10 +105,10 @@ above is all the calendar the store needs.
 
 ## Notes / open questions
 
-- **Start only after `feat/source-selection` merges** (owner, 2026-12-18);
-  rebase this branch onto the moved-up `main` before M1 — both branches
-  touch `persist.rs`/`persist/tests.rs`, in different areas, so the rebase
-  should be near-trivial.
+- **Source-selection merged 2026-12-18 (PR #2)**; branch rebased onto the
+  moved-up `main` (only `agents/README.md` overlapped). Both branches
+  touched `persist.rs`/`persist/tests.rs`, in different areas, and the
+  rebase confirmed the overlap was index-only.
 - `.bin` as the extension is a naming call, nothing depends on it.
 - `parse_log`/`encode_line` stay exported (the v1 reader is part of the
   public story: backups can always be re-imported by restoring the `.bak`).
