@@ -36,7 +36,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   2026-12-18). Corpus tags audited against the kind
   rule: the bundled corpus reads clean as-is, no retags (2026-12-18).
   `plans/history-binary.md` implemented 2026-12-18 on `feat/history-binary`
-  (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge. The
+  (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge.
+  `plans/profiles.md` implemented 2026-12-18 on `feat/profiles`, stacked on
+  history-binary (3/3: `-p/--profile` roots under `<data>/profiles/<name>/`,
+  clap-validated names, `-p` + env override refused at exit 2, panels name a
+  non-default profile) — awaits review + merge; rebase onto `main` after the
+  history-binary merge lands. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
