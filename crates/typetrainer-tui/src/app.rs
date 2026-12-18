@@ -632,6 +632,26 @@ impl App {
             .map_or_else(|| ALL_LANG.to_owned(), |(name, _)| name.clone())
     }
 
+    /// The selection inside the last `secs` of the log, newest first, with
+    /// the window's right edge: `(runs, until)`. "Now" is the app's clock,
+    /// or the newest run when the clock has not been fed yet — a year
+    /// ending in 1970 is not a year of anything. The chart and the run list
+    /// both ask for this, so the window exists once.
+    #[must_use]
+    pub fn stats_window(&self, secs: i64) -> (Vec<&Attempt>, i64) {
+        let all = self.stats_runs();
+        let until = all
+            .first()
+            .map_or(0, |attempt| attempt.finished_at)
+            .max(self.now);
+        let since = until - secs;
+        let runs = all
+            .into_iter()
+            .filter(|attempt| attempt.finished_at >= since && attempt.finished_at <= until)
+            .collect();
+        (runs, until)
+    }
+
     /// The headline: the length-weighted exponential average of the
     /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
     /// screen, which renders a dash rather than a zero.

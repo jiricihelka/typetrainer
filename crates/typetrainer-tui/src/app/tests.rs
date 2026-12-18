@@ -532,6 +532,28 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
 }
 
 #[test]
+fn stats_window_cuts_a_year_and_follows_the_newest_run() {
+    let day = 86_400;
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/new", 100 * day, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("books/en/old", 10 * day, 10.0, Vec::new()));
+    // No clock fed yet: the window ends at the newest run, not in 1970.
+    let (runs, until) = app.stats_window(365 * day);
+    assert_eq!(until, 100 * day);
+    assert_eq!(runs.len(), 2, "both runs fit in a year ending today");
+    app.now = 400 * day;
+    let (runs, until) = app.stats_window(365 * day);
+    assert_eq!(until, 400 * day, "a fed clock owns the right edge");
+    assert_eq!(
+        runs.iter().map(|a| a.text_id.as_str()).collect::<Vec<_>>(),
+        vec!["books/en/new"],
+        "the 390-day gap drops the older run out of the year"
+    );
+}
+
+#[test]
 fn stats_headline_and_list_follow_the_language() {
     let mut app = app();
     let mut long_slow = stored_attempt("books/cs/dva", 1_000, 20.0, Vec::new());

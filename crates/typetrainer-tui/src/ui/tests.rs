@@ -793,23 +793,34 @@ fn a_non_default_profile_names_itself_on_both_panels() {
     );
 }
 
-/// App on a multi-paragraph text with a 32-attempt log in two languages
-/// (one miss logged too), sitting on the stats tab. Multi-paragraph on
-/// purpose: single-screen fixtures once hid a range panic.
+/// App on a multi-paragraph text with a 32-attempt log spread over the last
+/// year in two languages (one miss logged too), sitting on the stats tab.
+/// Multi-paragraph and a spread-out log on purpose: single-screen fixtures
+/// once hid a range panic, and a log inside one hour hides a chart that
+/// plots nothing.
 fn stats_app() -> App {
+    const DAY: i64 = 86_400;
+    let now = 2_000_000_000;
     let mut app = app_on("aa bb\n\ncc dd\n\nee ff");
     app.attempts = (0..30)
-        .map(|i| stored_attempt("books/en/t", 1_000 + i, 30.0 + i as f64, Vec::new()))
+        .map(|i| {
+            stored_attempt(
+                "books/en/t",
+                now - (31 - i) * 10 * DAY,
+                30.0 + i as f64,
+                Vec::new(),
+            )
+        })
         .collect();
     app.attempts.push(stored_attempt(
         "books/cs/dva",
-        1_040,
+        now - 2 * DAY,
         20.0,
         vec![typetrainer_stats::history::KeyRecord::wrong(1.0, 1, 'x')],
     ));
     app.attempts
-        .push(stored_attempt("songs/en/u", 1_050, 44.0, Vec::new()));
-    app.now = 2_000;
+        .push(stored_attempt("songs/en/u", now - DAY, 44.0, Vec::new()));
+    app.now = now;
     app.screen = Screen::Stats;
     app
 }
@@ -860,6 +871,57 @@ fn stats_tab_keys_walk_the_language_and_the_runs() {
     assert_eq!(app.stats_selected, 0, "and one run cannot be overshot");
     app.on_key(KeyCode::Esc.into());
     assert_eq!(app.screen, Screen::Practice, "esc is back to typing");
+}
+
+#[test]
+fn stats_tab_charts_the_year_of_runs() {
+    let app = stats_app();
+    let screen = render(&app);
+    assert!(screen.contains(" year "), "the chart panel:\n{screen}");
+    assert!(
+        screen.contains("line EWPM"),
+        "the title names the line:\n{screen}"
+    );
+    assert!(
+        screen.contains("−12m") && screen.contains("now"),
+        "the x axis spans a year:\n{screen}"
+    );
+    assert!(
+        screen
+            .chars()
+            .any(|c| ('\u{2800}'..='\u{28ff}').contains(&c)),
+        "braille marks drawn somewhere in the plot:\n{screen}"
+    );
+}
+
+#[test]
+fn stats_year_chart_plots_only_its_own_window() {
+    let mut app = stats_app();
+    // One run 400 days back: it still counts in the headline, but there
+    // is no room for it on a year-wide axis.
+    app.attempts.push(stored_attempt(
+        "books/en/old",
+        app.now - 400 * 86_400,
+        90.0,
+        Vec::new(),
+    ));
+    let screen = render(&app);
+    assert!(
+        screen.contains("· 32 runs · line EWPM"),
+        "the ancient run is outside the chart:\n{screen}"
+    );
+}
+
+#[test]
+fn stats_year_chart_is_friendly_when_the_year_is_empty() {
+    let mut app = stats_app();
+    app.now += 400 * 86_400; // the clock moved on, the log did not
+    let screen = render(&app);
+    assert!(screen.contains("nothing in the last year"), "{screen}");
+    assert!(
+        screen.contains("EWPM 45"),
+        "the headline still averages the whole log:\n{screen}"
+    );
 }
 
 #[test]

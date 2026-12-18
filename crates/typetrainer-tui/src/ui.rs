@@ -30,7 +30,7 @@ use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
 };
 use typetrainer_core::trial::TrialMode;
-use typetrainer_stats::series::DEFAULT_SPAN;
+use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
 use crate::app::{App, DraftPanel, Overlay, Screen};
 use crate::ui::theme::Theme;
@@ -862,9 +862,9 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
     frame.render_widget(headline_panel(app), rects.headline);
     frame.render_widget(languages_panel(app), rects.languages);
-    // The year chart (M3) and the run list (M4) own these two rows; until
-    // then an empty log says so where the list will live.
-    frame.render_widget(panel(app).title(" year "), rects.chart);
+    render_year_chart(frame, app, rects.chart);
+    // The run list (M4) owns the last row; until then an empty log says
+    // so where it will live.
     let runs_body = if app.attempts.is_empty() {
         Paragraph::new(Line::from(Span::styled(
             " no attempts recorded yet — finish a run and it lands here",
@@ -950,6 +950,85 @@ fn languages_panel(app: &App) -> Paragraph<'static> {
         })
         .collect();
     Paragraph::new(lines).block(panel(app).title(" languages "))
+}
+
+/// A year of attempts, in seconds — the chart's window (owner: "up to a
+/// year WPM graph").
+const YEAR_SECS: i64 = 365 * 86_400;
+
+/// One day, in the seconds the attempt log stores.
+const DAY_SECS: f64 = 86_400.0;
+
+/// The year chart: every attempt of the current selection as a faint dot
+/// at its day and speed, with the bright length-weighted EWPM line through
+/// them. Two series in one `Chart` — the multi-line answer: one is what
+/// happened, the other is what it means, and neither is a third line's
+/// worth of noise. Unnamed datasets keep ratatui's legend away; the title
+/// says what is what (the `render_speed_chart` finding). The line averages
+/// what the axis can show, so it starts at the left edge with the run that
+/// is there rather than with history the chart cannot reach.
+fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
+    let dim = app.theme.muted();
+    let (visible, until) = app.stats_window(YEAR_SECS);
+    let since = until - YEAR_SECS;
+    if visible.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(" nothing in the last year", dim)))
+                .block(panel(app).title(" year ")),
+            area,
+        );
+        return;
+    }
+    let dots = series::dots(&visible, since, until);
+    let trend: Vec<(f64, f64)> = series::ewpm_trend(&visible, DEFAULT_SPAN)
+        .into_iter()
+        .map(|(at, ewpm)| ((at - since) as f64 / DAY_SECS, ewpm))
+        .collect();
+    let top = dots
+        .iter()
+        .chain(trend.iter())
+        .map(|p| p.1)
+        .fold(0.0_f64, f64::max);
+    let y_max = (top * 1.1).max(10.0);
+    let y_labels = vec![
+        Span::raw("0"),
+        Span::raw(format!("{:.0}", y_max / 2.0)),
+        Span::raw(format!("{y_max:.0}")),
+    ];
+    let datasets = vec![
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(app.theme.chart_trend())
+            .data(&trend),
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Scatter)
+            .style(app.theme.chart_dot())
+            .data(&dots),
+    ];
+    let title = match app.stats_ewpm() {
+        Some(ewpm) => format!(" year · {} runs · line EWPM {ewpm:.0} ", visible.len()),
+        None => format!(" year · {} runs ", visible.len()),
+    };
+    let chart = Chart::new(datasets)
+        .block(Block::default().title(Line::from(vec![
+            Span::raw(title),
+            Span::styled("· dots are runs ", dim),
+        ])))
+        .x_axis(
+            Axis::default()
+                .style(dim)
+                .bounds([0.0, YEAR_SECS as f64 / DAY_SECS])
+                .labels(vec![Span::raw("−12m"), Span::raw("−6m"), Span::raw("now")]),
+        )
+        .y_axis(
+            Axis::default()
+                .style(dim)
+                .bounds([0.0, y_max])
+                .labels(y_labels),
+        );
+    frame.render_widget(chart, area);
 }
 
 /// The recommendation configuration screen: the trial window plus the five

@@ -19,7 +19,7 @@ explicitly out of scope (owner, 2026-12-18).
 | --- | --- | --- |
 | 1 | `typetrainer-stats::series`: language extraction/rollups, length-weighted EWPM (span 100), running EWPM trend + attempt dots for a day window; pure unit tests | done |
 | 2 | `Screen::Stats` tab shell: tab bar 4 tabs, keys, headline EWPM following the selector, vertical language selector, footer hints; `Overlay::Stats` and its 's' paths removed; render/app tests | done |
-| 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | planned |
+| 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | done |
 | 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | planned |
 | 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | planned |
 
@@ -139,12 +139,18 @@ no dep does exactly the length-weighted span-100 rule).
       hit-testing. Keys: `←/→`/`h/l` language (wraps, resets the run
       highlight), `↑/↓`/`j/k`, `PgUp/PgDn` (10), `Home`/`End`, `?`, `q`,
       `Esc` → practice.
-- [ ] M3: chart block via `series::*`; new theme roles `chart_dot` +
+- [x] M3: chart block via `series::*`; new theme roles `chart_dot` +
       `chart_trend` (palette: two hues distinct at both depths — theme
       tests guard); y = `0..=max·1.1` of visible dots, x fixed 365 d with
       `−12m/−6m/now` labels; empty window → friendly line. Render tests
       assert cell symbols present (Braille cluster somewhere in the plot
       rect, title text).
+      Landed shape: `App::stats_window(secs) -> (Vec<&Attempt>, until)` —
+      the one place the "last year" window is cut (M4's list cuts it the
+      same way), `ui::render_year_chart` with `GraphType::Line` +
+      `GraphType::Scatter` (0.30 renamed `Point`, see
+      `notes/ratatui-0.30.md`), `ui::YEAR_SECS`, and `main` seeding
+      `app.now` at startup so the first frame's window is right.
 - [ ] M4: run list (`←/→`/`↑↓`/`j/k`/`Enter`, wheel, fixed-width cols
       `MM-DD hh:mm · title · mode · wpm · acc%`), `Replay` state +
       viewer (styled-slice paragraph from the keylog prefix at `t`,

@@ -119,6 +119,10 @@ fn main() -> io::Result<()> {
     };
     let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;
+    // The loop feeds `now` on every tick, but it draws the first frame
+    // before the first one: seed the clock so a "last year" view starts
+    // with the right window.
+    app.now = persist::now_unix();
     profile.clone_into(&mut app.profile);
     // The footer has one warning slot, so startup problems are joined.
     app.warning = match (history_warning, config_warning) {

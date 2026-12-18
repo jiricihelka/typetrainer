@@ -104,6 +104,8 @@ pub struct Theme {
     gauge_track: Ink,
     chart_speed: Ink,
     chart_avg: Ink,
+    chart_dot: Ink,
+    chart_trend: Ink,
 }
 
 impl Theme {
@@ -122,6 +124,8 @@ impl Theme {
     const GAUGE_TRACK: Ink = Ink::new((88, 91, 112), Color::DarkGray); // 585b70
     const CHART_SPEED: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
     const CHART_AVG: Ink = Ink::new((249, 226, 175), Color::Yellow); // f9e2af
+    const CHART_DOT: Ink = Ink::new((108, 112, 134), Color::DarkGray); // 6c7086
+    const CHART_TREND: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
 
     /// Palette for the terminal this process is attached to.
     #[must_use]
@@ -146,6 +150,8 @@ impl Theme {
             gauge_track: Self::GAUGE_TRACK,
             chart_speed: Self::CHART_SPEED,
             chart_avg: Self::CHART_AVG,
+            chart_dot: Self::CHART_DOT,
+            chart_trend: Self::CHART_TREND,
         }
     }
 
@@ -234,6 +240,20 @@ impl Theme {
         Style::new().fg(self.chart_avg.at(self.depth))
     }
 
+    /// One finished run, plotted where it happened: the year chart's raw
+    /// marks, deliberately the quietest ink so a dense year stays readable.
+    #[must_use]
+    pub const fn chart_dot(&self) -> Style {
+        Style::new().fg(self.chart_dot.at(self.depth))
+    }
+
+    /// The length-weighted EWPM line over those marks: the same ink as the
+    /// run's own speed trace, because it is the same kind of statement.
+    #[must_use]
+    pub const fn chart_trend(&self) -> Style {
+        Style::new().fg(self.chart_trend.at(self.depth))
+    }
+
     /// A value standing out from its label: text, bold.
     #[must_use]
     pub const fn value(&self) -> Style {
@@ -274,6 +294,17 @@ mod tests {
                     assert_ne!(a, b, "{depth:?} collides {a:?} with {b:?}");
                 }
             }
+        }
+    }
+
+    /// The year chart's two series — raw runs and the EWPM line — have to
+    /// read as two things even where only 16 colours exist, or the chart
+    /// says nothing the headline does not already say.
+    #[test]
+    fn the_two_chart_series_stay_apart_at_either_depth() {
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            assert_ne!(th.chart_dot().fg, th.chart_trend().fg, "{depth:?}");
         }
     }
 

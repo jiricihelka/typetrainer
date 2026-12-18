@@ -14,3 +14,8 @@
   expected contract, see AGENTS.md Gotchas.
 - `Bordered`-style widgets: `Block::default().borders(Borders::ALL)` still
   works in 0.30.2 despite newer builder hints.
+- `GraphType` has no `Point` — scatter plotting is `GraphType::Scatter`
+  (the old `Point` variant is renamed; stats tab year chart, 2026-12-18).
+- A `Chart` draws no legend unless a `Dataset` is `.name`d — the house
+  style is to leave them unnamed and put what the series are in the
+  `Block` title, so nothing floats over the plot.
