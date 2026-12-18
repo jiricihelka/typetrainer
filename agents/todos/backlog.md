@@ -38,8 +38,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `plans/history-binary.md` implemented 2026-12-18 on `feat/history-binary`
   (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge.
   `plans/profiles.md` implemented 2026-12-18 on `feat/profiles`, stacked on
-  history-binary (3/3: `-p/--profile` roots under `<data>/profiles/<name>/`,
-  clap-validated names, `-p` + env override refused at exit 2, panels name a
+  history-binary (4/4: `-p/--profile` roots under `<data>/profiles/<name>/`,
+  clap-validated names, `$TYPETRAINER_ROOT` as the layout root that combines
+  with `-p`, `-p` + file override refused at exit 2, panels name a
   non-default profile) — awaits review + merge; rebase onto `main` after the
   history-binary merge lands. The
   rest of that todo file (history tab, text→slice tree tab) stays

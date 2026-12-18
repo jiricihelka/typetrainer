@@ -45,5 +45,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/edit-model.md` | PLAN **done** 2026-12-17 (`feat/practice-stats`): free editing + clean finish — stroke-stack backspace across gaps, no swallowed keys, finish gate, keystroke progress, corpus section tags; the replay property is a test | 1 | 2026-12-17 |
 | `notes/source-selection.md` | MERGED 2026-12-18 (PR #2): source-selection plan/log — sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch | 1 | 2026-12-18 |
 | `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
-| `plans/profiles.md` | PLAN **done** 2026-12-18 on `feat/profiles` (3/3): `-p/--profile` isolated data+config roots, env-override refusal — awaits owner review/merge | 0 | — |
+| `plans/profiles.md` | PLAN **done** 2026-12-18 on `feat/profiles` (4/4): `-p/--profile` isolated data+config roots, `$TYPETRAINER_ROOT` layout root, file-override refusal — awaits owner review/merge | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |
