@@ -76,7 +76,8 @@ situation ids — so bumping an `identify`/`sim` version costs no schema
 change and no migration. The loop:
 
 1. **Accumulate** normal practice sessions (the store grows
-   automatically in the data dir; `$TYPETRAINER_HISTORY_DIR` overrides).
+   automatically in the data dir; `$TYPETRAINER_HISTORY_DIR`
+   overrides, `-p <name>` isolates a whole practice dataset).
 2. **Export the feed**: `typetrainer --stats-lab ~/feed.jsonl` writes
    the full attempt log plus the *content* of every referenced text
    (so the rerun never depends on the corpus being unchanged) and

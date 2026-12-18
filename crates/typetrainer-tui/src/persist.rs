@@ -142,13 +142,6 @@ pub fn history_dir_for(profile: &str) -> Option<PathBuf> {
     resolve_dir(|key| std::env::var_os(key), profile)
 }
 
-/// The default profile's store — what the help panel shows until it learns
-/// the running profile (plan `profiles`, M3).
-#[must_use]
-pub fn history_dir() -> Option<PathBuf> {
-    history_dir_for(DEFAULT_PROFILE)
-}
-
 /// Where the legacy log goes once read: `history.jsonl` gains a
 /// `.v1.bak` suffix — the user's backup, never re-parsed.
 fn bak_path(legacy: &Path) -> PathBuf {

@@ -768,6 +768,31 @@ fn config_panel_reports_the_history_store() {
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
+#[test]
+fn a_non_default_profile_names_itself_on_both_panels() {
+    // The default profile renders exactly as before (plan `profiles`);
+    // only a named one inserts `profile <name> · ` before the path.
+    let mut app = app_fixture();
+    app.screen = Screen::Help;
+    let screen = lines(&buffer(&app, 100, 32)).join("\n");
+    assert!(
+        !screen.contains("attempts · profile"),
+        "the default profile must not change the line: {screen}"
+    );
+    app.profile = "rust-drill".to_owned();
+    let screen = lines(&buffer(&app, 100, 32)).join("\n");
+    assert!(
+        screen.contains("history: 0 attempts · profile rust-drill ·"),
+        "help must say which dataset the run touches: {screen}"
+    );
+    app.screen = Screen::Config;
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("profile rust-drill ·"),
+        "so does the config store line: {screen}"
+    );
+}
+
 /// App on a multi-paragraph text with a 32-attempt log (two categories,
 /// one miss so the weakest list has content), stats overlay open.
 fn stats_app() -> App {

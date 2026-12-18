@@ -1,6 +1,8 @@
 # Plan: Profiles — `-p` selects an isolated data and configuration root
 
-Status: **active** (scope agreed with owner 2026-12-18)
+Status: **done** 2026-12-18 — all three milestones on `feat/profiles`,
+awaiting owner review + merge (move to `notes/` after merging; rebase onto
+`main` once `feat/history-binary` merges first)
 Created: 2026-12-18
 
 ## Goal
@@ -16,7 +18,7 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 | --- | --- | --- |
 | 1 | `persist`: pure profile resolution (`data_root`, `profile_root`, `*_for(profile)` paths, profile-parameterised `load_history`/`append_attempt`/`reset_history`), unit tests; default paths byte-identical to today | done |
 | 2 | CLI `-p/--profile` (clap-validated), startup refusal of `-p` + env override, every persisted surface wired through the profile root, `App.profile`; isolation tests | done |
-| 3 | Help panel names the profile, docs, screenshot tape, full gate | planned |
+| 3 | Help panel names the profile, docs, screenshot tape, full gate | done |
 
 ## Context
 
@@ -102,14 +104,20 @@ flag parsing. No new deps.
       list lives in `persist::ENV_OVERRIDES` (single source of truth).
       Real binary: invalid name and each refusal exit 2, `-p drill` paths
       route under `profiles/drill/`, default paths unchanged.)
-- [ ] M3: `ui.rs` help line for non-default profiles (+ render test);
+- [x] M3: `ui.rs` help line for non-default profiles (+ render test);
       `doc/architecture.md` data-dir paragraph, `doc/recommendation-config.md`
       "Where it is saved", `doc/practice-stats.md` env note; new tape
       `12-profile.tape` (run with `-p demo`, help open), screenshots
       re-recorded and reviewed; gate: fmt · clippy `-D warnings` · tests ·
-      `nix flake check`.
-- [ ] Real-binary e2e (agent shell, no TTY): `-p drill --stats-lab` with a
+      `nix flake check`. (As landed: the config store line names the profile
+      too; the temporary `history_dir()` wrapper was deleted with the wiring.)
+- [x] Real-binary e2e (agent shell, no TTY): `-p drill --stats-lab` with a
       seeded per-profile store; refusal of `-p` + env; invalid name exit 2.
+      (As run: invalid name and refusal exit 2; `-p drill --reset-history`
+      and `--reset-history` name the routed paths; and the screenshot pair
+      itself proves the load wiring — tape 12 shows `0 attempts` on profile
+      `demo` while tape 10 shows `1 attempts` from the same shared
+      `$XDG_DATA_HOME` root: the profile really reads its own store.)
 
 ## Notes / open questions
 

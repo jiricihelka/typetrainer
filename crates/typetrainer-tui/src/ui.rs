@@ -805,11 +805,13 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("q", "quit"),
         Line::from(""),
     ];
-    // Where the store is and how much it holds (fresh users see 0).
-    let store = match persist_path_note() {
+    // Where the store is and how much it holds (fresh users see 0); a
+    // non-default profile names itself on the line (plan `profiles`).
+    let store = match persist_path_note(&app.profile) {
         Some(path) => format!(
-            "  history: {} attempts · {} · --reset-history clears",
+            "  history: {} attempts · {}{} · --reset-history clears",
             app.attempts.len(),
+            profile_note(&app.profile),
             ellipsize(path, 34)
         ),
         None => format!(
@@ -1340,11 +1342,12 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("n picks a fresh slice; f tunes what it reaches for"),
         note("--texts <dir> / $TYPETRAINER_TEXTS add your own .txt files"),
     ];
-    if let Some(path) = persist_path_note() {
+    if let Some(path) = persist_path_note(&app.profile) {
         lines.push(Line::from(Span::styled(
             format!(
-                "  history: {} attempts · {}",
+                "  history: {} attempts · {}{}",
                 app.attempts.len(),
+                profile_note(&app.profile),
                 ellipsize(path, 34)
             ),
             dim,
@@ -1365,8 +1368,19 @@ fn help_panel(app: &App) -> Paragraph<'static> {
 /// Where the attempt store lives, for the help panel (the directory is
 /// what users need — the day files inside it are an implementation
 /// detail).
-fn persist_path_note() -> Option<String> {
-    crate::persist::history_dir().map(|p| p.display().to_string())
+fn persist_path_note(profile: &str) -> Option<String> {
+    crate::persist::history_dir_for(profile).map(|p| p.display().to_string())
+}
+
+/// `profile <name> · ` when the run is not on the default profile (plan
+/// `profiles`) — one word makes clear which dataset the numbers and the
+/// path belong to. The default profile renders exactly as before.
+fn profile_note(profile: &str) -> String {
+    if profile == crate::persist::DEFAULT_PROFILE {
+        String::new()
+    } else {
+        format!("profile {profile} · ")
+    }
 }
 
 /// A `w`x`h` rectangle centered inside `area`.

@@ -58,7 +58,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
   **Pure**: no terminal I/O, no wall-clock reads inside the math.
 - `crates/typetrainer-tui` (bin `typetrainer`) —
   - `cli` — clap: `--texts`, `--id`, `--mode`, `--seconds`,
-    `--window-words`, `--category`, `--language`, `--exclude`.
+    `--window-words`, `--category`, `--language`, `--exclude`,
+    `-p/--profile` (validated name), `--reset-history`, `--stats-lab`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
@@ -90,6 +91,31 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); overlays (all tested via
     `TestBackend`).
+
+## Data and profiles
+
+Everything persisted lives under the **data dir** — `$XDG_DATA_HOME/typetrainer`,
+else `$HOME/.local/share/typetrainer`:
+
+```
+<data>/                          the default profile (no `-p`, or `-p default`)
+├── history/YYYY-MM-DD.bin       binary attempt store, one `TTH1` file per UTC day
+├── history.jsonl(.v1.bak)       the v1 log — migrated once, then only the backup
+├── recommendation.json          tuned criteria + source pool
+├── keyboard.json                optional layout override
+└── profiles/<name>/             any `-p <name>`: exactly the above, inside it
+```
+
+`typetrainer -p <name>` (names `a-z A-Z 0-9 _ -`) runs against a **profile**: a
+data root sharing nothing with any other — no inherited configuration, no
+shared history, and `--reset-history` wipes only the selected one. Omitting
+the flag lands on the data dir itself, so existing installs are untouched.
+Profile dirs appear lazily on the first write. The `$TYPETRAINER_HISTORY` /
+`$TYPETRAINER_HISTORY_DIR` / `$TYPETRAINER_CONFIG` / `$TYPETRAINER_KEYBOARD`
+overrides stay absolute escape hatches that ignore the profile layout —
+combined with an explicit `-p` the app refuses to start (exit 2) rather than
+silently split one profile's files across two roots. Help and config panels
+name the active profile next to the store path (plan `profiles`).
 
 ## Corpus format
 

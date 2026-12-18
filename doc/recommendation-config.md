@@ -143,8 +143,11 @@ it says.
 the attempt store (`$XDG_DATA_HOME/typetrainer/`,
 `$HOME/.local/share/typetrainer/`, or `$TYPETRAINER_CONFIG` for an explicit
 path), and they are read back at startup, so the very first pick already
-honours them. The file is small, pretty-printed and meant to be edited by
-hand:
+honours them. The file is per **data profile** (`-p <name>`, see
+`architecture.md`, "Data and profiles") — a named profile keeps its own copy
+under `profiles/<name>/`; the *profiles* in the JSON above are the prose and
+code criteria sets, a different thing. The file is small, pretty-printed and
+meant to be edited by hand:
 
 ```json
 {
