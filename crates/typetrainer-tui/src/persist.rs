@@ -3,14 +3,16 @@
 //!
 //! The env-sensitive resolution and the file-touching functions are split
 //! so every rule is testable without touching the real environment:
-//! [`resolve_path`] takes an injected env lookup, [`append_to`]/[`load_from`]
-//! take an explicit path. [`history_path`] reads `$TYPETRAINER_HISTORY`
-//! (dev/test override, mirroring `TYPETRAINER_TEXTS`), else
-//! `$XDG_DATA_HOME/typetrainer/history.jsonl`, else
-//! `$HOME/.local/share/typetrainer/history.jsonl`. The saved recommendation
-//! configuration follows the same rules under `$TYPETRAINER_CONFIG` /
-//! `recommendation.json` ([`config_path`]), and the attempt log's directory
-//! is where it lands by default.
+//! [`resolve_path`]/[`resolve_dir`] take an injected env lookup,
+//! [`load_store`]/[`append_store`] take an explicit path. Attempts live in
+//! a **binary store directory** — one `YYYY-MM-DD.bin` file per UTC day,
+//! rows appended (plan `history-binary`): `$TYPETRAINER_HISTORY_DIR`, else
+//! `history/` beside the legacy log (`…/typetrainer/`).
+//! `$TYPETRAINER_HISTORY` now names only the **v1 JSONL file**, read once
+//! at startup by the migration and then renamed `.v1.bak`. The saved
+//! recommendation configuration follows the same rules under
+//! `$TYPETRAINER_CONFIG` / `recommendation.json` ([`config_path`]),
+//! defaulting beside the store.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -20,12 +22,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use typetrainer_core::engine::{KeyStamp, Session};
 use typetrainer_core::select::Settings;
 use typetrainer_core::trial::{Trial, TrialMode};
-use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag};
+use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag, binary};
 use typetrainer_stats::keyboard::KeyboardProfile;
 use typetrainer_stats::reduction_lab;
 
-/// Env override for the history file (tests and dev).
+/// Env override for the legacy v1 history file — the migration's input
+/// only (tests and dev).
 const ENV_HISTORY: &str = "TYPETRAINER_HISTORY";
+
+/// Env override for the binary history store directory (tests and dev).
+const ENV_HISTORY_DIR: &str = "TYPETRAINER_HISTORY_DIR";
+
+/// Name of the store directory inside the data dir.
+const STORE_DIR_NAME: &str = "history";
 
 /// Env override for the keyboard-layout file (tests and dev).
 const ENV_KEYBOARD: &str = "TYPETRAINER_KEYBOARD";
@@ -68,10 +77,42 @@ fn resolve_path(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     resolve_named(get, ENV_HISTORY, "history.jsonl")
 }
 
-/// Where the attempt log lives (`None` = nowhere to persist).
+/// Where the LEGACY v1 attempt log lives (`None` = nowhere to migrate
+/// from). Consulted by the migration and `--reset-history` only — new
+/// attempts go to [`history_dir`].
 #[must_use]
 pub fn history_path() -> Option<PathBuf> {
     resolve_path(|key| std::env::var_os(key))
+}
+
+/// Store-directory rules (a free function like [`resolve_path`], so tests
+/// inject an env map): `$TYPETRAINER_HISTORY_DIR` wins, else a `history/`
+/// directory beside the legacy file — the defaults land it under
+/// `…/typetrainer/`, and a lone `$TYPETRAINER_HISTORY` override still
+/// redirects the whole store (one env var isolates a dev run).
+fn resolve_dir(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if let Some(dir) = get(ENV_HISTORY_DIR)
+        && !dir.is_empty()
+    {
+        return Some(PathBuf::from(dir));
+    }
+    Some(resolve_path(get)?.parent()?.join(STORE_DIR_NAME))
+}
+
+/// Where the binary attempt store lives (`None` = nowhere to persist).
+#[must_use]
+pub fn history_dir() -> Option<PathBuf> {
+    resolve_dir(|key| std::env::var_os(key))
+}
+
+/// Where the legacy log goes once read: `history.jsonl` gains a
+/// `.v1.bak` suffix — the user's backup, never re-parsed.
+fn bak_path(legacy: &Path) -> PathBuf {
+    let mut name = legacy
+        .file_name()
+        .map_or_else(OsString::new, |name| name.to_os_string());
+    name.push(".v1.bak");
+    legacy.with_file_name(name)
 }
 
 /// Where the keyboard-layout file lives (`$TYPETRAINER_KEYBOARD`, else
@@ -205,7 +246,8 @@ pub fn load_history() -> (Vec<Attempt>, Option<String>) {
     load_from(&path)
 }
 
-/// [`load_history`] from an explicit file.
+/// [`load_history`] from an explicit file — the **v1 JSONL reader**, kept
+/// for the migration and for restoring a `.v1.bak` backup.
 #[must_use]
 pub fn load_from(path: &Path) -> (Vec<Attempt>, Option<String>) {
     match std::fs::read_to_string(path) {
@@ -230,7 +272,103 @@ pub fn append_attempt(attempt: &Attempt) -> io::Result<()> {
     append_to(&path, attempt)
 }
 
-/// [`append_attempt`] to an explicit file (tests, overrides).
+/// Load every day file of the store, oldest day first: file names are UTC
+/// dates, so sorting by name sorts by time. Damaged files yield
+/// everything readable and fold into one footer note (first note, `+n
+/// more`). Attempts repeated across files — the fingerprint of a migration
+/// that crashed before its rename — are deduplicated, first copy wins.
+#[must_use]
+pub fn load_store(dir: &Path) -> (Vec<Attempt>, Option<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(err) => {
+            return (
+                Vec::new(),
+                Some(format!("{}: history unreadable: {err}", dir.display())),
+            );
+        }
+    };
+    let mut days: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "bin"))
+        .collect();
+    days.sort();
+    let mut attempts = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    for day in days {
+        let name = day.file_name().map_or_else(
+            || day.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        match std::fs::read(&day) {
+            Ok(bytes) => {
+                let (rows, note) = binary::decode_rows(&bytes);
+                attempts.extend(rows);
+                if let Some(note) = note {
+                    notes.push(format!("{name}: {note}"));
+                }
+            }
+            Err(err) => notes.push(format!("{name}: {err}")),
+        }
+    }
+    let dupes = dedup(&mut attempts);
+    if dupes > 0 {
+        notes.push(format!("history: {dupes} duplicate attempt(s) dropped"));
+    }
+    let note = one_line(notes);
+    (attempts, note)
+}
+
+/// Drop attempts whose `(finished_at, text_id, start, len)` repeats an
+/// earlier one (first wins — the copies are the same trial migrated
+/// twice); returns how many went away.
+fn dedup(attempts: &mut Vec<Attempt>) -> usize {
+    let before = attempts.len();
+    let mut seen = std::collections::HashSet::with_capacity(before);
+    attempts.retain(|attempt| {
+        let key = (
+            attempt.finished_at,
+            attempt.text_id.clone(),
+            attempt.start,
+            attempt.len,
+        );
+        seen.insert(key)
+    });
+    before - attempts.len()
+}
+
+/// Fold footer notes into the single line the footer has room for.
+fn one_line(notes: Vec<String>) -> Option<String> {
+    let count = notes.len();
+    let first = notes.into_iter().next()?;
+    if count == 1 {
+        Some(first)
+    } else {
+        Some(format!("{first} (+{} more)", count - 1))
+    }
+}
+
+/// Append one attempt to its UTC day file, header included when the file
+/// is created and the store directory made lazily — the first finished
+/// trial materialises the store.
+pub fn append_store(dir: &Path, attempt: &Attempt) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("{}.bin", binary::day_name(attempt.finished_at)));
+    let mut bytes = Vec::new();
+    if !path.exists() {
+        bytes.extend_from_slice(&binary::HEADER);
+    }
+    bytes.extend_from_slice(&binary::encode_row(attempt));
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    file.write_all(&bytes)
+}
+
+/// [`append_attempt`] to an explicit file.
 pub fn append_to(path: &Path, attempt: &Attempt) -> io::Result<()> {
     let line = history::encode_line(attempt).map_err(io::Error::other)?;
     if let Some(dir) = path.parent() {
@@ -246,25 +384,46 @@ pub fn append_to(path: &Path, attempt: &Attempt) -> io::Result<()> {
 /// Outcome of `--reset-history`.
 #[derive(Debug)]
 pub enum ResetOutcome {
-    /// The file was there and is gone.
+    /// The store and/or a legacy log was there and is gone.
     Removed(PathBuf),
-    /// Nothing to remove at the resolved path.
+    /// Nothing was at the resolved locations.
     WasAbsent(PathBuf),
     /// No data dir configured — nothing was ever written here.
     NoDataDir,
 }
 
-/// Delete the history file (deliberate CLI action; the TUI never offers a
-/// destructive key).
+/// Delete the attempt store AND the legacy log AND its `.v1.bak` — a wipe
+/// is a wipe (deliberate CLI action; the TUI never offers a destructive
+/// key). The reported path is the store directory.
 pub fn reset_history() -> io::Result<ResetOutcome> {
-    let Some(path) = history_path() else {
+    let Some(dir) = history_dir() else {
         return Ok(ResetOutcome::NoDataDir);
     };
-    match std::fs::remove_file(&path) {
-        Ok(()) => Ok(ResetOutcome::Removed(path)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ResetOutcome::WasAbsent(path)),
-        Err(err) => Err(err),
+    reset_at(&dir, history_path().as_deref())
+}
+
+/// [`reset_history`] from explicit locations (tests).
+pub fn reset_at(dir: &Path, legacy: Option<&Path>) -> io::Result<ResetOutcome> {
+    let mut gone = false;
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => gone = true,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
     }
+    if let Some(legacy) = legacy {
+        for path in [legacy.to_path_buf(), bak_path(legacy)] {
+            match std::fs::remove_file(&path) {
+                Ok(()) => gone = true,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
+        }
+    }
+    Ok(if gone {
+        ResetOutcome::Removed(dir.to_owned())
+    } else {
+        ResetOutcome::WasAbsent(dir.to_owned())
+    })
 }
 
 /// The trial mode as a history tag.
