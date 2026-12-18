@@ -38,15 +38,20 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `plans/history-binary.md` implemented 2026-12-18 on `feat/history-binary`
   (3/3: TTH1 day files, one-shot v1 migration, dedup) — awaits review + merge.
   `plans/profiles.md` implemented 2026-12-18 on `feat/profiles`, stacked on
-  history-binary (4/4: `-p/--profile` roots under `<data>/profiles/<name>/`,
+  history-binary (6/6: `-p/--profile` roots under `<data>/profiles/<name>/`,
   clap-validated names, `$TYPETRAINER_ROOT` as the layout root that combines
-  with `-p`, `-p` + file override refused at exit 2, panels name a
-  non-default profile) — awaits review + merge; rebase onto `main` after the
+  with `-p`, `list-profiles`/`delete-profile <name>` with typed-name
+  confirmation and `-f`, create-prompt for missing `-p` profiles (TTY-only,
+  non-TTY creates), `-p` + file override refused at exit 2, panels name a
+  non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
+  awaits review + merge; rebase onto `main` after the
   history-binary merge lands. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
-  a typo kept and finished-around, `Ctrl-D` in a time trial).
+  a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
+  prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
+  type-the-name).
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
