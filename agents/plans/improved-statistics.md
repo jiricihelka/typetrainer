@@ -523,3 +523,97 @@ text, kind and action (the viewer's metadata line, the replay's title —
 the latter gained `· lang · kind`). One help line was added, which grew
 the fixed-height help panel 34 → 35 rows and its test fixture 38 → 39;
 `draw_help` carries the panel height, so the two move together.
+
+---
+
+# Round 5: sidebar tabs, aliases, menu colours, fixed chart axis
+
+Owner follow-ups (2026-12-19):
+
+1. The drill-down tree becomes **two sidebar tabs** — by lang and
+   texts — toggled by the first navigation-bar element. `Alt+←/→`
+   switch tabs, `Alt+↑/↓` move the row selection, `Alt+Enter` opens
+   the selected row (same as `Enter`). Text and slice info jump to the
+   selected text on the texts tab.
+2. Shorten long names: `javascript→js`, `python→py`, `algorithms→algo`,
+   `encyclopedic→wiki`; max lang width 4, kinds alias when longer than
+   their column, everything else verbatim.
+3. Active menus (sidebar + run actions) carry the table's hues.
+4. Replay/viewer fill the whole headline..crumbs region; the navbar
+   stays.
+5. The detail-tab chart draws at a fixed position regardless of the
+   headline WPM digits.
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 14 | sidebar tabs, aliases, menu colours, fixed chart axis | planned |
+
+## M14 — design
+
+- **`SidebarTab` replaces the tree.** `Layer::Tree` becomes
+  `Layer::Text { id, entry }` (the text page); `TreeLevel` and
+  `slices_of` die. `App` gains `sidebar_tab: SidebarTab { Lang, Texts }`
+  and one selection per tab (`sel_lang` — counts the synthetic "all"
+  row; `sel_text` — counts `all` + text rows). The tab is an *applied*
+  scope, not a view filter: selecting a Lang row applies that language
+  to the scope; the Texts tab lists texts for the current scope and a
+  second tab press back (Left while Texts is active, no page open)
+  clears the scope. While a text page is open the tab is forced to
+  Texts and the toggle only closes the page.
+- **Opening rows** (`Enter` / `Alt+Enter` / `o`): Text row → open the
+  page (entry = row); slice row → open the viewer; Lang row → switch
+  to the Texts tab scoped to that language. `l` opens the Texts tab,
+  `h` closes the page, then steps back to the Lang tab.
+- **Texts tab** shows an "all" first row only when unscoped; scoping
+  happens through the Lang tab. `info_text` / `info_slice` set the
+  Texts tab + `entry` (and `slice` for a slice) and move focus to the
+  sidebar — that *is* "the selected text on the texts tab".
+- **Crumbs** are two deep at most: `[tab]` or `[tab, text]`. Crumb 0
+  = "go to my tab": the Lang crumb clears the entry; the Texts crumb
+  clears entry *and* scope (root). Crumb 1 is the text page root
+  (entry cleared).
+- **Aliases** in a new `ui/short.rs` (display-only; core keeps raw
+  ids): `short_lang` (javascript→js, python→py) and `short_kind`
+  (algorithms→algo, encyclopedic→wiki). Applied in the runs table
+  (lang column narrows 5 → 4), the selector rows, the replay title and
+  the location line. The kind column stays 8 wide — the longest kept
+  name (`articles`) is exactly 8, and the aliases exist so the two
+  overflowers fit it.
+- **Menu colours**, reusing the table roles: sidebar rows — language
+  rows `table_tag`, slice rows `table_slice`, "all" row `accent()`,
+  text rows `text()`, counts `muted()`, focus bar `accent()`. Run
+  menu — Replay/Show rows `table_tag`, Info rows the blue `table_date`
+  (info reads the run's own blue date line), the text/slice row plain,
+  the active line bold with a `▸` marker (the menu opens on the
+  current run, so it is active by construction).
+- **Fixed chart axis.** `render_year_chart` pads its label column to
+  a fixed 4 chars and its count column to fixed 3, so the sparkline
+  starts at a constant x for any peak. The Stats headline keeps the
+  real `best_wpm` (2 or 3 digits, owner accepted that width), and
+  `render_overview`'s stats block gets fixed-width value fields
+  (`{value:>6}`) so the year rows shift at most by one character as
+  the year count grows, never by the WPM digits. Inside the panel the
+  chart's own geometry is now constant.
+- **Full-bleed views**: viewer and replay clear and draw their panels
+  over `headline.y .. crumbs.end` (no dim, body not drawn behind),
+  then `draw_crumb_row` paints the navbar strip over the panel bottom;
+  the strip stays live (crumbs pop, mouse hits still resolve because
+  the view layers sit above the sidebar/runs in the hit order).
+
+## M14 — tests
+
+- `app/tests.rs`: tree-drill tests rewritten for tabs — tab toggle
+  applies/clears the scope, per-tab selections remembered, Alt chords,
+  open from the Texts tab, Lang row → Texts tab, info redirect, crumb
+  pop; fixtures gain runs whose lang is `python`/`javascript` so the
+  aliases are exercised end to end.
+- `ui/tests.rs`: runs table shows aliases in the 4-wide lang column
+  and 6-wide kind column; sidebar rows carry their kind colours; the
+  year chart draws its sparkline at the same x for peak 42 and peak
+  765; viewer/replay fills show headline + crumb strip with the panel
+  covering the body between them.
+- tape 14 re-recorded as the two-tab story; verify VHS sends Alt
+  chords (`{alt+left}`) — if not, drive tabs via crumb clicks in the
+  tape and keep the chord coverage in unit tests.
