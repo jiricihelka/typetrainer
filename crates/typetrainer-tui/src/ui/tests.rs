@@ -875,19 +875,29 @@ fn stats_tab_shows_the_headline_and_the_languages() {
 #[test]
 fn stats_tab_keys_walk_the_language_and_the_runs() {
     let mut app = stats_app();
+    // The selector lists languages most-run first: the fixture is all
+    // English but one Czech run.
     app.on_key(KeyCode::Right.into());
-    assert_eq!(scope_of(&app), "cs");
+    assert_eq!(scope_of(&app), "en");
     let screen = render(&app);
-    assert!(screen.contains("▸ cs"), "the mark follows:\n{screen}");
+    assert!(screen.contains("▸ en"), "the mark follows:\n{screen}");
+    app.on_key(KeyCode::Right.into());
+    assert_eq!(scope_of(&app), "cs", "the one-run language comes last");
     app.on_key(KeyCode::Char('h').into());
-    assert_eq!(scope_of(&app), "all", "h/l are the arrows");
+    assert_eq!(scope_of(&app), "en", "h/l are the arrows");
+    app.on_key(KeyCode::Char('h').into());
+    assert_eq!(scope_of(&app), "all");
     app.on_key(KeyCode::PageDown.into());
     assert_eq!(app.stats_selected, 10);
     app.on_key(KeyCode::End.into());
     assert_eq!(app.stats_selected, 31, "clamped to the last run");
     app.on_key(KeyCode::Char('l').into());
-    assert_eq!(scope_of(&app), "cs");
+    assert_eq!(scope_of(&app), "en");
     assert_eq!(app.stats_selected, 0, "a new language starts at its top");
+    app.on_key(KeyCode::Down.into());
+    assert_eq!(app.stats_selected, 1, "the run highlight walks the list");
+    app.on_key(KeyCode::Right.into());
+    assert_eq!(scope_of(&app), "cs", "the language with its one run");
     app.on_key(KeyCode::Down.into());
     assert_eq!(app.stats_selected, 0, "and one run cannot be overshot");
     app.on_key(KeyCode::Esc.into());
@@ -900,12 +910,13 @@ fn stats_tab_charts_the_year_of_runs() {
     let screen = render(&app);
     assert!(screen.contains(" year "), "the chart panel:\n{screen}");
     assert!(
-        screen.contains("line EWPM"),
-        "the title names the line:\n{screen}"
+        screen.contains("dots are runs") && !screen.contains("line EWPM"),
+        "dots only — no fitted line is drawn:\n{screen}"
     );
+    let (_, (from, until)) = app.stats_window();
     assert!(
-        screen.contains("−12m") && screen.contains("now"),
-        "the x axis spans a year:\n{screen}"
+        screen.contains(&crate::stamp::day(from)) && screen.contains(&crate::stamp::day(until)),
+        "the x axis names its two edge dates, both with the year:\n{screen}"
     );
     assert!(
         screen
@@ -928,7 +939,7 @@ fn stats_year_chart_plots_only_its_own_window() {
     ));
     let screen = render(&app);
     assert!(
-        screen.contains("· 32 runs · line EWPM"),
+        screen.contains(" year · 32 runs "),
         "the ancient run is outside the chart:\n{screen}"
     );
 }
@@ -961,8 +972,8 @@ fn stats_chart_stretches_its_axis_to_young_data() {
         "a fresh log charts its day:\n{screen}"
     );
     assert!(
-        !screen.contains("−12m") && screen.contains("now"),
-        "the year ticks retire while the data is young:\n{screen}"
+        !screen.contains("−12m") && screen.contains(&crate::stamp::stamp(app.now)),
+        "the year ladder retires; the edge dates carry the clock:\n{screen}"
     );
     assert!(
         screen
@@ -1242,41 +1253,53 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
 #[test]
 fn stats_run_list_shows_every_run_newest_first() {
     let app = stats_app();
-    let screen = lines(&buffer(&app, 100, 26)).join("\n");
+    // Wide canvas: the round-3 row is a table with its columns, and the
+    // 40-wide selector leaves room for it only on a wide terminal.
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
     assert!(
         screen.contains(" 32 runs "),
         "the count rides the border:\n{screen}"
     );
     assert!(
-        screen.contains("▸ 05-17 03:33"),
-        "newest first, highlighted:\n{screen}"
+        screen.contains("▸ 2033-05-17 03:33"),
+        "newest first, with the year, highlighted:\n{screen}"
     );
+    for column in [
+        "date", "lang", "kind", "text", "mode", "slice", "wpm", "acc",
+    ] {
+        assert!(
+            screen.contains(column),
+            "the heading names {column}:\n{screen}"
+        );
+    }
+    assert!(screen.contains("songs"), "the kind column:\n{screen}");
+    assert!(screen.contains("whole"), "the mode column:\n{screen}");
+    assert!(screen.contains("0-11"), "the slice column:\n{screen}");
     assert!(
-        screen.contains("44.0 wpm"),
+        screen.contains("44.0 "),
         "the newest run's speed:\n{screen}"
     );
-    assert!(screen.contains("whole"), "the mode column:\n{screen}");
     assert!(screen.contains("90.0%"), "the accuracy column:\n{screen}");
 }
 
 #[test]
 fn stats_run_list_scrolls_to_keep_the_highlight_visible() {
     let mut app = stats_app();
-    let top = lines(&buffer(&app, 100, 26)).join("\n");
+    let top = lines(&buffer(&app, 140, 26)).join("\n");
     assert!(
-        !top.contains("30.0 wpm"),
+        !top.contains("30.0 "),
         "the oldest run is below the fold:\n{top}"
     );
     app.on_key(KeyCode::End.into());
-    let bottom = lines(&buffer(&app, 100, 26)).join("\n");
-    assert!(bottom.contains("30.0 wpm"), "End brings it up:\n{bottom}");
+    let bottom = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(bottom.contains("30.0 "), "End brings it up:\n{bottom}");
     assert!(
-        !bottom.contains("44.0 wpm"),
+        !bottom.contains("44.0 "),
         "and the newest scrolled away:\n{bottom}"
     );
     app.on_key(KeyCode::Home.into());
-    let back = lines(&buffer(&app, 100, 26)).join("\n");
-    assert!(back.contains("44.0 wpm"), "Home is back on top:\n{back}");
+    let back = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(back.contains("44.0 "), "Home is back on top:\n{back}");
 }
 
 #[test]
@@ -1292,8 +1315,13 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
     );
     assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Language(0));
     assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Language(2));
-    assert_eq!(stats_hit(&app, area, (40, 17)), Hit::Run(0));
-    assert_eq!(stats_hit(&app, area, (40, 19)), Hit::Run(2));
+    assert_eq!(stats_hit(&app, area, (45, 18)), Hit::Run(0));
+    assert_eq!(stats_hit(&app, area, (45, 20)), Hit::Run(2));
+    assert_eq!(
+        stats_hit(&app, area, (45, 17)),
+        Hit::Nothing,
+        "the runs heading is not a run"
+    );
     assert_eq!(
         stats_hit(&app, area, (5, 3)),
         Hit::Nothing,

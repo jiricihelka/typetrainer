@@ -965,7 +965,7 @@ fn stats_layout(area: Rect) -> StatsRects {
     let [headline, body] =
         Layout::vertical([Constraint::Length(4), Constraint::Min(3)]).areas(area);
     let [languages, right] =
-        Layout::horizontal([Constraint::Length(20), Constraint::Min(16)]).areas(body);
+        Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
     let [chart, runs] =
         Layout::vertical([Constraint::Percentage(55), Constraint::Min(3)]).areas(right);
     StatsRects {
@@ -1001,9 +1001,10 @@ fn list_window(len: usize, rows: u16, selected: usize) -> (usize, usize) {
     (first, count)
 }
 
-/// One row per finished run of the current language, newest first: when it
-/// happened, what it was, how it was practiced, how fast and how clean. The
-/// count rides the border so the list never loses a row to a header.
+/// One row per finished run of the current scope, newest first, under a
+/// column heading: when it happened, its language and kind, what text was
+/// typed and in what mode, which slice, how fast and how clean. The count
+/// rides the border so the list never loses a row to it.
 fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
     let th = &app.theme;
     let runs = app.stats_runs();
@@ -1014,34 +1015,57 @@ fn runs_panel(app: &App, height: u16) -> Paragraph<'static> {
         )))
         .block(panel(app).title(" runs "));
     }
-    let (first, count) = list_window(runs.len(), height.saturating_sub(2), app.stats_selected);
-    let lines: Vec<Line<'static>> = runs
-        .iter()
-        .skip(first)
-        .take(count)
-        .enumerate()
-        .map(|(row, attempt)| {
-            let active = first + row == app.stats_selected;
-            let mark = if active { "▸" } else { " " };
-            let ink = if active { th.value() } else { th.text() };
-            Line::from(vec![
-                Span::styled(
-                    format!("{mark} {} ", crate::stamp::stamp(attempt.finished_at)),
-                    if active { th.accent() } else { th.muted() },
-                ),
-                Span::styled(
-                    format!(
-                        "{:<12} ",
-                        ellipsize(title_of(&attempt.text_id).to_owned(), 12)
+    // The heading and the rows share these columns exactly.
+    let heading = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(format!("{:<16} ", "date"), th.faint()),
+        Span::styled(format!("{:<4} ", "lang"), th.faint()),
+        Span::styled(format!("{:<8} ", "kind"), th.faint()),
+        Span::styled(format!("{:<12} ", "text"), th.faint()),
+        Span::styled(format!("{:<6} ", "mode"), th.faint()),
+        Span::styled(format!("{:<11} ", "slice"), th.faint()),
+        Span::styled(format!("{:>5} ", "wpm"), th.faint()),
+        Span::styled("  acc", th.faint()),
+    ]);
+    let (first, count) = list_window(runs.len(), height.saturating_sub(3), app.stats_selected);
+    let mut lines = vec![heading];
+    lines.extend(
+        runs.iter()
+            .skip(first)
+            .take(count)
+            .enumerate()
+            .map(|(row, attempt)| {
+                let active = first + row == app.stats_selected;
+                let mark = if active { "▸" } else { " " };
+                let ink = if active { th.value() } else { th.text() };
+                let slice = format!("{}-{}", attempt.start, attempt.start + attempt.len);
+                Line::from(vec![
+                    Span::styled(
+                        format!("{mark} {} ", crate::stamp::stamp(attempt.finished_at)),
+                        if active { th.accent() } else { th.muted() },
                     ),
-                    ink,
-                ),
-                Span::styled(format!("{:<6} ", attempt.mode), th.muted()),
-                Span::styled(format!("{:>5.1} wpm ", attempt.wpm), ink),
-                Span::styled(format!("{:>5.1}%", attempt.acc * 100.0), th.muted()),
-            ])
-        })
-        .collect();
+                    Span::styled(
+                        format!("{:<4} ", series::language_of(&attempt.text_id)),
+                        th.muted(),
+                    ),
+                    Span::styled(
+                        format!("{:<8} ", series::category_of(&attempt.text_id)),
+                        th.muted(),
+                    ),
+                    Span::styled(
+                        format!(
+                            "{:<12} ",
+                            ellipsize(title_of(&attempt.text_id).to_owned(), 12)
+                        ),
+                        ink,
+                    ),
+                    Span::styled(format!("{:<6} ", attempt.mode), th.muted()),
+                    Span::styled(format!("{slice:<11} "), th.muted()),
+                    Span::styled(format!("{:>5.1} ", attempt.wpm), ink),
+                    Span::styled(format!("{:>5.1}%", attempt.acc * 100.0), th.muted()),
+                ])
+            }),
+    );
     Paragraph::new(lines).block(
         panel(app).title(" runs ").title(
             Line::from(format!(" {} runs ", runs.len()))
@@ -1195,10 +1219,15 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
                 return Hit::Language(row);
             }
             if let Some(row) = row_in(rects.runs, at) {
+                // The panel's first inner line is the column heading, not a run.
+                let Some(row) = row.checked_sub(1) else {
+                    return Hit::Nothing;
+                };
                 let runs = app.stats_runs();
                 let (first, count) = list_window(
                     runs.len(),
-                    rects.runs.height.saturating_sub(2),
+                    // one less again for the heading line the panel draws.
+                    rects.runs.height.saturating_sub(3),
                     app.stats_selected,
                 );
                 if row < count {
@@ -1467,13 +1496,12 @@ const DAY_SECS: f64 = 86_400.0;
 /// The chart panel: every attempt of the current selection inside the
 /// window ([`App::stats_window`] — a year at most, stretched to the data's
 /// span while it is young) as a faint dot at its moment and speed, with
-/// the bright length-weighted EWPM line through them. Two series in one
-/// `Chart` — the multi-line answer: one is what happened, the other is
-/// what it means, and neither is a third line's worth of noise. Unnamed
-/// datasets keep ratatui's legend away; the title says what is what (the
-/// `render_speed_chart` finding). The line averages what the axis can
-/// show, so it starts at the left edge with the run that is there rather
-/// than with history the chart cannot reach.
+/// The window's runs as dots on a time × speed field. One series only
+/// (round 3): the dots are what happened — no fitted line is drawn
+/// through them; the EWPM number rides the scope panel instead. Unnamed
+/// datasets keep ratatui's legend away. The x axis carries just its two
+/// edge dates, the left one at the left edge and the right one at the
+/// right, on a row the chart gives up below the plot.
 fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     let dim = app.theme.muted();
     let (visible, (from, until)) = app.stats_window();
@@ -1485,17 +1513,11 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
         );
         return;
     }
+    let [plot, axis_row] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(area);
     let days = (until - from) as f64 / DAY_SECS;
     let dots = series::dots(&visible, from, until);
-    let trend: Vec<(f64, f64)> = series::ewpm_trend(&visible, DEFAULT_SPAN)
-        .into_iter()
-        .map(|(at, ewpm)| ((at - from) as f64 / DAY_SECS, ewpm))
-        .collect();
-    let top = dots
-        .iter()
-        .chain(trend.iter())
-        .map(|p| p.1)
-        .fold(0.0_f64, f64::max);
+    let top = dots.iter().map(|p| p.1).fold(0.0_f64, f64::max);
     let y_max = (top * 1.1).max(10.0);
     let y_labels = vec![
         Span::raw("0"),
@@ -1503,11 +1525,6 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
         Span::raw(format!("{y_max:.0}")),
     ];
     let datasets = vec![
-        Dataset::default()
-            .marker(Marker::Braille)
-            .graph_type(GraphType::Line)
-            .style(app.theme.chart_trend())
-            .data(&trend),
         Dataset::default()
             .marker(Marker::Braille)
             .graph_type(GraphType::Scatter)
@@ -1522,29 +1539,7 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         format!("{}d", secs / DAY_SECS as i64)
     };
-    let title = match app.stats_ewpm() {
-        Some(ewpm) => format!(" {window} · {} runs · line EWPM {ewpm:.0} ", visible.len()),
-        None => format!(" {window} · {} runs ", visible.len()),
-    };
-    // The time axis follows the stretched window: a day or two of fresh
-    // data ticks in hours, a young log in dates, and only a full year
-    // earns the relative `−12m` form again.
-    let mid = from + secs / 2;
-    let x_labels = if secs <= 2 * DAY_SECS as i64 {
-        vec![
-            Span::raw(crate::stamp::hm(from)),
-            Span::raw(crate::stamp::hm(mid)),
-            Span::raw("now"),
-        ]
-    } else if secs < YEAR_SECS {
-        vec![
-            Span::raw(crate::stamp::day(from)),
-            Span::raw(crate::stamp::day(mid)),
-            Span::raw("now"),
-        ]
-    } else {
-        vec![Span::raw("−12m"), Span::raw("−6m"), Span::raw("now")]
-    };
+    let title = format!(" {window} · {} runs ", visible.len());
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
             Span::raw(title),
@@ -1554,7 +1549,7 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
             Axis::default()
                 .style(dim)
                 .bounds([0.0, days])
-                .labels(x_labels),
+                .labels(Vec::<Span<'static>>::new()),
         )
         .y_axis(
             Axis::default()
@@ -1562,7 +1557,22 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
                 .bounds([0.0, y_max])
                 .labels(y_labels),
         );
-    frame.render_widget(chart, area);
+    frame.render_widget(chart, plot);
+    // The edge dates always carry the year; a window of a day or two
+    // would repeat the same date twice, so it shows the clock too.
+    let (left, right) = if secs <= 2 * DAY_SECS as i64 {
+        (crate::stamp::stamp(from), crate::stamp::stamp(until))
+    } else {
+        (crate::stamp::day(from), crate::stamp::day(until))
+    };
+    frame.render_widget(
+        Paragraph::new(pad_line(
+            vec![Span::styled(left, dim)],
+            vec![Span::styled(right, dim)],
+            usize::from(area.width),
+        )),
+        axis_row,
+    );
 }
 
 /// The recommendation configuration screen: the trial window plus the five

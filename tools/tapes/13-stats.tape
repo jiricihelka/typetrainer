@@ -5,7 +5,7 @@
 # there is something to watch mid-replay), because the tab is only worth
 # looking at once there is a log. The private data dir is wiped by the
 # script, so the list, the chart and the EWPM are the same on every run.
-Set Width 1000
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18

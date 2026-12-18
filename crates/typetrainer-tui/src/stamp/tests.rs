@@ -31,9 +31,9 @@ fn before_the_epoch_counts_backwards_the_same_way() {
 }
 
 #[test]
-fn the_list_shows_month_day_and_time() {
-    assert_eq!(stamp(1_700_000_000), "11-14 22:13");
-    assert_eq!(stamp(0), "01-01 00:00");
+fn the_list_shows_date_and_time_with_the_year() {
+    assert_eq!(stamp(1_700_000_000), "2023-11-14 22:13");
+    assert_eq!(stamp(0), "1970-01-01 00:00");
 }
 
 #[test]
@@ -46,10 +46,8 @@ fn the_replay_clock_counts_minutes() {
 }
 
 #[test]
-fn the_chart_ticks_split_the_stamp() {
+fn the_chart_labels_the_day_alone() {
     // 2023-11-14 22:13:20 UTC — the same afternoon as above.
-    assert_eq!(day(1_700_000_000), "11-14");
-    assert_eq!(hm(1_700_000_000), "22:13");
-    assert_eq!(day(0), "01-01");
-    assert_eq!(hm(0), "00:00");
+    assert_eq!(day(1_700_000_000), "2023-11-14");
+    assert_eq!(day(0), "1970-01-01");
 }

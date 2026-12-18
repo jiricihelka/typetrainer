@@ -50,15 +50,24 @@ pub fn language_of(text_id: &str) -> &str {
         .unwrap_or(NO_LANGUAGE)
 }
 
-/// Every language present in the log with its run count, sorted by name
-/// — the vertical selector's rows (an `All` pseudo-row is the UI's).
+/// Every language present in the log with its run count, most-run first
+/// (ties by name) — the vertical selector's rows (an `All` pseudo-row is
+/// the UI's). The root selector, the root-language index math and the
+/// crumbs all read this same order, so the index arithmetic stays
+/// aligned.
 ///
 /// Every entry point here takes `Borrow<Attempt>` so a caller holding
 /// `&[&Attempt]` — the Stats screen filters the log every frame — pays
 /// for the filter, never for cloning keystroke logs.
 #[must_use]
 pub fn languages<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
-    rollup(attempts, |id| language_of(id))
+    by_runs(rollup(attempts, |id| language_of(id)))
+}
+
+/// Order a rollup most-run first, ties by name.
+fn by_runs(mut rows: Vec<(String, usize)>) -> Vec<(String, usize)> {
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    rows
 }
 
 /// Every category present in the log with its run count, sorted by name —
@@ -68,7 +77,8 @@ pub fn categories<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
     rollup(attempts, |id| category_of(id))
 }
 
-/// The languages typed within one `category`, sorted, with run counts.
+/// The languages typed within one `category`, most-run first (ties by
+/// name), with run counts.
 #[must_use]
 pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], category: &str) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
@@ -78,10 +88,12 @@ pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], category: &str) -> Vec<(
             *counts.entry(language_of(id)).or_default() += 1;
         }
     }
-    counts
-        .into_iter()
-        .map(|(name, runs)| (name.to_owned(), runs))
-        .collect()
+    by_runs(
+        counts
+            .into_iter()
+            .map(|(name, runs)| (name.to_owned(), runs))
+            .collect(),
+    )
 }
 
 /// The texts typed in one `category` + `language`, sorted by id, with run
@@ -135,25 +147,6 @@ pub fn ewpm<'a, A: Borrow<Attempt> + 'a>(attempts: &'a [A], span: usize) -> Opti
         value_sum += w * attempt.wpm;
     }
     (weight_sum > 0.0).then_some(value_sum / weight_sum)
-}
-
-/// The chart's trend line: for every attempt (oldest first) the running
-/// EWPM over the attempts up to and including it — `(finished_at, ewpm)`
-/// pairs, x strictly non-decreasing. One point per attempt; the last
-/// point equals `ewpm(attempts, span)`.
-#[must_use]
-pub fn ewpm_trend<'a, A: Borrow<Attempt> + 'a>(attempts: &'a [A], span: usize) -> Vec<(i64, f64)> {
-    let mut oldest_first: Vec<&Attempt> = attempts.iter().map(Borrow::borrow).collect();
-    oldest_first.sort_by_key(|attempt| attempt.finished_at);
-    let span = span.max(1);
-    oldest_first
-        .iter()
-        .enumerate()
-        .filter_map(|(i, attempt)| {
-            let start = i.saturating_sub(span - 1);
-            ewpm(&oldest_first[start..=i], span).map(|v| (attempt.finished_at, v))
-        })
-        .collect()
 }
 
 /// The chart's raw dots: attempts finished in `[since, until]` mapped to

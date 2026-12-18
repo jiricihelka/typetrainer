@@ -2,7 +2,7 @@
 # (the one `05-results` just finished — the data dir is wiped only once per
 # script run, so this is what day one really looks like). With a real log,
 # see 13-stats.tape.
-Set Width 1000
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18

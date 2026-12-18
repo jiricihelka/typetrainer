@@ -5,7 +5,7 @@
 # breadcrumb trail category ▸ language ▸ text ▸ slice, and opens the run
 # menu over the drilled scope — `esc` would now pop exactly one layer
 # back up that trail.
-Set Width 1000
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18

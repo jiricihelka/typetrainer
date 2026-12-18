@@ -49,28 +49,21 @@ pub fn civil(stamp: i64) -> (i64, u32, u32, u32, u32) {
     )
 }
 
-/// `MM-DD hh:mm` — the run list's date column. The year is left out: a
-/// personal log is read as "this year, then the ones before", and the year
-/// the list is sorted by is already on the chart above it.
+/// `YYYY-MM-DD hh:mm` — the run list's date column. The year always
+/// rides along (round 3): a log read months later should not have to
+/// guess which `11-14` it means.
 #[must_use]
 pub fn stamp(stamp: i64) -> String {
-    let (_, month, day, hour, minute) = civil(stamp);
-    format!("{month:02}-{day:02} {hour:02}:{minute:02}")
+    let (year, month, day, hour, minute) = civil(stamp);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
 }
 
-/// `MM-DD` — the chart's date ticks (the run-list stamp without the time).
+/// `YYYY-MM-DD` — the chart's date labels (the run-list stamp without
+/// the time).
 #[must_use]
 pub fn day(stamp: i64) -> String {
-    let (_, month, day, ..) = civil(stamp);
-    format!("{month:02}-{day:02}")
-}
-
-/// `hh:mm` — the chart's ticks when the window is shorter than a day or
-/// two and dates would repeat.
-#[must_use]
-pub fn hm(stamp: i64) -> String {
-    let (_, _, _, hour, minute) = civil(stamp);
-    format!("{hour:02}:{minute:02}")
+    let (year, month, day, ..) = civil(stamp);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// `mm:ss` — the replay's clock (runs are minutes, not hours).

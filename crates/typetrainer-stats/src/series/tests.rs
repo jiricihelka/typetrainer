@@ -116,9 +116,10 @@ fn languages_roll_up_sorted_with_counts() {
     assert_eq!(
         languages(&log),
         vec![
+            ("en".to_owned(), 3),
+            // one run each: `(none)` and `cs` tie, so names order them.
             (NO_LANGUAGE.to_owned(), 1),
             ("cs".to_owned(), 1),
-            ("en".to_owned(), 3),
         ]
     );
 }
@@ -136,28 +137,6 @@ fn dots_map_the_window_onto_day_offsets() {
     assert_eq!(got.len(), 2, "both window edges inclusive, nothing outside");
     assert_eq!(got[0], (0.0, 30.0));
     assert_eq!(got[1], (1.0, 40.0));
-}
-
-#[test]
-fn trend_runs_once_through_and_ends_at_the_headline() {
-    let log = [
-        run("books/en/c", 3_000, 50, 55.0),
-        run("books/en/a", 1_000, 80, 30.0),
-        run("books/en/b", 2_000, 65, 42.0),
-    ];
-    let trend = ewpm_trend(&log, DEFAULT_SPAN);
-    assert_eq!(trend.len(), 3, "one point per attempt");
-    assert_eq!(
-        trend.iter().map(|p| p.0).collect::<Vec<_>>(),
-        vec![1_000, 2_000, 3_000],
-        "x is time, oldest first whatever the caller's order"
-    );
-    let headline = ewpm(&log, DEFAULT_SPAN).expect("three runs");
-    assert!(
-        (trend.last().expect("non-empty").1 - headline).abs() < 1e-9,
-        "the trend's last point is the headline"
-    );
-    assert_eq!(ewpm_trend(&[] as &[Attempt], DEFAULT_SPAN).len(), 0);
 }
 
 #[test]
@@ -186,8 +165,8 @@ fn the_drilldown_rollups_group_by_id_segments() {
     );
     assert_eq!(
         languages_in(&log, "songs"),
-        vec![("de".to_owned(), 1), ("en".to_owned(), 2)],
-        "only the songs' languages, sorted"
+        vec![("en".to_owned(), 2), ("de".to_owned(), 1)],
+        "only the songs' languages, most-run first"
     );
     assert_eq!(
         texts_in(&log, "songs", "en"),
