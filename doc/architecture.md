@@ -63,12 +63,14 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
-  - `app` — `App` state machine: a three-tab shell (`Practice` · `Config` ·
-    `Help`) plus an `Overlay` (`Reco`, `Stats`), a `Filter` draft, history
+  - `app` — `App` state machine: a four-tab shell (`Practice` · `Config` ·
+    `Stats` · `Help`) plus an `Overlay` (`Reco`), a `Filter` draft, history
     stack, mode cycling, caps-lock heuristic, clock expiry in `on_tick`.
     `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
     tab but `Practice` pauses the session clock — it stays frozen until the
-    first keystroke back in practice.
+    first keystroke back in practice. The `Replay` viewer is the Stats tab's
+    own view: the event loop feeds it a frame-derived `dt`, and leaving the
+    tab drops it.
   - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
     alone), rounded panels with a stats row (dim labels, bold values) and a
     `Gauge` progress bar, and one footer on every tab — key caps
@@ -89,8 +91,12 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     whose average-WPM line is painted by hand as one row of cell-centred `⠶`
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
-    the key map, which palette loaded); overlays (all tested via
-    `TestBackend`).
+    the key map, which palette loaded); the stats tab draws the attempt log —
+    an EWPM headline, a vertical language selector, a year chart (faint run
+    dots plus the EWPM line) over a run list, and a keystroke replay viewer
+    (`doc/stats-tab.md`) — and is the only tab that honours the mouse
+    (`ui::stats_hit` shares its layout so a click hits what was drawn);
+    overlays (all tested via `TestBackend`).
 
 ## Data and profiles
 
@@ -166,7 +172,9 @@ the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats ·
+`s` stats (tab: `←/→` language · `↑/↓` runs · `enter` replays a run —
+`space` play/pause, `-`/`+` speed, `end` to the end; clicks and the wheel
+work here only · `esc` back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
 manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
 text. Nothing is silently refused while a run is live, and a run ends only

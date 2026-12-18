@@ -572,9 +572,9 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 30 rows: the manual grew the criteria-screen key map (2026-12-17) and
-    // the palette line sits at its bottom.
-    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    // 36 rows: the manual grew the stats section (2026-12-18) and the
+    // palette line sits at its bottom.
+    let screen = lines(&buffer(&app, 100, 36)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -582,6 +582,14 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     assert!(
         screen.contains("free editing") && screen.contains("finish"),
         "the manual covers free editing and the finish gate:\n{screen}"
+    );
+    assert!(
+        screen.contains("ewpm = mean"),
+        "the stats tab explains its headline:\n{screen}"
+    );
+    assert!(
+        screen.contains("space play/pause"),
+        "the replay keys are in the manual:\n{screen}"
     );
     assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
     assert!(

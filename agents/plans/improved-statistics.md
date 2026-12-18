@@ -21,7 +21,7 @@ explicitly out of scope (owner, 2026-12-18).
 | 2 | `Screen::Stats` tab shell: tab bar 4 tabs, keys, headline EWPM following the selector, vertical language selector, footer hints; `Overlay::Stats` and its 's' paths removed; render/app tests | done |
 | 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | done |
 | 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | done |
-| 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | planned |
+| 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | done |
 
 ## Context
 
@@ -177,12 +177,23 @@ no dep does exactly the length-weighted span-100 rule).
       `MouseCapture` Drop-guard, `Instant`-derived `dt`
       (`now_unix()` is whole seconds, too coarse), frame-area capture,
       `Event::Mouse` routing (left-down + wheel only).
-- [ ] M5: help-tab `stats` section (keys + how to read the chart),
-      `doc/practice-stats.md` retargeted from overlay to tab (EWPM
-      formula paragraph, replay notes, mouse note incl. Shift-select),
+- [x] M5: help-tab `stats` section (keys + how to read the chart), a new
+      `doc/stats-tab.md` (EWPM formula, replay notes, mouse note), a screen
+      section added to `doc/architecture.md`'s tab/overlay description,
       tapes `13-stats.tape` (+ replay state) — screenshots re-recorded
       and reviewed; gate: `cargo fmt --all --check` · clippy
       `-D warnings` · `cargo test --workspace` · `nix flake check`.
+      Landed shape: the help panel grew a `stats tab` block and its
+      `centered_rect` height 26 → 32 (the help render test at 100×36);
+      `doc/stats-tab.md` is the new screen doc (indexed in `doc/README.md`;
+      the plan's earlier wording "retarget `practice-stats.md`" was a
+      mis-reference — that file documents the weakness reduction and is
+      untouched); `doc/architecture.md` now describes the four-tab shell,
+      the Stats tab and its keys. New tape `13-stats.tape` (two typed runs
+      → tab → replay caught mid-keystroke); `06-stats.tape` reworded —
+      its data dir holds the single run `05-results` left, which is day
+      one, not empty. All 17 PNGs re-recorded; 13-stats, 13-replay,
+      06-stats and 10-help reviewed.
 
 ## Notes / open questions
 

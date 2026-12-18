@@ -14,6 +14,10 @@
   expected contract, see AGENTS.md Gotchas.
 - `Bordered`-style widgets: `Block::default().borders(Borders::ALL)` still
   works in 0.30.2 despite newer builder hints.
+- Mouse capture is the crossterm **commands** `EnableMouseCapture` /
+  `DisableMouseCapture` (`ExecutableCommand::execute` on stdout) — the old
+  `event::enable_mouse_capture(flags)` free function is gone in the 0.29
+  crossterm ratatui 0.30 re-exports (stats tab M4, 2026-12-18).
 - `GraphType` has no `Point` — scatter plotting is `GraphType::Scatter`
   (the old `Point` variant is renamed; stats tab year chart, 2026-12-18).
 - A `Chart` draws no legend unless a `Dataset` is `.name`d — the house

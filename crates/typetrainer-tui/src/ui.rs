@@ -486,9 +486,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 26 rows: 24 content lines since the sources panel joined the manual
+    // 32 rows: 30 content lines since the stats section joined the manual
     // (2026-12-18), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 26, area));
+    frame.render_widget(help_panel(app), centered_rect(72, 32, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -1589,6 +1589,12 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
         note("f screen: k switches the prose · code profile · esc applies both"),
         note("f screen: tab → sources · arrows chip · space toggle · a all"),
+        Line::from(""),
+        head("stats tab"),
+        note("ewpm = mean of your last 100 runs, longer runs count more"),
+        note("year chart: faint dots are runs, the line is the ewpm"),
+        note("←/→ language · ↑/↓ runs · enter or click replays a run"),
+        note("replay: space play/pause · -/+ speed · end · esc back"),
         Line::from(""),
         head("texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),

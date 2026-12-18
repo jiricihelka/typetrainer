@@ -10,5 +10,7 @@ Start here for anything that is neither code nor agent working memory
 - [`practice-stats.md`](practice-stats.md) — the situation reduction v1
   decision (lab table) and the post-merge tuning protocol behind the
   weakness recommender.
+- [`stats-tab.md`](stats-tab.md) — the stats tab: the EWPM headline and its
+  formula, the year chart, run replays and the mouse.
 
 Keep files here short and dated decisions go to `agents/notes/decisions.md`.
