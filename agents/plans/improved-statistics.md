@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 3 implemented 2026-12-18 (M11–M12) — branch awaits owner review + merge
+Status: round 4 in planning 2026-12-18 (M13); rounds 1–3 implemented — branches await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -29,6 +29,7 @@ explicitly out of scope (owner, 2026-12-18).
 | 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | done |
 | 11 | Round 3 · display fixes: language rows ordered by run count, chart without the EWPM line, runs table with a heading + language/kind/slice columns, `YYYY-MM-DD` dates everywhere, chart axis with edge dates only, selector column twice as wide | done |
 | 12 | Round 3 · structure: Text page = text entry + per-slice entries that switch the view (slice info focuses one), top bar = logical location, bottom bar = clickable escape stack, dialogs dim the screen behind them, show-text page carries the text metadata | done |
+| 13 | Round 4 · polish: right-aligned selector counts, full-width text column, quiet column colour accents, viewer/replay as own pages (no peeking), popup full brightness over the dimmed backdrop | planned |
 
 ## Context
 
@@ -468,3 +469,50 @@ scope, slice-info focus, the location line, dimmed backdrop cells, and
 the metadata line. `stamp`/`series` unit tests updated. Definition of
 done as before: fmt, clippy `-D warnings`, `cargo test --workspace`,
 `nix flake check`; stats tapes re-recorded and reviewed as PNGs.
+
+## Round 4 — display polish (owner follow-up, 2026-12-18)
+
+Owner: right-align the counts in the left selector; make the runs-table
+text column fill all remaining width; colour-code the table columns with
+light accents (not vibrant); the show-text page must be its own page —
+the stats page must not peek through; when the screen dims for a popup,
+the popup itself stays full brightness. Agreed in scope: the replay view
+becomes an own page as well (only the small run menu dims); the quiet
+accent scheme is date = soft blue, lang + kind = sage, slice = dusty
+rose, mode and accuracy stay grey, wpm keeps the value ink.
+
+**Design.**
+
+- *Selector counts*: the label is padded to a fixed width (32 inner
+  columns, ellipsized) and the count is right-aligned to the row's right
+  edge, so all counts share one column.
+- *Runs table*: the text column takes everything the fixed columns do
+  not need — `panel width − 67` (header overhead 64 including the two
+  text pads, minus one spacer), floored at 8 and ellipsized like the
+  other cells. `runs_panel` gains a `width` parameter.
+- *Column colours*: three new theme roles — `table_date` (soft blue),
+  `table_tag` (sage, for language and kind), `table_slice` (dusty rose)
+  — truecolour plus dim ANSI fallbacks, quiet by construction. Mode and
+  accuracy stay `muted`; the wpm keeps its value-colour rule. The
+  active row keeps the accents, inactive rows switch the date from
+  `faint` to `table_date` so the palette is consistent; the heading
+  stays `muted` (column colours belong to the data).
+- *Own pages*: the viewer and the replay view are no longer centred
+  floating columns over a dimmed page. While the top view is `Viewer` or
+  `Replay`, the body holds only that view: it clears the full body and
+  draws its own head (metadata line / replay title) plus a one-line
+  location strip naming the run, text, kind and action, with `Back` or
+  `esc` returning. Nothing of the stats page is drawn behind them.
+- *Popup contrast*: the run menu is the only thing that dims the page
+  now; its border uses `muted` instead of the near-black `rule` so the
+  popup separates from the darkened backdrop (its text was already full
+  brightness — the dim pass runs before the popup is drawn).
+
+**Tests.** The viewer test is rewritten for own-page rendering (no
+selector or runs rows visible, metadata + location strip visible); the
+replay test checks the page body is clear and the strip names the run;
+new cases for aligned counts (right-edge column), the full-width text
+column, and per-column colours at the known cells. `stats_clicks`
+geometry re-verified (runs rows are unaffected). Docs updated
+(`doc/stats-tab.md`, `doc/architecture.md`), help lines checked for the
+same width budget as round 3, and the stats tapes re-recorded.
