@@ -45,7 +45,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   non-TTY creates), `-p` + file override refused at exit 2, panels name a
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
   awaits review + merge; rebase onto `main` after the
-  history-binary merge lands. The
+  history-binary merge lands. `plans/improved-statistics.md` implemented
+  2026-12-18 on `feat/improved-statistics`, stacked on profiles (5/5: Stats
+  main tab — length-weighted EWPM headline, vertical language selector,
+  year chart of dots + EWPM line, run list, keystroke replay viewer, mouse
+  clicks + wheel; `typetrainer-stats::series`, `stamp.rs`, `doc/stats-tab.md`,
+  tape `13-stats`) — awaits review + merge; merge order history-binary →
+  profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
@@ -63,6 +69,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Product
 
+- [ ] Re-typing a stored run: type along a replay and mark the slice to
+  practice with `Shift` — the owner deferred it beyond `improved-statistics`
+  (2026-12-18); the replay viewer there is the foundation (playback only)
 - [ ] `Tab` jumps to the next mistake (consumes the new
   `Session::first_mistake()`): under free editing a slip can sit anywhere
   behind the cursor, and fixing an early one currently means backspacing over
