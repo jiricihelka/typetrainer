@@ -1,6 +1,7 @@
 # Plan: Source selection and per-kind recommendations
 
-Status: active (last of the three, after `plans/ui-modern.md`)
+Status: done 2026-12-18 — all five milestones on `feat/source-selection`,
+awaiting owner review + merge (move to `notes/` after merging)
 Created: 2026-12-16
 
 ## Goal
