@@ -22,6 +22,11 @@ explicitly out of scope (owner, 2026-12-18).
 | 3 | Year chart: ratatui `Chart` — faint per-attempt dots + bright length-weighted EWPM line over the last 365 days, theme roles, friendly empty state, render tests | done |
 | 4 | Run list (scroll, filter, selection) + replay viewer (keystroke playback, speed/pause) + mouse capture with hit-testing through a shared layout fn; tests | done |
 | 5 | Help-tab key map, docs (`practice-stats.md` screen section), screenshot tapes + review, full gate | done |
+| 6 | Round 2 · adaptive chart window: ≤ 1 year, stretched to the data span when younger (min 1 day, round units, adaptive ticks) | planned |
+| 7 | Round 2 · navigation stack: `Layer`/`TreeLevel`/`Scope`, breadcrumb bar replacing the EWPM headline (clickable), `Esc`/`←` pop one layer, root `texts` row, By-Texts drill (category ▸ language ▸ text ▸ slice) scoping chart + run list | planned |
+| 8 | Round 2 · run menu: Enter/click on a run opens an actions popup — replay · text info · slice info · show text · show slice — each an action that *pushes* a layer (keyboard + mouse) | planned |
+| 9 | Round 2 · text/slice viewer: wrapped text, the run's slice highlighted, keys + wheel scroll | planned |
+| 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | planned |
 
 ## Context
 
@@ -194,6 +199,129 @@ no dep does exactly the length-weighted span-100 rule).
       its data dir holds the single run `05-results` left, which is day
       one, not empty. All 17 PNGs re-recorded; 13-stats, 13-replay,
       06-stats and 10-help reviewed.
+
+## Key decisions (M3/M4 implementation, refined during build)
+
+- **`stats_lang == 0` means ALL languages** ("no filter"), mirroring
+  `Attempt::language_id` 0 = unknown → UI `en`. `stats_lang` is
+  deliberately `u32`, not `Option<usize>`, so rendering has no `None`
+  branch and `App::stats_ewpm()` = `App::stats_ewpm_at(stats_lang)`.
+- **EWPM (item 2, refined):** rank newest-first, cap 100 runs
+  (`series::EWPM_SPAN`), weight `w_i = len_i · (1−α)^i` with
+  `α = 2/(100+1)`; EWPM = Σ(w·cpm)/Σw. Recency decay and length weighting
+  multiply; ≤ 5 runs weight `len_i·2` so the first runs are not flat;
+  zero-effort runs count with weight but cpm 0; no attempts → 0. Every
+  `series` fn takes `Borrow<Attempt>` — owned and stored attempts mix.
+- **Year chart (M3, actual implementation):** one ratatui `Chart` per
+  series with `GraphType::Scatter` — a `·` Scatter of raw cpms (Muted)
+  and a `─` Line of the running EWPM (Accent) sharing one y-scale
+  (max × 1.2, min 60). Window = last 365 days cut in `App::stats_window`
+  (wall-clock `now_unix() − YEAR_SECS`), split into 60 buckets × 6 days
+  (bucket = max cpms in the bucket; dots dedup by rounded point so the
+  legend is exactly `· All attempts` + `─ EWPM`; the line is
+  `[from, 0]`-anchored until the first real bucket). Fixed ticks
+  `−12m / −6m / now` (labels only on the first three bounds).
+- **Replay semantics:** the viewer replays the run's recorded `KeyRecord`
+  log as a keystroke animation (`Replay::step` consumes records by
+  elapsed seconds; backspace retracts; wrong keys flash red then settle
+  to Strike through; speed 0 = paused). The session engine is NOT re-run
+  and nothing is recorded — replay stays display-only.
+- **Mouse scope:** capture is held only while `Screen::Stats` is active
+  (refcount guard in `main.rs`); mouse events drive the Stats tab only —
+  other screens keep keyboard behaviour and plain clicks stay terminal
+  selection. Geometry comes from `ui::stats_hit` reusing the same layout
+  fns as render, so hit-testing cannot drift; only the visible window
+  rows are hit-tested.
+
+## Design — round 2 (drill-down, owner spec 2026-12-18)
+
+Owner requirements, verbatim from the scope conversation: chart "up to a
+year", "stretch the time axis" when data is younger; clicking a run
+opens a window "where replay is one of the options — the other will be
+text info and slice info"; text info opens "a similar screen to the
+language one" listing all runs of that text; the EWPM line is replaced
+by an IDE "location bar" — `All runs > By Language > English`,
+`All runs > Texts > Songs > English > [song] > Slice 123-234`;
+"Show text"/"Show slice" just show the text; and **all menu navigation
+is stack based — Esc pops one layer and returns to the previous option**.
+
+### Navigation stack (M7) — supersedes the M4 Notes line "click on a run = replay"
+
+`App::nav: Vec<Layer>` above the root selector; empty = root (All runs +
+language rows + a `texts` row). Esc and `Left` pop **exactly one layer**;
+`Right`/`Down`/`Up` keep selecting inside the *topmost selecting layer*
+(`Layer::Menu` or `Layer::Tree` — see M8 note).
+
+```text
+enum Layer { Menu { attempt: usize, item: usize },
+             Tree { level: TreeLevel, selected: usize },
+             Replay(Replay),          // replaces App::replay (M4)
+             Viewer { text_id: TextId, slice: Option<(u32, u32)>, scroll: u16 } }
+enum TreeLevel { Categories, Category { c: TextCategory },
+                 CategoryLanguage { c: TextCategory, l: String },
+                 Text { id: TextId },
+                 Slice { id: TextId, start: u32, len: u32 } }
+```
+
+**Scope** (`Scope::{All, Language(u32), Category(c), CategoryLanguage(c,l),
+Text(id), Slice(id,start,len)}`) derives from the topmost `Tree` layer —
+no `Tree` layer → `All`. It filters the **run list and the chart**; the
+selector body shows the tree *inside* its scope. Slice scope = runs
+whose `start..start+len` overlaps the drilled slice. `stats_lang`/
+`stats_ewpm`/`stats_ewpm_at` follow the scope (breadth of the selector
+column at that level; `All` = every run); the language selector keeps
+working at the root.
+
+**Breadcrumb bar** replaces the headline block (panel rows 1–4): rows
+1–2 `» All runs > By texts > Songs > en > Love Song > Slice 123-234`
+(ellipsized from the left; every crumb clickable — click pops to that
+depth; crumb count = nav depth + 1, so hit-testing is arithmetic);
+row 3 `EWPM 71 · 312 runs · this year` (EWPM stays in `Chart`'s title
+too); row 4 separator. Root with empty stack reads exactly `All runs`.
+
+**Selector body** by top layer: root = `All runs` + languages + `texts`;
+`Categories` = categories with counts; `Category` = languages;
+`CategoryLanguage` = run count + `open texts ▸` + `open slices ▸` (two
+separate actions, owner); `Text` = run count + `open slices ▸`;
+`Slice` = run count + `open runs ▸` (pushes `Text(s.id)`; the breadcrumb
+still ends at the slice). Enter on a row pushes/pops tree layers; a
+breadcrumb click pops to that depth.
+
+### Run menu (M8)
+
+Enter on / click a run pushes `Menu` — a small centered popup anchored
+near the run list: **Replay · Text info · Slice info · Show text ·
+Show slice**. `↑↓`+Enter select, Esc pops the menu, a click elsewhere
+pops it. Text info pushes `Tree{Text}`; Slice info pushes `Tree{Slice}`;
+Show text pushes `Viewer{slice: None}`; Show slice pushes
+`Viewer{slice: Some(..)}`; Replay pushes the replay layer (replacing
+today's immediate open). While `Menu` is on top, `←→↑↓`+Enter belong to
+the menu — drill keys pause while the popup is up.
+
+### Viewers (M7/M9)
+
+- `Tree{Text}` reuses the **stats layout as-is** under `Scope::Text` —
+  "a similar screen to the language one" for free; its breadcrumb ends
+  in the text name (slice crumbs live in the menu, not the crumb trail
+  of the text screen).
+- `Viewer` uses `stats_layout().viewer` (M4): text fetched via
+  `LoadedTexts::open(id, dir)` (store content, builtin fallback);
+  line-wrapped to the panel width; the slice highlighted, dim outside;
+  scroll with `↑↓`/`PgUp/PgDn`/Home/End + wheel.
+
+### Chart window (M6) — day-span, supersedes M3's fixed 60×6-day buckets
+
+Window = data span, capped at 1 year, min 1 day, padded to a round unit
+so ticks land on real dates. `stats_window` becomes a `(from, until)`
+pair: `until = max(now, newest)`; `span = until − oldest` clamped to
+`[1d, 365d]`, padded up a ladder `1,2,3,7,14,30,60,90,182,365` days;
+`from = until − padded`. Buckets = the window split into ~12 equal
+calendar-second buckets (`bounds[i] = from + span·i/n`), so one-day-old
+data fills the screen with hour ticks instead of 340 empty days. Ticks:
+label the first 3 and last 3 bounds — `< 2d` → `hh:mm`; `< ~92d` →
+`MM-DD` (new `stamp::day()`); full year → the M3 form `−12m/−6m/now`.
+M3's scatter/line rendering and legend hold unchanged — only the
+*window* and the *ticks* change.
 
 ## Notes / open questions
 
