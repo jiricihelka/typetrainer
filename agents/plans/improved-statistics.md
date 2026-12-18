@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 4 in planning 2026-12-18 (M13); rounds 1–3 implemented — branches await owner review + merge
+Status: round 4 implemented 2026-12-18 (M13); rounds 1–4 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -29,7 +29,7 @@ explicitly out of scope (owner, 2026-12-18).
 | 10 | Round 2 · help-tab lines, `doc/stats-tab.md` reworked for the drill-down, tape `14-drilldown`, screenshots + review, full gate | done |
 | 11 | Round 3 · display fixes: language rows ordered by run count, chart without the EWPM line, runs table with a heading + language/kind/slice columns, `YYYY-MM-DD` dates everywhere, chart axis with edge dates only, selector column twice as wide | done |
 | 12 | Round 3 · structure: Text page = text entry + per-slice entries that switch the view (slice info focuses one), top bar = logical location, bottom bar = clickable escape stack, dialogs dim the screen behind them, show-text page carries the text metadata | done |
-| 13 | Round 4 · polish: right-aligned selector counts, full-width text column, quiet column colour accents, viewer/replay as own pages (no peeking), popup full brightness over the dimmed backdrop | planned |
+| 13 | Round 4 · polish: right-aligned selector counts, full-width text column, quiet column colour accents, viewer/replay as own pages (no peeking), popup full brightness over the dimmed backdrop | done |
 
 ## Context
 
@@ -516,3 +516,10 @@ column, and per-column colours at the known cells. `stats_clicks`
 geometry re-verified (runs rows are unaffected). Docs updated
 (`doc/stats-tab.md`, `doc/architecture.md`), help lines checked for the
 same width budget as round 3, and the stats tapes re-recorded.
+
+**Deviations from the design.** No separate location-strip line was
+added inside the views: their existing head lines already name run,
+text, kind and action (the viewer's metadata line, the replay's title —
+the latter gained `· lang · kind`). One help line was added, which grew
+the fixed-height help panel 34 → 35 rows and its test fixture 38 → 39;
+`draw_help` carries the panel height, so the two move together.

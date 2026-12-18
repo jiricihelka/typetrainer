@@ -59,7 +59,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `YYYY-MM-DD` dates, runs table (heading + lang/kind/slice columns),
   40-wide selector, text page = text + one row per slice switching the
   view (slice info focuses one), top location line + bottom clickable
-  escape stack, dialogs dim the page behind them, viewer metadata line) —
+  escape stack, dialogs dim the page behind them, viewer metadata line);
+  round 4 — right-aligned selector counts, full-width text column in the
+  runs table, quiet per-column colour accents (new theme roles table_date
+  / table_tag / table_slice), replay and show-text as own pages (the stats
+  page is not drawn behind them), run-menu popup full brightness over the
+  dimmed page) —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

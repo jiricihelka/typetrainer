@@ -102,9 +102,11 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     next level while drilled, the text plus its slices on a text page),
     a chart whose window is up to a year
     stretched down to the data's span while young (run dots only, its two
-    edge dates under the plot), the scoped run table, a five-item run menu
-    popup, and the replay / plain-text viewers, both floating over a dimmed
-    page (`doc/stats-tab.md`) — and is the only tab
+    edge dates under the plot), the scoped run table (full-width text
+    column, quiet per-column colour accents), a five-item run menu
+    popup — the one dialog that dims its page — and the replay /
+    plain-text viewers, each replacing the page body while open
+    (`doc/stats-tab.md`) — and is the only tab
     that honours the mouse (`ui::stats_hit` shares its layout so a click
     hits what was drawn — escape-stack crumbs, selector rows, runs, menu
     items);

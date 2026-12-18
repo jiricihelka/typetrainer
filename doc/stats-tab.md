@@ -45,8 +45,10 @@ back to the previous option, never out of everything at once.
 
 - **The selector column** (left, `←/→` or click): at the root it lists
   `all`, one row per language (most-run first), and a `texts` row;
-  deeper in the drill-down it lists the level below the scope. `o` (or
-  `Enter` when there are no runs to menu) opens the highlighted row.
+  deeper in the drill-down it lists the level below the scope. The run
+  count on each row sits flush with the panel's right edge, so the
+  numbers form one column. `o` (or `Enter` when there are no runs to
+  menu) opens the highlighted row.
 - **The chart** (top right): one dot per finished run of the scope, at
   its moment and its speed — dots only, nothing drawn through them.
   Two dates under the plot name the window's ends, the left one at the
@@ -61,7 +63,11 @@ back to the previous option, never out of everything at once.
   runs, newest first, under a column heading — `date lang kind text
   mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
   `kind` is the text's category and `slice` the practiced range,
-  `start-end`. The count rides the panel border.
+  `start-end`. The text column takes all the width the fixed columns
+  leave, so a long title shows in full on a wide terminal. The columns
+  are colour-coded with quiet accents — blue dates, sage language and
+  kind, rose slices, grey mode and accuracy, the wpm in the value ink.
+  The count rides the panel border.
 
 ## Drilling down
 
@@ -80,7 +86,8 @@ and the run list show the runs that overlapped it. Nothing is pushed,
 ## The run menu
 
 `Enter` (or a click) on a highlighted run opens its menu — five actions,
-each a layer on top of the menu, all floating above a dimmed page:
+each a layer on top of the menu. The menu is the one dialog that dims
+the page; the popup itself stays at full brightness against it:
 
 - **replay** — see below.
 - **text info** — the text page, on its first entry.
@@ -107,9 +114,9 @@ nothing is recorded while you watch. Re-typing a stored run (typing
 along, with `Shift` marking the slice to practice) is a later, separate
 feature and deliberately not part of this one.
 
-Replay and text views are windows floating over the dimmed page, not
-replacements for it: the escape stack underneath stays lit and
-clickable the whole time.
+Replay and text views are **their own pages**: the stats page is not
+drawn behind them, nothing peeks through, and only the escape stack
+underneath stays lit and clickable the whole time.
 
 The mouse is honoured only on this tab: clicks pick escape-stack
 entries, selector rows and runs (a run click opens its menu), the menu's
