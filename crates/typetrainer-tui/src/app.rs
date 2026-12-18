@@ -266,6 +266,10 @@ pub struct App {
     /// The persisted attempt log loaded at startup (empty for a fresh
     /// user); the stats views and recommender consume it.
     pub attempts: Vec<Attempt>,
+    /// The active profile name (plan `profiles`) — `default` unless `-p`
+    /// said otherwise. Set once in `main`; the help panel names it when
+    /// it is not the default.
+    pub profile: String,
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
@@ -368,6 +372,7 @@ impl App {
             history: Vec::new(),
             attempts: Vec::new(),
             warning: None,
+            profile: crate::persist::DEFAULT_PROFILE.to_owned(),
             stats: None,
             stats_scroll: 0,
             now: 0,

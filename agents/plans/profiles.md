@@ -15,7 +15,7 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | `persist`: pure profile resolution (`data_root`, `profile_root`, `*_for(profile)` paths, profile-parameterised `load_history`/`append_attempt`/`reset_history`), unit tests; default paths byte-identical to today | done |
-| 2 | CLI `-p/--profile` (clap-validated), startup refusal of `-p` + env override, every persisted surface wired through the profile root, `App.profile`; isolation tests | planned |
+| 2 | CLI `-p/--profile` (clap-validated), startup refusal of `-p` + env override, every persisted surface wired through the profile root, `App.profile`; isolation tests | done |
 | 3 | Help panel names the profile, docs, screenshot tape, full gate | planned |
 
 ## Context
@@ -92,11 +92,16 @@ flag parsing. No new deps.
       (Revision: `valid_profile_name` moved to M2 — it lives in `cli.rs`
       with its only user, `value_parser`; in M1 it would be dead code
       under `-D warnings`.)
-- [ ] M2: `cli.rs` — `-p/--profile` with `value_parser` validation +
+- [x] M2: `cli.rs` — `-p/--profile` with `value_parser` validation +
       `conflicting_env(profile_given) -> Option<&'static str>`; `main.rs`
       refusal check, pass the profile to persist calls and `App.profile`.
       Tests: name accept/reject table; conflict check pure. Verify:
       `cargo test -p typetrainer-tui`.
+      (As landed: `profile: Option<String>` — `Some` means the flag was
+      explicit, which is exactly what the refusal keys on; the override
+      list lives in `persist::ENV_OVERRIDES` (single source of truth).
+      Real binary: invalid name and each refusal exit 2, `-p drill` paths
+      route under `profiles/drill/`, default paths unchanged.)
 - [ ] M3: `ui.rs` help line for non-default profiles (+ render test);
       `doc/architecture.md` data-dir paragraph, `doc/recommendation-config.md`
       "Where it is saved", `doc/practice-stats.md` env note; new tape

@@ -1,10 +1,14 @@
-//! Command-line arguments: corpus roots, initial text/mode, filter seeds.
+//! Command-line arguments: corpus roots, initial text/mode, filter seeds,
+//! and the data profile.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Parser, ValueEnum};
 use typetrainer_core::select::Filter;
 use typetrainer_core::trial::TrialMode;
+
+use crate::persist;
 
 /// Starting trial mode selectable from the CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -44,6 +48,18 @@ pub struct Cli {
     /// Drop these id prefixes (repeatable).
     #[arg(long)]
     pub exclude: Vec<String>,
+    /// Isolated data and configuration profile (plan `profiles`): its own
+    /// attempt store, `recommendation.json` and `keyboard.json`. Without
+    /// the flag the default profile is the data directory's root — exactly
+    /// the pre-profiles behaviour; any other name gets a private
+    /// `<data>/profiles/<name>/`. Names: a-z, A-Z, 0-9, `_`, `-`.
+    #[arg(
+        short = 'p',
+        long = "profile",
+        value_name = "NAME",
+        value_parser = valid_profile_name
+    )]
+    pub profile: Option<String>,
     /// Delete the attempt store (and any legacy log) and exit
     /// (deliberate — the TUI has no destructive key).
     #[arg(long)]
@@ -77,3 +93,45 @@ impl Cli {
         }
     }
 }
+
+/// Profile name rule (plan `profiles`): non-empty `[A-Za-z0-9_-]+`. The
+/// charset excludes `.` `..` and `/` by construction, so a valid name is
+/// always exactly one directory under `profiles/`, never a traversal.
+/// Wired as clap `value_parser`: a bad name is a usage error (exit 2),
+/// never a path.
+pub fn valid_profile_name(name: &str) -> Result<String, String> {
+    let clean = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if clean {
+        Ok(name.to_owned())
+    } else {
+        Err(format!(
+            "'{name}' must be non-empty and use only a-z, A-Z, 0-9, '_' or '-'"
+        ))
+    }
+}
+
+/// Startup refusal (plan `profiles`): an **explicit** `--profile` together
+/// with a non-empty `$TYPETRAINER_*` path override would split one
+/// profile's files across two roots — stop loudly instead of silently
+/// half-isolating. Returns the first conflicting variable's name; `None`
+/// when the combination may start. Without the flag the overrides keep
+/// working exactly as before. The env lookup is injected (mirrors
+/// `persist::resolve_named`) so the rule is testable.
+#[must_use]
+pub fn conflicting_env(
+    explicit_profile: bool,
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Option<&'static str> {
+    if !explicit_profile {
+        return None;
+    }
+    persist::ENV_OVERRIDES
+        .into_iter()
+        .find(|var| get(var).is_some_and(|value| !value.is_empty()))
+}
+
+#[cfg(test)]
+mod tests;

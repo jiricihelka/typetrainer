@@ -26,8 +26,18 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 
 fn main() -> io::Result<()> {
     let cli = cli::Cli::parse();
+    // An explicit profile and a $TYPETRAINER_* path override point at two
+    // roots at once; refuse rather than split one profile's files across
+    // them (plan `profiles`).
+    if let Some(var) = cli::conflicting_env(cli.profile.is_some(), |key| std::env::var_os(key)) {
+        eprintln!(
+            "typetrainer: --profile cannot be combined with ${var}; unset the override or drop the flag"
+        );
+        process::exit(2);
+    }
+    let profile = cli.profile.as_deref().unwrap_or(persist::DEFAULT_PROFILE);
     if cli.reset_history {
-        match persist::reset_history(persist::DEFAULT_PROFILE)? {
+        match persist::reset_history(profile)? {
             persist::ResetOutcome::Removed(path) => {
                 println!("typetrainer: removed history {}", path.display());
             }
@@ -55,7 +65,7 @@ fn main() -> io::Result<()> {
     if let Some(path) = &cli.stats_lab {
         // Tuning-feed export (plan `practice-stats`, M4): log plus the
         // content of every referenced text, then exit — no terminal.
-        let (attempts, history_warning) = persist::load_history(persist::DEFAULT_PROFILE);
+        let (attempts, history_warning) = persist::load_history(profile);
         if let Some(warning) = history_warning {
             eprintln!("typetrainer: {warning}");
         }
@@ -78,7 +88,7 @@ fn main() -> io::Result<()> {
     // CLI flags seed the source selection per dimension and win over the file
     // for this run — the tab starts where the flags left it and nothing
     // fights it afterwards.
-    let (settings, config_warning) = persist::load_settings(persist::DEFAULT_PROFILE);
+    let (settings, config_warning) = persist::load_settings(profile);
     let mut filter = cli.filter();
     let mut sources = settings.sources;
     if !filter.languages.is_empty() {
@@ -102,8 +112,9 @@ fn main() -> io::Result<()> {
         }
         process::exit(2);
     };
-    let (attempts, history_warning) = persist::load_history(persist::DEFAULT_PROFILE);
+    let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;
+    profile.clone_into(&mut app.profile);
     // The footer has one warning slot, so startup problems are joined.
     app.warning = match (history_warning, config_warning) {
         (Some(log), Some(cfg)) => Some(format!("{log}; {cfg}")),
@@ -112,11 +123,11 @@ fn main() -> io::Result<()> {
     // Keyboard layout for the recommender ($TYPETRAINER_KEYBOARD or the
     // data-dir file; US-QWERTY fallback), then train the model on the
     // loaded log and index every corpus text.
-    let (profile, keyboard_warning) = persist::keyboard_profile(persist::DEFAULT_PROFILE);
+    let (keyboard, keyboard_warning) = persist::keyboard_profile(profile);
     if let Some(warning) = keyboard_warning {
         eprintln!("typetrainer: {warning}");
     }
-    app.set_keyboard(profile);
+    app.set_keyboard(keyboard);
     // ratatui::run installs raw mode + alternate screen, a terminal-restoring
     // panic hook, and restores the terminal on exit.
     ratatui::run(move |terminal| run(terminal, &mut app))
@@ -146,7 +157,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         // Persistence hook: a just-finished trial is appended once; a
         // failed write only warns in the footer and never interrupts.
         if let Some(attempt) = app.take_finished_attempt(persist::now_unix())
-            && let Err(err) = persist::append_attempt(&attempt, persist::DEFAULT_PROFILE)
+            && let Err(err) = persist::append_attempt(&attempt, &app.profile)
         {
             app.warning = Some(format!("history not saved: {err}"));
         }
@@ -155,7 +166,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         let current = app.settings();
         if current != saved {
             saved = current;
-            if let Some(note) = persist::save_settings(&saved, persist::DEFAULT_PROFILE) {
+            if let Some(note) = persist::save_settings(&saved, &app.profile) {
                 app.warning = Some(note);
             }
         }

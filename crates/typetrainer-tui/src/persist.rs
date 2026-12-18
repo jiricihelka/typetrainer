@@ -45,6 +45,10 @@ const STORE_DIR_NAME: &str = "history";
 /// Env override for the keyboard-layout file (tests and dev).
 const ENV_KEYBOARD: &str = "TYPETRAINER_KEYBOARD";
 
+/// Every path override at once — the list an explicit `--profile` must
+/// not be combined with (plan `profiles`, `cli::conflicting_env`).
+pub const ENV_OVERRIDES: [&str; 4] = [ENV_HISTORY, ENV_HISTORY_DIR, ENV_CONFIG, ENV_KEYBOARD];
+
 /// Unix seconds right now — the one wall-clock read the app needs (the
 /// engine and stats stay clock-free).
 #[must_use]
