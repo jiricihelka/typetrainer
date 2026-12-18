@@ -3,7 +3,7 @@
 //! I/O free: the TUI discovers files (embedded and on disk) and hands the
 //! raw parts to [`build_entry`] / [`Corpus::from_sources`].
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Metadata of one text, parsed from its `<name>.json` sidecar.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -31,6 +31,89 @@ pub struct Metadata {
     /// Free-form tags.
     #[serde(default)]
     pub tags: Vec<String>,
+}
+
+/// The two kinds a recommendation profile exists for: prose and code fail
+/// under the fingers differently, so they are tuned separately
+/// (`plans/source-selection.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Ordinary human-language text.
+    Prose,
+    /// Source code: brackets, operators and indentation are what go wrong.
+    Code,
+}
+
+impl Kind {
+    /// The word the screen and the saved file use for this kind.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Prose => "prose",
+            Self::Code => "code",
+        }
+    }
+
+    /// The kind a profile switch lands on — prose ⇄ code, the only two.
+    ///
+    /// ```
+    /// # use typetrainer_core::corpus::Kind;
+    /// assert_eq!(Kind::Prose.other(), Kind::Code);
+    /// assert_eq!(Kind::Code.other(), Kind::Prose);
+    /// ```
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Prose => Self::Code,
+            Self::Code => Self::Prose,
+        }
+    }
+}
+
+impl Metadata {
+    /// Which profile this text belongs to. Owner rule (2026-12-16,
+    /// `plans/source-selection.md`): `Code` when the category is
+    /// `algorithms` or the language is **not** a natural language — an
+    /// ISO 639-1 code is exactly two letters, so `en` and `de` read as
+    /// prose while `c`, `bash`, `rust` and `javascript` read as code. A
+    /// `code` or `prose` tag overrides the rule: the documented escape
+    /// hatch for anything ambiguous (the CSS reference in `tech-docs/en`
+    /// stays prose — it is read like English).
+    ///
+    /// ```
+    /// # use typetrainer_core::corpus::{Kind, Metadata};
+    /// let meta = |language: &str, category: &str| Metadata {
+    ///     id: format!("{category}/{language}/x"),
+    ///     title: "t".into(),
+    ///     language: language.into(),
+    ///     category: category.into(),
+    ///     author: None,
+    ///     year: None,
+    ///     source: None,
+    ///     license: None,
+    ///     tags: vec![],
+    /// };
+    /// assert_eq!(meta("en", "books").kind(), Kind::Prose);
+    /// assert_eq!(meta("rust", "algorithms").kind(), Kind::Code);
+    /// assert_eq!(meta("en", "tech-docs").kind(), Kind::Prose);
+    /// ```
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        if let Some(tag) = self.tags.iter().find(|t| **t == "code" || **t == "prose") {
+            return if tag == "code" {
+                Kind::Code
+            } else {
+                Kind::Prose
+            };
+        }
+        let natural = self.language.chars().count() == 2;
+        if self.category == "algorithms" || !natural {
+            Kind::Code
+        } else {
+            Kind::Prose
+        }
+    }
 }
 
 /// One validated practice text with precomputed filter metrics.
@@ -193,6 +276,25 @@ impl Corpus {
         &self.entries
     }
 
+    /// Languages in the pool with entry counts — `(value, count)` busiest
+    /// first, ties alphabetical — the list the sources tab shows.
+    ///
+    /// ```
+    /// # use typetrainer_core::corpus::Corpus;
+    /// let corpus = Corpus::default();
+    /// assert!(corpus.languages().is_empty(), "an empty pool tallies nothing");
+    /// ```
+    #[must_use]
+    pub fn languages(&self) -> Vec<(&str, usize)> {
+        tally(self.entries.iter().map(|e| e.meta.language.as_str()))
+    }
+
+    /// Categories with entry counts, same shape as [`Self::languages`].
+    #[must_use]
+    pub fn categories(&self) -> Vec<(&str, usize)> {
+        tally(self.entries.iter().map(|e| e.meta.category.as_str()))
+    }
+
     /// True when no usable text was found.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -213,6 +315,17 @@ impl Corpus {
     pub(crate) fn for_tests(entries: Vec<TextEntry>) -> Self {
         Self { entries }
     }
+}
+
+/// `(value, count)` per distinct value, busiest first, ties alphabetical.
+fn tally<'a>(values: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for value in values {
+        *counts.entry(value).or_default() += 1;
+    }
+    let mut out: Vec<(&str, usize)> = counts.into_iter().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    out
 }
 
 /// Count whitespace-separated words in a text.

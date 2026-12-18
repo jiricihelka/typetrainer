@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use typetrainer_core::engine::{KeyStamp, Session};
-use typetrainer_core::select::RecoConfig;
+use typetrainer_core::select::Settings;
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{self, Attempt, KeyRecord, ModeTag};
 use typetrainer_stats::keyboard::KeyboardProfile;
@@ -130,36 +130,36 @@ pub fn config_path() -> Option<PathBuf> {
     )
 }
 
-/// Load the saved criteria at startup: a configuration plus an optional
-/// one-line note for the footer. An absent file is a fresh user, and a broken
-/// one falls back to the same defaults — a typo in a preference must never
-/// keep the trainer from starting. The format itself (versioned, fully
-/// defaulted) is `RecoConfig::from_json` in core.
+/// Load the saved settings at startup: criteria plus pool selection, with
+/// an optional one-line note for the footer. An absent file is a fresh user,
+/// and a broken one falls back to the same defaults — a typo in a preference
+/// must never keep the trainer from starting. The format itself (versioned,
+/// fully defaulted) is `Settings::from_json` in core.
 #[must_use]
-pub fn load_config() -> (RecoConfig, Option<String>) {
-    config_at(config_path().as_deref())
+pub fn load_settings() -> (Settings, Option<String>) {
+    settings_at(config_path().as_deref())
 }
 
-/// [`load_config`] from an explicit path (`None` = no file).
+/// [`load_settings`] from an explicit path (`None` = no file).
 #[must_use]
-pub fn config_at(path: Option<&Path>) -> (RecoConfig, Option<String>) {
+pub fn settings_at(path: Option<&Path>) -> (Settings, Option<String>) {
     let Some(path) = path else {
-        return (RecoConfig::default(), None);
+        return (Settings::default(), None);
     };
     match std::fs::read_to_string(path) {
-        Ok(src) => match RecoConfig::from_json(&src) {
-            Ok(config) => (config, None),
+        Ok(src) => match Settings::from_json(&src) {
+            Ok(settings) => (settings, None),
             Err(err) => (
-                RecoConfig::default(),
+                Settings::default(),
                 Some(format!(
                     "{}: {err} — using the default criteria",
                     path.display()
                 )),
             ),
         },
-        Err(err) if err.kind() == io::ErrorKind::NotFound => (RecoConfig::default(), None),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (Settings::default(), None),
         Err(err) => (
-            RecoConfig::default(),
+            Settings::default(),
             Some(format!(
                 "{}: configuration unreadable: {err} — using the default criteria",
                 path.display()
@@ -168,24 +168,24 @@ pub fn config_at(path: Option<&Path>) -> (RecoConfig, Option<String>) {
     }
 }
 
-/// Write the criteria, as soon as the configuration screen applies a change
+/// Write the settings, as soon as the configuration screen applies a change
 /// (a killed process loses nothing). `None` = written; `Some(note)` is a
-/// footer warning — a configuration that cannot be saved is still in effect
-/// for this run.
+/// footer warning — settings that cannot be saved are still in effect for
+/// this run.
 #[must_use]
-pub fn save_config(config: &RecoConfig) -> Option<String> {
+pub fn save_settings(settings: &Settings) -> Option<String> {
     let Some(path) = config_path() else {
-        return Some("criteria not saved: $XDG_DATA_HOME/$HOME unset".to_owned());
+        return Some("settings not saved: $XDG_DATA_HOME/$HOME unset".to_owned());
     };
-    save_config_to(&path, config)
+    save_settings_to(&path, settings)
         .err()
-        .map(|err| format!("{}: criteria not saved: {err}", path.display()))
+        .map(|err| format!("{}: settings not saved: {err}", path.display()))
 }
 
-/// [`save_config`] to an explicit path, creating parent dirs lazily (the
+/// [`save_settings`] to an explicit path, creating parent dirs lazily (the
 /// file appears on the first applied configuration).
-pub fn save_config_to(path: &Path, config: &RecoConfig) -> io::Result<()> {
-    let text = config.to_json().map_err(io::Error::other)?;
+pub fn save_settings_to(path: &Path, settings: &Settings) -> io::Result<()> {
+    let text = settings.to_json().map_err(io::Error::other)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

@@ -9,9 +9,11 @@ repository.workspace = true
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `Kind` in `Candidate`/`Kernel` comes from core (per-kind scoring,
+# plans/source-selection.md); core stays pure, the edge points at it only.
+typetrainer-core = { workspace = true }
 
 [dev-dependencies]
-typetrainer-core = { workspace = true }
 
 [lints]
 workspace = true

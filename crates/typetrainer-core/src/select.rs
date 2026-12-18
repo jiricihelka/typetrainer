@@ -3,17 +3,19 @@
 //!
 //! Two layers, deliberately different in kind. **Set filters** (`Filter`) are
 //! absolute: a category, language or id prefix either admits a text or does
-//! not. **Criteria** ([`RecoConfig`]) are never absolute: each is a slider
-//! (a target value) plus a [`Weight`] (`off · advice · preference ·
-//! requirement`), and distance from the target only lowers a text's weight.
+//! not. **Criteria** ([`RowSet`], one [`RecoConfig`] profile per kind) are
+//! never absolute: each is a slider (a target value) plus a [`Weight`]
+//! (`off · advice · preference · requirement`), and distance from the target
+//! only lowers a text's weight.
 //! A criterion at `requirement` still cannot exclude anything — if every text
 //! misses, the closest ones simply weigh most. That is what keeps a pick from
 //! ever failing while some text survives the set filters.
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::corpus::{Corpus, TextEntry};
+use crate::corpus::{Corpus, Kind, TextEntry};
 
 /// Trial-window slider axis, in words: how much text one run shows.
 pub const WINDOW_MIN: usize = 20;
@@ -179,7 +181,7 @@ impl Weight {
 
 /// Quadratic distance from a target, in `(0, 1]` — `1` exactly at `target`,
 /// `1/e` at one `span` away. In `f64` it underflows to `0` past a dozen spans,
-/// which is harmless: [`RecoConfig::shape_score`] adds the terms onto a base
+/// which is harmless: [`RowSet::shape_score`] adds the terms onto a base
 /// of `1`, so the smallest weight a text can carry is the neutral one.
 ///
 /// ```
@@ -256,11 +258,12 @@ impl Dial {
     }
 }
 
-/// What a relevant text looks like: the five criteria the configuration
-/// screen tunes, four of which start off (the two model-driven ones start
-/// on, so a fresh user still gets a weakness-driven pick).
+/// What a relevant text of **one kind** looks like: the five criteria the
+/// configuration screen tunes, four of which start off (the two
+/// model-driven ones start on, so a fresh user still gets a
+/// weakness-driven pick). [`RecoConfig`] keeps one row set per kind.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RecoConfig {
+pub struct RowSet {
     /// Length of the practice run, in words.
     pub length: Dial,
     /// Difficulty as average word length, in characters.
@@ -273,15 +276,11 @@ pub struct RecoConfig {
     pub novelty: Dial,
 }
 
-impl RecoConfig {
+impl RowSet {
     /// Where the length slider starts.
     pub const LENGTH_TARGET: f64 = 60.0;
     /// Where the difficulty slider starts.
     pub const DIFFICULTY_TARGET: f64 = 5.0;
-
-    /// Format version written into the saved configuration. Nothing reads it
-    /// yet: unknown keys are ignored, so a newer file still loads.
-    pub const FILE_VERSION: u32 = 1;
 
     /// Falloff width of the length criterion at `target` words.
     #[must_use]
@@ -308,25 +307,25 @@ impl RecoConfig {
     /// configuration weights every text alike.
     ///
     /// ```
-    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
-    /// let cfg = RecoConfig {
+    /// # use typetrainer_core::select::{Dial, RowSet, Weight};
+    /// let cfg = RowSet {
     ///     length: Dial {
     ///         weight: Weight::Preference,
     ///         target: 60.0,
     ///     },
-    ///     ..RecoConfig::default()
+    ///     ..RowSet::default()
     /// };
     /// let on_target = cfg.shape_score(60, 4.0);
     /// let far = cfg.shape_score(4000, 4.0);
     /// assert!(on_target > far, "a 4000-word run misses a 60-word target");
     /// assert_eq!(far, 1.0, "a *preference* miss stops at the neutral base");
-    /// assert_eq!(RecoConfig::default().shape_score(4000, 9.0), 1.0);
-    /// let req = RecoConfig {
+    /// assert_eq!(RowSet::default().shape_score(4000, 9.0), 1.0);
+    /// let req = RowSet {
     ///     length: Dial {
     ///         weight: Weight::Requirement,
     ///         target: 60.0,
     ///     },
-    ///     ..RecoConfig::default()
+    ///     ..RowSet::default()
     /// };
     /// assert!(
     ///     req.shape_score(4000, 4.0) < 1.0,
@@ -341,17 +340,17 @@ impl RecoConfig {
 
     /// The same score split by row: the `length` and `difficulty` terms
     /// (each `weight · falloff`, `0` while that row is off), whose sum is
-    /// [`RecoConfig::shape_score`] minus its neutral base. The why-line needs
+    /// [`RowSet::shape_score`] minus its neutral base. The why-line needs
     /// them apart to name the criterion that moved a pick.
     ///
     /// ```
-    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
-    /// let cfg = RecoConfig {
+    /// # use typetrainer_core::select::{Dial, RowSet, Weight};
+    /// let cfg = RowSet {
     ///     length: Dial {
     ///         weight: Weight::Advice,
     ///         target: 60.0,
     ///     },
-    ///     ..RecoConfig::default()
+    ///     ..RowSet::default()
     /// };
     /// let (length, difficulty) = cfg.shape_terms(60, 4.0);
     /// assert_eq!((length, difficulty), (Weight::ADVICE, 0.0));
@@ -375,18 +374,18 @@ impl RecoConfig {
     /// The requirement damper for one text: [`Dial::damp`] over the two
     /// shape rows, so only rows set to [`Weight::Requirement`] bite and a
     /// text missing both pays both. It multiplies
-    /// [`RecoConfig::shape_score`] here and the stats scorer's metric there
+    /// [`RowSet::shape_score`] here and the stats scorer's metric there
     /// (through [`crate`]'s candidate weight), which is what makes a
     /// `requirement` decisive instead of merely loud.
     ///
     /// ```
-    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight, REQUIRE_DAMP};
-    /// let cfg = RecoConfig {
+    /// # use typetrainer_core::select::{Dial, RowSet, Weight, REQUIRE_DAMP};
+    /// let cfg = RowSet {
     ///     length: Dial {
     ///         weight: Weight::Requirement,
     ///         target: 20.0,
     ///     },
-    ///     ..RecoConfig::default()
+    ///     ..RowSet::default()
     /// };
     /// assert_eq!(cfg.shape_damp(20, 4.0), 1.0, "a hit on the only req row");
     /// assert!(
@@ -424,62 +423,12 @@ impl RecoConfig {
         }
     }
 
-    /// Read back a saved configuration. Tolerant by design — every field has
-    /// a default and unknown keys are ignored — so a partial file, a future
-    /// one, or one edited by hand all load: `{"novelty":{"weight":"advice"}}`
-    /// is a complete file whose other four rows are the built-in defaults.
-    ///
-    /// ```
-    /// # use typetrainer_core::select::{RecoConfig, Weight};
-    /// let cfg = RecoConfig::from_json(r#"{"novelty":{"weight":"advice"}}"#)
-    ///     .expect("one row is a whole file");
-    /// assert_eq!(cfg.novelty.weight, Weight::Advice);
-    /// assert_eq!(cfg.weakness.weight, Weight::Preference, "unmentioned rows default");
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
-    /// the note and practices on the defaults.
-    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str::<Saved>(src)
-            .map(Self::from)
-            .map(|mut cfg| {
-                cfg.clamp_axes();
-                cfg
-            })
-    }
-
     /// Bring slider targets back onto their axes. A file written under an
     /// older, wider range loads sane: a target out of range clamps, nothing
     /// errors.
     pub fn clamp_axes(&mut self) {
         self.length.target = self.length.target.clamp(LENGTH_MIN, LENGTH_MAX);
         self.difficulty.target = self.difficulty.target.clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
-    }
-
-    /// Render the configuration for disk, pretty-printed: the file is meant
-    /// to be read and hand-edited.
-    ///
-    /// ```
-    /// # use typetrainer_core::select::{Dial, RecoConfig, Weight};
-    /// let cfg = RecoConfig {
-    ///     novelty: Dial {
-    ///         weight: Weight::Requirement,
-    ///         target: 0.0,
-    ///     },
-    ///     ..RecoConfig::default()
-    /// };
-    /// let text = cfg.to_json().expect("names and numbers");
-    /// assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`serde_json::Error`] if the configuration cannot be written as JSON;
-    /// its fields are enum names and numbers, so in practice it does not fail.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&Saved::from(*self))
     }
 
     /// `  length preference · weakness preference` for the config screen —
@@ -533,7 +482,7 @@ impl RecoConfig {
     }
 }
 
-impl Default for RecoConfig {
+impl Default for RowSet {
     fn default() -> Self {
         Self {
             length: Dial::off(Self::LENGTH_TARGET),
@@ -562,21 +511,11 @@ struct SavedRow {
     target: Option<f64>,
 }
 
-/// The saved form of [`RecoConfig`]:
-///
-/// ```json
-/// {"v":1,"length":{"weight":"off","target":60},"difficulty":{"weight":"off","target":5},
-///  "weakness":{"weight":"preference"},"speed":{"weight":"preference"},"novelty":{"weight":"off"}}
-/// ```
-///
-/// A separate type rather than the config's own derives, so the model rows can
-/// omit their target and so a missing row means "the built-in default" in one
-/// place: the container's `#[serde(default)]` fills it from
-/// [`RecoConfig::default`].
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(default)]
-struct Saved {
-    v: u32,
+/// One profile's five rows, as the file spells them — the object under
+/// `profiles.prose` / `profiles.code`, and (flattened to the top level) the
+/// whole body of a v1 file.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct SavedSet {
     length: SavedRow,
     difficulty: SavedRow,
     weakness: SavedRow,
@@ -584,14 +523,8 @@ struct Saved {
     novelty: SavedRow,
 }
 
-impl Default for Saved {
-    fn default() -> Self {
-        Self::from(RecoConfig::default())
-    }
-}
-
-impl From<RecoConfig> for Saved {
-    fn from(cfg: RecoConfig) -> Self {
+impl From<&RowSet> for SavedSet {
+    fn from(rows: &RowSet) -> Self {
         let shape = |dial: Dial| SavedRow {
             weight: dial.weight,
             target: Some(dial.target),
@@ -601,40 +534,245 @@ impl From<RecoConfig> for Saved {
             target: None,
         };
         Self {
-            v: RecoConfig::FILE_VERSION,
-            length: shape(cfg.length),
-            difficulty: shape(cfg.difficulty),
-            weakness: model(cfg.weakness),
-            speed: model(cfg.speed),
-            novelty: model(cfg.novelty),
+            length: shape(rows.length),
+            difficulty: shape(rows.difficulty),
+            weakness: model(rows.weakness),
+            speed: model(rows.speed),
+            novelty: model(rows.novelty),
         }
     }
 }
 
-impl From<Saved> for RecoConfig {
-    fn from(saved: Saved) -> Self {
-        let defaults = Self::default();
-        let dial = |row: SavedRow, default: Dial| Dial {
-            weight: row.weight,
-            target: row.target.unwrap_or(default.target),
-        };
+/// The two profiles side by side in the file.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct SavedProfiles {
+    prose: SavedSet,
+    code: SavedSet,
+}
+
+/// The v2 [`Settings`] file:
+///
+/// ```json
+/// {"v":2,"profiles":{"prose":{"length":{"weight":"off","target":60}, …},
+///                    "code":{ … }},
+///  "sources":{"languages":["en"],"categories":["songs"]}}
+/// ```
+///
+/// A separate type rather than the config's own derives, so the model rows
+/// can omit their target. Reading is *not* this type's job: the reader works
+/// on the raw JSON value, which is how it can offer both shapes — the flat
+/// v1 rows and the v2 `profiles` object — without `v` ever deciding. A
+/// missing row means the built-in default; an unknown key, a broken row or a
+/// newer version are ignored.
+#[derive(Debug, Clone, Serialize)]
+struct Saved {
+    v: u32,
+    profiles: SavedProfiles,
+    #[serde(skip_serializing_if = "Sources::is_all")]
+    sources: Sources,
+}
+
+impl From<RecoConfig> for Saved {
+    fn from(cfg: RecoConfig) -> Self {
         Self {
-            length: dial(saved.length, defaults.length),
-            difficulty: dial(saved.difficulty, defaults.difficulty),
-            // Nothing to restore there: those rows are measured by the model.
-            weakness: Dial {
-                weight: saved.weakness.weight,
-                ..defaults.weakness
+            v: RecoConfig::FILE_VERSION,
+            profiles: SavedProfiles {
+                prose: SavedSet::from(&cfg.prose),
+                code: SavedSet::from(&cfg.code),
             },
-            speed: Dial {
-                weight: saved.speed.weight,
-                ..defaults.speed
-            },
-            novelty: Dial {
-                weight: saved.novelty.weight,
-                ..defaults.novelty
-            },
+            sources: Sources::default(),
         }
+    }
+}
+
+impl From<&Settings> for Saved {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            sources: settings.sources.clone(),
+            ..Self::from(settings.config)
+        }
+    }
+}
+
+/// One saved profile, tolerantly: every row that is absent, malformed or
+/// built on an unknown weight name falls back to its default, and the two
+/// sliders clamp onto their axes.
+fn read_set(obj: Option<&Value>) -> RowSet {
+    let def = RowSet::default();
+    let read = |name: &str, default: Dial, model: bool| -> Dial {
+        obj.and_then(|o| o.get(name))
+            .and_then(|v| serde_json::from_value::<SavedRow>(v.clone()).ok())
+            .map_or(default, |row| Dial {
+                weight: row.weight,
+                // A model row has no target to restore: the model measures
+                // it, so whatever the file says there is read past.
+                target: if model {
+                    default.target
+                } else {
+                    row.target.unwrap_or(default.target)
+                },
+            })
+    };
+    let mut set = RowSet {
+        length: read("length", def.length, false),
+        difficulty: read("difficulty", def.difficulty, false),
+        weakness: read("weakness", def.weakness, true),
+        speed: read("speed", def.speed, true),
+        novelty: read("novelty", def.novelty, true),
+    };
+    set.clamp_axes();
+    set
+}
+
+/// Read a settings document of either shape: a `profiles` object opens the
+/// v2 reading, anything else is the flat v1 body — its rows are the prose
+/// profile, and `code` gets the built-in defaults (the owner had no code
+/// profile to have tuned). The `sources` section rides along with either.
+fn read_doc(doc: &Value) -> (RecoConfig, Sources) {
+    let config = match doc.get("profiles") {
+        Some(profiles) => RecoConfig {
+            prose: read_set(profiles.get("prose")),
+            code: read_set(profiles.get("code")),
+        },
+        None => RecoConfig {
+            prose: read_set(Some(doc)),
+            code: RowSet::default(),
+        },
+    };
+    let sources = doc
+        .get("sources")
+        .and_then(|s| serde_json::from_value::<Sources>(s.clone()).ok())
+        .unwrap_or_default();
+    (config, sources)
+}
+
+/// The criteria the configuration screen tunes, **one row set per kind**:
+/// prose and code fail under the fingers differently, so each candidate is
+/// scored against its kind's profile (`plans/source-selection.md`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RecoConfig {
+    /// Rows for ordinary human-language texts.
+    pub prose: RowSet,
+    /// Rows for source code.
+    pub code: RowSet,
+}
+
+impl RecoConfig {
+    /// Format version written into the saved settings. Readers do not branch
+    /// on it — the presence of a `profiles` object decides the shape — but a
+    /// human opening the file sees what was written.
+    pub const FILE_VERSION: u32 = 2;
+
+    /// The profile a text of this kind is scored against.
+    #[must_use]
+    pub const fn for_kind(self, kind: Kind) -> RowSet {
+        match kind {
+            Kind::Prose => self.prose,
+            Kind::Code => self.code,
+        }
+    }
+
+    /// The slot a profile is committed back into.
+    pub fn for_kind_mut(&mut self, kind: Kind) -> &mut RowSet {
+        match kind {
+            Kind::Prose => &mut self.prose,
+            Kind::Code => &mut self.code,
+        }
+    }
+
+    /// One row set for both kinds: a configuration that does not tell
+    /// prose from code — what a fresh user has, and what a v1 file leaves
+    /// the untouched kind to be.
+    #[must_use]
+    pub const fn same(rows: RowSet) -> Self {
+        Self {
+            prose: rows,
+            code: rows,
+        }
+    }
+
+    /// Bring both profiles' slider targets back onto their axes.
+    pub fn clamp_axes(&mut self) {
+        self.prose.clamp_axes();
+        self.code.clamp_axes();
+    }
+
+    /// One line for the config screen and the manual: the shared summary
+    /// while both kinds are tuned the same, `prose … · code …` once they
+    /// diverge. Empty text means history alone.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        if self.prose == self.code {
+            return self.prose.summary();
+        }
+        let side = |label: &str, rows: &RowSet| {
+            let rows = rows.summary();
+            if rows.is_empty() {
+                format!("{label} history")
+            } else {
+                format!("{label} {rows}")
+            }
+        };
+        format!(
+            "{} · {}",
+            side("prose", &self.prose),
+            side("code", &self.code)
+        )
+    }
+
+    /// Read saved settings. Tolerant by design — every row and section has a
+    /// default, and both file shapes load: the flat v1 body becomes the
+    /// prose profile (`code` stays built-in defaults), a v2 `profiles`
+    /// object fills both, and half a file applies exactly the half it holds.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{RecoConfig, Weight};
+    /// let v1 = RecoConfig::from_json(r#"{"v":1,"novelty":{"weight":"advice"}}"#)
+    ///     .expect("a v1 row is a whole file");
+    /// assert_eq!(v1.prose.novelty.weight, Weight::Advice);
+    /// assert_eq!(v1.code, RecoConfig::default().code, "code defaulted");
+    /// let v2 = RecoConfig::from_json(
+    ///     r#"{"v":2,"profiles":{"code":{"length":{"weight":"requirement","target":40}}}}"#,
+    /// )
+    /// .expect("half a v2 file half-applies");
+    /// assert_eq!(v2.code.length.weight, Weight::Requirement);
+    /// assert_eq!(v2.prose, RecoConfig::default().prose);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
+    /// the note and practices on the defaults.
+    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
+        let doc: Value = serde_json::from_str(src)?;
+        Ok(read_doc(&doc).0)
+    }
+
+    /// Render the profiles for disk, pretty-printed: the file is meant to be
+    /// read and hand-edited.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Dial, RecoConfig, RowSet, Weight};
+    /// let cfg = RecoConfig {
+    ///     code: RowSet {
+    ///         novelty: Dial {
+    ///             weight: Weight::Requirement,
+    ///             target: 0.0,
+    ///         },
+    ///         ..RowSet::default()
+    ///     },
+    ///     ..RecoConfig::default()
+    /// };
+    /// let text = cfg.to_json().expect("names and numbers");
+    /// assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] if the configuration cannot be written as JSON;
+    /// its fields are enum names and numbers, so in practice it does not fail.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&Saved::from(*self))
     }
 }
 
@@ -672,10 +810,151 @@ impl Filter {
     }
 }
 
+/// The pool selection the sources tab tunes, in its persisted form: which
+/// languages and categories may be offered. An empty list means *all* —
+/// exactly the contract the `--language`/`--category` CLI flags use — so
+/// `Sources::default()` never excludes a text. The id-prefix include/exclude
+/// lists stay CLI-only and are deliberately absent here.
+///
+/// ```
+/// # use typetrainer_core::select::{Filter, Sources};
+/// let sel = Sources {
+///     languages: vec!["en".into()],
+///     categories: vec![],
+/// };
+/// let mut filter = Filter::default();
+/// sel.apply_to(&mut filter);
+/// assert!(filter.languages.contains(&"en".to_owned()));
+/// assert!(filter.categories.is_empty(), "untouched dimension stays open");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources {
+    /// Allowed languages; empty = all languages.
+    pub languages: Vec<String>,
+    /// Allowed categories; empty = all categories.
+    pub categories: Vec<String>,
+}
+
+impl Sources {
+    /// Whether the selection still offers every text.
+    #[must_use]
+    pub fn is_all(&self) -> bool {
+        self.languages.is_empty() && self.categories.is_empty()
+    }
+
+    /// The selection that lives on `filter`: its two lists, nothing else.
+    #[must_use]
+    pub fn from_filter(filter: &Filter) -> Self {
+        Self {
+            languages: filter.languages.clone(),
+            categories: filter.categories.clone(),
+        }
+    }
+
+    /// This selection as a full [`Filter`] over the same id-prefix rules
+    /// `base` carries — so counting corpus entries through it counts exactly
+    /// what the tab's read-out counts.
+    #[must_use]
+    pub fn filter_over(&self, base: &Filter) -> Filter {
+        Filter {
+            categories: self.categories.clone(),
+            languages: self.languages.clone(),
+            include: base.include.clone(),
+            exclude: base.exclude.clone(),
+        }
+    }
+
+    /// Write the selection over `filter`'s language and category lists;
+    /// the CLI-only id-prefix lists survive untouched.
+    pub fn apply_to(&self, filter: &mut Filter) {
+        filter.languages.clone_from(&self.languages);
+        filter.categories.clone_from(&self.categories);
+    }
+
+    /// Drop values a selection cannot mean anything by: a dimension whose
+    /// chips are *all* lit allows every text already, so it is stored empty
+    /// — the same state the UI spells "all". Idempotent, per dimension.
+    #[must_use]
+    pub fn normalized(self, languages: &[&str], categories: &[&str]) -> Self {
+        let strip = |chosen: Vec<String>, every: &[&str]| -> Vec<String> {
+            if !every.is_empty() && every.iter().all(|v| chosen.iter().any(|c| c == v)) {
+                Vec::new()
+            } else {
+                chosen
+            }
+        };
+        Self {
+            languages: strip(self.languages, languages),
+            categories: strip(self.categories, categories),
+        }
+    }
+}
+
+/// Everything the app persists in `recommendation.json`: the criteria the
+/// configuration screen tunes plus the pool the sources tab tunes. One type
+/// because one file holds both — the `sources` section simply rides along.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Settings {
+    /// The two per-kind profiles.
+    pub config: RecoConfig,
+    /// The pool selection.
+    pub sources: Sources,
+}
+
+impl Settings {
+    /// Read a whole saved file, as tolerantly as [`RecoConfig::from_json`]:
+    /// every row and section is defaulted, so a criteria-only file carries
+    /// no selection and a selection-only file carries default criteria —
+    /// in either file shape.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::Settings;
+    /// let s = Settings::from_json(r#"{"sources":{"languages":["de"]}}"#)
+    ///     .expect("one section is a whole file");
+    /// assert_eq!(s.sources.languages, ["de"]);
+    /// assert!(s.config.to_json().is_ok(), "the criteria rode in as defaults");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when `src` is not JSON at all.
+    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
+        let doc: Value = serde_json::from_str(src)?;
+        let (config, sources) = read_doc(&doc);
+        Ok(Self { config, sources })
+    }
+
+    /// Render the whole file. The `sources` section is omitted while nothing
+    /// is selected, so a plain criteria file keeps its old, minimal shape.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Settings, Sources};
+    /// let s = Settings {
+    ///     sources: Sources {
+    ///         languages: vec!["en".into()],
+    ///         categories: vec![],
+    ///     },
+    ///     ..Settings::default()
+    /// };
+    /// let text = s.to_json().expect("plain names and numbers");
+    /// assert_eq!(Settings::from_json(&text).expect("round trip"), s);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] if the settings cannot be written as JSON;
+    /// in practice it does not fail.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&Saved::from(self))
+    }
+}
+
 /// Pick one corpus entry: absolute filters, then weighted sampling of the
 /// survivors with `rng` (sampling *with* replacement — a text can repeat).
 ///
-/// Weights are the config's [`RecoConfig::shape_score`]: the model-driven
+/// Weights are each survivor's kind profile run through
+/// [`RowSet::shape_score`] ([`RecoConfig::for_kind`]): the model-driven
 /// criteria are not this function's business (they need a history, and the
 /// startup pick runs before one is read). If every survivor weighs the same
 /// the dart is uniform; if the weights somehow sum to nothing
@@ -699,7 +978,11 @@ pub fn select<'c>(
     }
     let weights: Vec<f64> = survivors
         .iter()
-        .map(|entry| config.shape_score(entry.word_count, entry.avg_word_len))
+        .map(|entry| {
+            config
+                .for_kind(entry.meta.kind())
+                .shape_score(entry.word_count, entry.avg_word_len)
+        })
         .collect();
     let index = weighted_sample(&weights, rng)?;
     survivors.get(index).copied()

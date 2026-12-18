@@ -1,6 +1,7 @@
 # Plan: Source selection and per-kind recommendations
 
-Status: active (last of the three, after `plans/ui-modern.md`)
+Status: done 2026-12-18 — all five milestones on `feat/source-selection`,
+awaiting owner review + merge (move to `notes/` after merging)
 Created: 2026-12-16
 
 ## Goal
@@ -14,11 +15,11 @@ Ends the state where `app.filter` exists but nothing in the app can change it.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | planned |
-| 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | planned |
-| 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | planned |
-| 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | planned |
-| 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | planned |
+| 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | done |
+| 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | done |
+| 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | done |
+| 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | done |
+| 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | done |
 
 ## Context
 
@@ -59,38 +60,38 @@ None. `serde`/`serde_json` are already core dependencies; no flake change, no
 
 ## Steps
 
-- [ ] M1: `Kind` in `corpus.rs` — `Prose | Code`, derived from the metadata
+- [x] M1: `Kind` in `corpus.rs` — `Prose | Code`, derived from the metadata
       with a documented rule, `Metadata::kind()`; `Corpus::languages()` and
       `Corpus::categories()` returning `(value, count)` sorted by count then
       name. Table-driven unit tests, including `tech-docs/en/css-selectors`
       (a CSS reference in a prose category) so the rule is pinned.
-- [ ] M1: verification — `cargo test -p typetrainer-core kind` and a doc
+- [x] M1: verification — `cargo test -p typetrainer-core kind` and a doc
       example on `Metadata::kind`.
-- [ ] M2: the sources tab UI in the configuration overlay: chip rows for
+- [x] M2: the sources tab UI in the configuration overlay: chip rows for
       languages and categories, `space`/`enter` toggles, `a` for all, a live
       `41 of 108 texts` read-out; empty selection means "all" exactly as the
       CLI flags do today.
-- [ ] M2: the selection writes `app.filter` and is persisted in the same file
+- [x] M2: the selection writes `app.filter` and is persisted in the same file
       as the criteria (`sources` section, tolerant load, `esc` still applies
       and saves once). CLI flags seed the selection at startup and never
       fight the tab afterwards.
-- [ ] M2: tests — toggling narrows the pool, empty means all, the pool
+- [x] M2: tests — toggling narrows the pool, empty means all, the pool
       survives a restart through the file, `pick_candidate` never sees a text
       outside the selection (and never an empty pool: falling back to all with
       a footer note beats offering nothing, matching the "nothing is excluded"
       philosophy one level up).
-- [ ] M3: `RecoConfig { prose, code }` (a `Kind → RowSet` map), scoring in
+- [x] M3: `RecoConfig { prose, code }` (a `Kind → RowSet` map), scoring in
       `selection_weights` takes each candidate's kind, per-term normalization
       per kind; the why-line names the kind when both kinds are in the pool
       (`code · weakness · rank 3/5`).
-- [ ] M3: file format v2 — `{"v":2,"profiles":{"prose":{…},"code":{…}},
+- [x] M3: file format v2 — `{"v":2,"profiles":{"prose":{…},"code":{…}},
       "sources":{…}}`, and a v1 file loads as prose = its rows, code = the
       built-in defaults. Tests: v2 round-trip, v1 migration, an unknown `v`
       ignored, a half file half-applied.
-- [ ] M4: the prose · code switch (a key, not a mouse-only affordance), with
+- [x] M4: the prose · code switch (a key, not a mouse-only affordance), with
       the row labels reading the same in both; screenshots of both profiles
       through the pipeline from `plans/ui-modern.md` M1.
-- [ ] M5: `doc/recommendation-config.md` gains the sources tab and the two
+- [x] M5: `doc/recommendation-config.md` gains the sources tab and the two
       profiles (and says plainly why code needs its own), `doc/architecture.md`
       key map, `agents/todos/backlog.md`, index entries, then
       `cargo fmt --all --check` · `clippy --workspace --all-targets
