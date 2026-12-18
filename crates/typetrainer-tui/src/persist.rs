@@ -16,9 +16,12 @@
 //! the selected profile's root — the default profile IS the data
 //! directory, exactly today's layout, and every other profile lives in
 //! `profiles/<name>/` beside it, so profiles share no data or
-//! configuration. The `$TYPETRAINER_*` overrides are absolute escape
-//! hatches that ignore the profile (the CLI refuses an explicit `-p`
-//! together with them).
+//! configuration. `$TYPETRAINER_ROOT` **is** the data dir when set: the
+//! whole layout (every profile included) moves under it, and it combines
+//! with `-p` by design. The file/dir overrides (`$TYPETRAINER_HISTORY`,
+//! `_HISTORY_DIR`, `$TYPETRAINER_CONFIG`, `$TYPETRAINER_KEYBOARD`) stay
+//! absolute escape hatches that ignore the profile — the CLI refuses an
+//! explicit `-p` together with any of them.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -45,9 +48,19 @@ const STORE_DIR_NAME: &str = "history";
 /// Env override for the keyboard-layout file (tests and dev).
 const ENV_KEYBOARD: &str = "TYPETRAINER_KEYBOARD";
 
-/// Every path override at once — the list an explicit `--profile` must
-/// not be combined with (plan `profiles`, `cli::conflicting_env`).
-pub const ENV_OVERRIDES: [&str; 4] = [ENV_HISTORY, ENV_HISTORY_DIR, ENV_CONFIG, ENV_KEYBOARD];
+/// Env override for the profile-layout root: when set it **is** the data
+/// dir (plan `profiles`, M4) — default-profile files sit directly in it,
+/// other profiles under `profiles/<name>/` inside it. The one path
+/// override that combines with `-p`, since it *defines* their shared root.
+pub const ENV_ROOT: &str = "TYPETRAINER_ROOT";
+
+/// The file/dir overrides an explicit `--profile` must not be combined
+/// with (`cli::conflicting_env`) — each would pull a profile's file out
+/// of its root and split the profile across roots. `$TYPETRAINER_ROOT` is
+/// deliberately absent: it moves the root itself, so it and `-p` are the
+/// intended pair.
+pub const ENV_PROFILE_CONFLICTS: [&str; 4] =
+    [ENV_HISTORY, ENV_HISTORY_DIR, ENV_CONFIG, ENV_KEYBOARD];
 
 /// Unix seconds right now — the one wall-clock read the app needs (the
 /// engine and stats stay clock-free).
@@ -64,9 +77,18 @@ pub fn now_unix() -> i64 {
 /// path is exactly what it was before profiles existed.
 pub const DEFAULT_PROFILE: &str = "default";
 
-/// The data directory: `$XDG_DATA_HOME/typetrainer`, else
-/// `$HOME/.local/share/typetrainer`; `None` = neither is set.
+/// The data directory — root of the profile layout: `$TYPETRAINER_ROOT`
+/// wins outright (it IS the dir, no `typetrainer/` subdir appended), else
+/// `$XDG_DATA_HOME/typetrainer`, else `$HOME/.local/share/typetrainer`;
+/// `None` = none of them is set. With a root set, every profile — the
+/// default included — lives inside it, which is exactly what a dev or CI
+/// isolation run wants.
 fn data_root(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if let Some(root) = get(ENV_ROOT)
+        && !root.is_empty()
+    {
+        return Some(PathBuf::from(root));
+    }
     let dir = match get("XDG_DATA_HOME") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => get("HOME")

@@ -807,3 +807,48 @@ fn each_profile_gets_its_own_config_file() {
     );
     assert_eq!(note, None);
 }
+
+#[test]
+fn the_root_env_var_is_the_data_dir_itself() {
+    let root = || {
+        env(&[
+            ("TYPETRAINER_ROOT", "/tmp/rt"),
+            ("XDG_DATA_HOME", "/tmp/xdg"),
+        ])
+    };
+    assert_eq!(
+        profile_root(root(), DEFAULT_PROFILE),
+        Some(PathBuf::from("/tmp/rt")),
+        "the root wins over XDG and adds no typetrainer/ subdir"
+    );
+    assert_eq!(
+        resolve_path(root(), DEFAULT_PROFILE),
+        Some(PathBuf::from("/tmp/rt/history.jsonl"))
+    );
+    assert_eq!(
+        resolve_dir(root(), "drill"),
+        Some(PathBuf::from("/tmp/rt/profiles/drill/history")),
+        "named profiles move with the root"
+    );
+    assert_eq!(
+        resolve_named(root(), ENV_CONFIG, "recommendation.json", DEFAULT_PROFILE),
+        Some(PathBuf::from("/tmp/rt/recommendation.json"))
+    );
+    assert_eq!(
+        resolve_path(
+            env(&[("TYPETRAINER_ROOT", ""), ("XDG_DATA_HOME", "/tmp/xdg")]),
+            DEFAULT_PROFILE
+        ),
+        Some(PathBuf::from("/tmp/xdg/typetrainer/history.jsonl")),
+        "an empty root is no root"
+    );
+}
+
+#[test]
+fn a_root_run_needs_no_xdg_or_home() {
+    assert_eq!(
+        resolve_dir(env(&[(ENV_ROOT, "/tmp/rt")]), "solo"),
+        Some(PathBuf::from("/tmp/rt/profiles/solo/history")),
+        "one variable places any profile anywhere, data dir or not"
+    );
+}

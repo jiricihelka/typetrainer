@@ -114,12 +114,13 @@ pub fn valid_profile_name(name: &str) -> Result<String, String> {
 }
 
 /// Startup refusal (plan `profiles`): an **explicit** `--profile` together
-/// with a non-empty `$TYPETRAINER_*` path override would split one
+/// with a non-empty file/dir `$TYPETRAINER_*` override would split one
 /// profile's files across two roots — stop loudly instead of silently
 /// half-isolating. Returns the first conflicting variable's name; `None`
-/// when the combination may start. Without the flag the overrides keep
-/// working exactly as before. The env lookup is injected (mirrors
-/// `persist::resolve_named`) so the rule is testable.
+/// when the combination may start. `$TYPETRAINER_ROOT` is exempt: it is
+/// the layout root, so `-p` and it are the intended pair. Without the
+/// flag the overrides keep working exactly as before. The env lookup is
+/// injected (mirrors `persist::resolve_named`) so the rule is testable.
 #[must_use]
 pub fn conflicting_env(
     explicit_profile: bool,
@@ -128,7 +129,7 @@ pub fn conflicting_env(
     if !explicit_profile {
         return None;
     }
-    persist::ENV_OVERRIDES
+    persist::ENV_PROFILE_CONFLICTS
         .into_iter()
         .find(|var| get(var).is_some_and(|value| !value.is_empty()))
 }

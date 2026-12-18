@@ -39,7 +39,7 @@ fn the_flag_parses_and_validates() {
 
 #[test]
 fn only_an_explicit_profile_conflicts_with_the_overrides() {
-    for var in persist::ENV_OVERRIDES {
+    for var in persist::ENV_PROFILE_CONFLICTS {
         assert_eq!(
             conflicting_env(true, env(&[(var, "/tmp/x")])),
             Some(var),
@@ -60,6 +60,15 @@ fn only_an_explicit_profile_conflicts_with_the_overrides() {
         conflicting_env(true, env(&[("TYPETRAINER_TEXTS", "/tmp/t")])),
         None,
         "the corpus root is input, not profile data"
+    );
+    assert_eq!(
+        conflicting_env(true, env(&[(persist::ENV_ROOT, "/tmp/rt")])),
+        None,
+        "the root IS the layout root — `-p` and it are the intended pair"
+    );
+    assert!(
+        !persist::ENV_PROFILE_CONFLICTS.contains(&persist::ENV_ROOT),
+        "and it is not in the conflict list"
     );
     assert_eq!(conflicting_env(true, env(&[])), None);
 }

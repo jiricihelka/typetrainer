@@ -140,8 +140,9 @@ it says.
 ## Where it is saved
 
 `esc` writes the profiles and the selection to `recommendation.json` beside
-the attempt store (`$XDG_DATA_HOME/typetrainer/`,
-`$HOME/.local/share/typetrainer/`, or `$TYPETRAINER_CONFIG` for an explicit
+the attempt store (`$TYPETRAINER_ROOT` if set, else
+`$XDG_DATA_HOME/typetrainer/` or `$HOME/.local/share/typetrainer/`, or
+`$TYPETRAINER_CONFIG` for an explicit
 path), and they are read back at startup, so the very first pick already
 honours them. The file is per **data profile** (`-p <name>`, see
 `architecture.md`, "Data and profiles") — a named profile keeps its own copy

@@ -94,8 +94,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
 
 ## Data and profiles
 
-Everything persisted lives under the **data dir** — `$XDG_DATA_HOME/typetrainer`,
-else `$HOME/.local/share/typetrainer`:
+Everything persisted lives under the **data dir** — `$TYPETRAINER_ROOT` when
+set, else `$XDG_DATA_HOME/typetrainer`, else `$HOME/.local/share/typetrainer`:
 
 ```
 <data>/                          the default profile (no `-p`, or `-p default`)
@@ -110,12 +110,15 @@ else `$HOME/.local/share/typetrainer`:
 data root sharing nothing with any other — no inherited configuration, no
 shared history, and `--reset-history` wipes only the selected one. Omitting
 the flag lands on the data dir itself, so existing installs are untouched.
-Profile dirs appear lazily on the first write. The `$TYPETRAINER_HISTORY` /
-`$TYPETRAINER_HISTORY_DIR` / `$TYPETRAINER_CONFIG` / `$TYPETRAINER_KEYBOARD`
-overrides stay absolute escape hatches that ignore the profile layout —
-combined with an explicit `-p` the app refuses to start (exit 2) rather than
-silently split one profile's files across two roots. Help and config panels
-name the active profile next to the store path (plan `profiles`).
+Profile dirs appear lazily on the first write. `$TYPETRAINER_ROOT` **is** the
+data dir when set — the whole layout, every profile included, lives under it,
+and it is the one path override that combines with `-p` (it defines their
+shared root). The `$TYPETRAINER_HISTORY` / `$TYPETRAINER_HISTORY_DIR` /
+`$TYPETRAINER_CONFIG` / `$TYPETRAINER_KEYBOARD` overrides stay absolute
+escape hatches that ignore the profile layout — combined with an explicit
+`-p` the app refuses to start (exit 2) rather than silently split one
+profile's files across two roots. Help and config panels name the active
+profile next to the store path (plan `profiles`).
 
 ## Corpus format
 

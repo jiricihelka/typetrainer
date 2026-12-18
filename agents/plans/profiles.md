@@ -1,8 +1,9 @@
 # Plan: Profiles — `-p` selects an isolated data and configuration root
 
-Status: **done** 2026-12-18 — all three milestones on `feat/profiles`,
-awaiting owner review + merge (move to `notes/` after merging; rebase onto
-`main` once `feat/history-binary` merges first)
+Status: **done** 2026-12-18 — all four milestones on `feat/profiles` (M4
+`$TYPETRAINER_ROOT` added from an owner follow-up the same day), awaiting
+owner review + merge (move to `notes/` after merging; rebase onto `main`
+once `feat/history-binary` merges first)
 Created: 2026-12-18
 
 ## Goal
@@ -19,6 +20,8 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 | 1 | `persist`: pure profile resolution (`data_root`, `profile_root`, `*_for(profile)` paths, profile-parameterised `load_history`/`append_attempt`/`reset_history`), unit tests; default paths byte-identical to today | done |
 | 2 | CLI `-p/--profile` (clap-validated), startup refusal of `-p` + env override, every persisted surface wired through the profile root, `App.profile`; isolation tests | done |
 | 3 | Help panel names the profile, docs, screenshot tape, full gate | done |
+| 4 | `$TYPETRAINER_ROOT` — the profile-layout root as env var: replaces the XDG/HOME data dir, works with `-p` (exempt from the refusal), docs + tests + gate | done |
+| 4 | `$TYPETRAINER_ROOT` — the profile-layout root as env var: replaces the XDG/HOME data dir, works with `-p` (exempt from the refusal), docs + tests + gate | done |
 
 ## Context
 
@@ -36,8 +39,8 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 ## The layout
 
 ```
-<data>/                                = $XDG_DATA_HOME/typetrainer
-                      (else $HOME/.local/share/typetrainer)
+<data>/                                = $TYPETRAINER_ROOT when set, else
+             $XDG_DATA_HOME/typetrainer (else $HOME/.local/share/typetrainer)
 ├── history/                 default profile: attempt store (history-binary)
 ├── history.jsonl(.v1.bak)   default profile: legacy log (migration)
 ├── recommendation.json      per profile
@@ -66,6 +69,14 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 - **Validation via clap** `value_parser`: an invalid name is a usage error
   (clap exits 2). `cli.rs` also hosts the pure env-conflict check so the
   refusal rule is unit-testable without launching the process.
+- **`$TYPETRAINER_ROOT` is the layout root** (owner follow-up, 2026-12-18):
+  when set (non-empty) it *is* the data dir — no `typetrainer/` subdir is
+  appended — replacing the whole XDG/HOME lookup: default profile files sit
+  directly in it, other profiles in `<root>/profiles/<name>/`. It is the
+  one path override that **combines with `-p`** (it defines the root they
+  share); the four file/dir overrides stay refused with an explicit
+  profile, so `ENV_OVERRIDES` was renamed `ENV_PROFILE_CONFLICTS` to say
+  what the list actually is.
 - **UI**: help panel history line gains `profile <name>` **only for
   non-default profiles** — `history: 12 attempts · profile rust-drill ·
   <dir>`; the default profile renders exactly as now. `App` grows a public
@@ -118,12 +129,19 @@ flag parsing. No new deps.
       itself proves the load wiring — tape 12 shows `0 attempts` on profile
       `demo` while tape 10 shows `1 attempts` from the same shared
       `$XDG_DATA_HOME` root: the profile really reads its own store.)
+- [x] M4: `ENV_ROOT` in `data_root` (wins over XDG/HOME, empty = unset),
+      exempt from the conflict list (`ENV_PROFILE_CONFLICTS`), tests for
+      precedence and root+`-p` resolution, doc updates, real-binary e2e
+      (rooted reset paths, `-p` + root starts fine, root + file override
+      still refused), full gate.
 
 ## Notes / open questions
 
 - Pre-existing data is always the *default* profile's; no migration exists
   or is wanted.
-- `$TYPETRAINER_*` overrides stay absolute escape hatches — with them set
-  the run is intentionally outside the profile layout (hence the refusal).
+- The four file/dir `$TYPETRAINER_*` overrides stay absolute escape
+  hatches — with them set the run is intentionally outside the profile
+  layout (hence the refusal). `$TYPETRAINER_ROOT` is the opposite: it
+  *moves* the layout, so every profile keeps living inside it.
 - Profile name length is unbounded beyond the charset; a 200-char name is
   the user's own problem.
