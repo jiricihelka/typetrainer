@@ -1066,3 +1066,32 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
         "the ranking kind is named in a mixed pool:\n{screen}"
     );
 }
+
+#[test]
+fn the_reco_panel_names_the_profile_and_k_flips_it() {
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Char('f').into());
+    let screen = buffer(&app, 100, 30)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(
+        screen.contains("recommendation configuration — prose"),
+        "the panel titles the profile it tunes:\n{screen}"
+    );
+    assert!(screen.contains("profile"), "k is in the footer: {screen}");
+    app.on_key(KeyCode::Char('k').into());
+    let screen = buffer(&app, 100, 30)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(
+        screen.contains("recommendation configuration — code"),
+        "`k` flips the titled profile:\n{screen}"
+    );
+}

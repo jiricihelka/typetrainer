@@ -130,10 +130,12 @@ fn reco_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             3..=5 => hint("↑↓", "relevance"),
             _ => {}
         }
+        hint("k", "profile");
         hint("tab", "sources");
     } else {
         hint("↑↓", "row");
         hint("enter", "select");
+        hint("k", "profile");
         hint("tab", "sources");
     }
     hint("esc", "apply");
@@ -1075,15 +1077,14 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
         };
         lines.push(Line::from(Span::styled(help, th.muted())));
     }
-    Paragraph::new(lines).block(
-        panel(app)
-            .title(" recommendation configuration — ")
-            .title(Line::from(Span::styled(
-                format!("{} ", app.draft.kind.label()),
-                app.theme.value().add_modifier(Modifier::BOLD),
-            )))
-            .title(" · nothing is excluded "),
-    )
+    Paragraph::new(lines).block(panel(app).title(Line::from(vec![
+        Span::raw(" recommendation configuration — "),
+        Span::styled(
+            format!("{} ", app.draft.kind.label()),
+            app.theme.value().add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" · nothing is excluded "),
+    ])))
 }
 
 /// The configuration overlay's mini tab row: the panel the keys are on is
@@ -1332,6 +1333,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("? this help · q quit (from config or help)"),
         note("f screen: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
+        note("f screen: k switches the prose · code profile · esc applies both"),
         note("f screen: tab → sources · arrows chip · space toggle · a all"),
         Line::from(""),
         head("texts"),

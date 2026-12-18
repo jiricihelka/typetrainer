@@ -133,16 +133,20 @@ pub struct SourceChips {
 
 /// Editing state behind the configuration screen; committed on `Esc`.
 /// The screen tunes **one kind's profile** at a time — [`Draft::kind`]
-/// says which, and a commit writes [`Draft::rows`] back into that kind's
-/// slot of [`App::config`].
+/// says which — and `k` flips to the other, both drafts riding along; a
+/// commit writes [`Draft::rows`] and [`Draft::other`] back into their
+/// slots of [`App::config`].
 #[derive(Debug, Clone)]
 pub struct Draft {
     /// Draft window size in words — row 0, a trial parameter with no weight.
     pub window_words: usize,
     /// The five criteria of the kind being tuned, as drafted.
     pub rows: RowSet,
-    /// Which kind's profile the rows belong to (M4 puts a switch key on it).
+    /// Which kind's profile the rows belong to.
     pub kind: Kind,
+    /// The *other* kind's rows, held live so `k` can flip back and forth
+    /// without losing edits; `Esc` commits both slots.
+    pub other: RowSet,
     /// The language/category chips being toggled on the sources panel.
     pub sources: Sources,
     /// Which half of the overlay the keys belong to.
@@ -354,6 +358,7 @@ impl App {
                 window_words,
                 rows: config.for_kind(kind),
                 kind,
+                other: config.for_kind(kind.other()),
                 sources,
                 panel: DraftPanel::default(),
                 chip: 0,
@@ -517,6 +522,7 @@ impl App {
                     window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
                     rows: self.config.for_kind(kind),
                     kind,
+                    other: self.config.for_kind(kind.other()),
                     sources: self.sources.clone(),
                     panel: DraftPanel::default(),
                     chip: 0,
@@ -836,8 +842,20 @@ impl App {
             KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
                 self.nudge_value(true, key.modifiers);
             }
+            // The prose · code switch: a key, so both profiles are reachable
+            // without the mouse. `Esc` still commits only the panel open now.
+            KeyCode::Char('k') => self.switch_kind(),
             _ => {}
         }
+    }
+
+    /// `k`: switch which kind's profile the criteria panel is tuning. The
+    /// two drafts swap — edits made on either side survive the flip, and
+    /// the row cursor and selection ride along (both panels have the same
+    /// rows), so tuning prose then code then walking back loses nothing.
+    fn switch_kind(&mut self) {
+        self.draft.kind = self.draft.kind.other();
+        std::mem::swap(&mut self.draft.rows, &mut self.draft.other);
     }
 
     /// `Tab` / `Shift-Tab` inside the overlay: criteria gauges ⇄ source chips.
@@ -1059,6 +1077,7 @@ impl App {
     fn commit_config(&mut self) {
         self.window_words = self.draft.window_words;
         *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
+        *self.config.for_kind_mut(self.draft.kind.other()) = self.draft.other;
         self.commit_sources();
         self.overlay = Overlay::None;
         let id = self.trial.text_id.clone();

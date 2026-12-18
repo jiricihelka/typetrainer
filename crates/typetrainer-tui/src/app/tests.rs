@@ -1121,3 +1121,54 @@ fn f_opens_at_the_runs_kind_and_commits_only_that_slot() {
         "the other profile is not the draft's business"
     );
 }
+
+#[test]
+fn k_flips_the_profile_under_the_draft_and_esc_commits_both() {
+    let mut app = App::with_rng(
+        kinds_corpus(),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        SmallRng::seed_from_u64(5),
+    )
+    .expect("corpus has texts");
+    app.config.code.length.weight = Weight::Priority;
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('f'));
+    assert_eq!(app.draft.kind, Kind::Prose);
+    // Light prose `length`: off -> preference by selecting it.
+    press(&mut app, KeyCode::Down); // window -> length
+    press(&mut app, KeyCode::Enter);
+    // `k`: the code profile takes the stage, drafts swap, cursor stays put.
+    press(&mut app, KeyCode::Char('k'));
+    assert_eq!(
+        app.draft.kind,
+        Kind::Code,
+        "the switch lands on the other kind"
+    );
+    assert_eq!(
+        app.draft.rows.length.weight,
+        Weight::Priority,
+        "its saved rows"
+    );
+    assert_eq!(
+        app.draft.other.length.weight,
+        Weight::Preference,
+        "the prose edit rides along, nothing lost to the flip"
+    );
+    // Edit the code side too, flip back to check the drafts swap cleanly.
+    press(&mut app, KeyCode::Up); // priority -> requirement
+    press(&mut app, KeyCode::Char('k'));
+    assert_eq!(
+        app.draft.rows.length.weight,
+        Weight::Preference,
+        "prose again"
+    );
+    assert_eq!(app.draft.other.length.weight, Weight::Requirement);
+    press(&mut app, KeyCode::Char('k'));
+    press(&mut app, KeyCode::Esc); // commit both slots
+    assert_eq!(app.config.prose.length.weight, Weight::Preference);
+    assert_eq!(app.config.code.length.weight, Weight::Requirement);
+}

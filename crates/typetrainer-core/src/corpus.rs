@@ -54,6 +54,21 @@ impl Kind {
             Self::Code => "code",
         }
     }
+
+    /// The kind a profile switch lands on — prose ⇄ code, the only two.
+    ///
+    /// ```
+    /// # use typetrainer_core::corpus::Kind;
+    /// assert_eq!(Kind::Prose.other(), Kind::Code);
+    /// assert_eq!(Kind::Code.other(), Kind::Prose);
+    /// ```
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Prose => Self::Code,
+            Self::Code => Self::Prose,
+        }
+    }
 }
 
 impl Metadata {
