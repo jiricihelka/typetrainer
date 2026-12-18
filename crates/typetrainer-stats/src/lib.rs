@@ -27,6 +27,7 @@ pub mod keyboard;
 pub mod model;
 pub mod reduction_lab;
 pub mod score;
+pub mod series;
 pub mod sim;
 pub mod situation;
 pub mod tunables;

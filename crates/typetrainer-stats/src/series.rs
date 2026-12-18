@@ -1,0 +1,102 @@
+//! Attempt-log series for the Stats screen (plan `improved-statistics`):
+//! language rollups, the headline EWPM and the year chart's raw dots and
+//! trend line.
+//!
+//! The headline metric is **EWPM** — the exponentially weighted average of
+//! recent run speeds, *weighted by text length* (owner rule: a long run
+//! says more about the hands than a short one). Order the selection newest
+//! first, cap it to `span` runs and give run `i` the weight
+//! `w_i = len_i · (1 − α)^i` with `α = 2/(span+1)`; then
+//! `EWPM = Σ wᵢ·wpmᵢ / Σ wᵢ`. `len` is the slice length in chars — a
+//! relative weight only, its unit cancels. Clock-free like the rest of
+//! the crate: "now" enters only through the explicit `since`/`until` of
+//! [`dots`].
+
+use crate::history::Attempt;
+
+/// The run window the Stats screen headline uses.
+pub const DEFAULT_SPAN: usize = 100;
+
+/// The bucket for attempts whose id carries no language segment.
+pub const NO_LANGUAGE: &str = "(none)";
+
+/// The language an attempt was typed in: the second `id` segment
+/// (`books/en/alice` → `en`); for `algorithms` that is the programming
+/// language, which counts as a typed language. Ids with fewer segments
+/// (or an empty middle one) bucket into [`NO_LANGUAGE`].
+#[must_use]
+pub fn language_of(text_id: &str) -> &str {
+    text_id
+        .split('/')
+        .nth(1)
+        .filter(|lang| !lang.is_empty())
+        .unwrap_or(NO_LANGUAGE)
+}
+
+/// Every language present in the log with its run count, sorted by name
+/// — the vertical selector's rows (an `All` pseudo-row is the UI's).
+#[must_use]
+pub fn languages(attempts: &[Attempt]) -> Vec<(String, usize)> {
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for attempt in attempts {
+        *counts.entry(language_of(&attempt.text_id)).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(lang, runs)| (lang.to_owned(), runs))
+        .collect()
+}
+
+/// The headline EWPM of a selection (module docs for the formula);
+/// `None` = empty selection (render an em-dash). The newest-first order
+/// is taken by sorting on `finished_at` (ties keep the caller's order).
+#[must_use]
+pub fn ewpm(attempts: &[Attempt], span: usize) -> Option<f64> {
+    let span = span.max(1);
+    let decay = 2.0 / (f64::from(u32::try_from(span).unwrap_or(u32::MAX)) + 1.0);
+    let mut newest_first = attempts.to_vec();
+    newest_first.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
+    let mut weight_sum = 0.0;
+    let mut value_sum = 0.0;
+    for (i, attempt) in newest_first.into_iter().take(span).enumerate() {
+        let i = f64::from(u32::try_from(i).unwrap_or(u32::MAX));
+        let w = f64::from(u32::try_from(attempt.len).unwrap_or(u32::MAX)) * (1.0 - decay).powf(i);
+        weight_sum += w;
+        value_sum += w * attempt.wpm;
+    }
+    (weight_sum > 0.0).then_some(value_sum / weight_sum)
+}
+
+/// The chart's trend line: for every attempt (oldest first) the running
+/// EWPM over the attempts up to and including it — `(finished_at, ewpm)`
+/// pairs, x strictly non-decreasing. One point per attempt; the last
+/// point equals `ewpm(attempts, span)`.
+#[must_use]
+pub fn ewpm_trend(attempts: &[Attempt], span: usize) -> Vec<(i64, f64)> {
+    let mut oldest_first = attempts.to_vec();
+    oldest_first.sort_by_key(|attempt| attempt.finished_at);
+    let span = span.max(1);
+    oldest_first
+        .iter()
+        .enumerate()
+        .filter_map(|(i, attempt)| {
+            let start = i.saturating_sub(span - 1);
+            ewpm(&oldest_first[start..=i], span).map(|v| (attempt.finished_at, v))
+        })
+        .collect()
+}
+
+/// The chart's raw dots: attempts finished in `[since, until]` mapped to
+/// `(days since since, wpm)` — the x unit the chart bounds on.
+#[must_use]
+pub fn dots(attempts: &[Attempt], since: i64, until: i64) -> Vec<(f64, f64)> {
+    const SECS_PER_DAY: f64 = 86_400.0;
+    attempts
+        .iter()
+        .filter(|a| a.finished_at >= since && a.finished_at <= until)
+        .map(|a| ((a.finished_at - since) as f64 / SECS_PER_DAY, a.wpm))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
