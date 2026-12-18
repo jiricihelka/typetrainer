@@ -73,13 +73,25 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
-    // The saved criteria, before the first pick, so a returning user starts
+    // The saved settings, before the first pick, so a returning user starts
     // with the configuration they left (`recommendation.json`, tolerant load).
-    let (config, config_warning) = persist::load_config();
+    // CLI flags seed the source selection per dimension and win over the file
+    // for this run — the tab starts where the flags left it and nothing
+    // fights it afterwards.
+    let (settings, config_warning) = persist::load_settings();
+    let mut filter = cli.filter();
+    let mut sources = settings.sources;
+    if !filter.languages.is_empty() {
+        sources.languages.clone_from(&filter.languages);
+    }
+    if !filter.categories.is_empty() {
+        sources.categories.clone_from(&filter.categories);
+    }
+    sources.apply_to(&mut filter);
     let Some(mut app) = app::App::new(
         corpus,
-        cli.filter(),
-        config,
+        filter,
+        settings.config,
         cli.trial_mode(),
         cli.window_words,
         cli.id.as_deref(),
@@ -111,10 +123,10 @@ fn main() -> io::Result<()> {
 }
 
 fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
-    // The event loop, not the app, remembers which criteria are on disk: the
-    // app stays I/O-free. Only the criteria are saved — the trial window comes
-    // from `--window-words`.
-    let mut saved_config = app.config;
+    // The event loop, not the app, remembers what is on disk: the app stays
+    // I/O-free. Only criteria and source selection are saved — the trial
+    // window comes from `--window-words`.
+    let mut saved = app.settings();
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
 
@@ -138,11 +150,12 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         {
             app.warning = Some(format!("history not saved: {err}"));
         }
-        // A configuration the overlay has just applied is written at once, so
+        // Settings the overlay has just applied are written at once, so
         // a killed process loses nothing; the footer carries any failure.
-        if app.config != saved_config {
-            saved_config = app.config;
-            if let Some(note) = persist::save_config(&app.config) {
+        let current = app.settings();
+        if current != saved {
+            saved = current;
+            if let Some(note) = persist::save_settings(&saved) {
                 app.warning = Some(note);
             }
         }

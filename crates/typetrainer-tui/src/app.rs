@@ -7,8 +7,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::Corpus;
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, WINDOW_MAX,
-    WINDOW_MIN, Weight, select, weighted_sample,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, Settings, Sources,
+    WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
@@ -83,6 +83,54 @@ impl Screen {
     }
 }
 
+/// Which half of the configuration overlay the keyboard is on: the gauge
+/// rows or the source chips. `Tab` walks between the two, mirroring the
+/// tab bar above.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum DraftPanel {
+    /// The window row and the five criteria gauges.
+    #[default]
+    Criteria,
+    /// The language and category chips selecting the pool.
+    Sources,
+}
+
+impl DraftPanel {
+    /// The panels, left to right in the overlay's mini tab row.
+    pub const PANELS: [Self; 2] = [Self::Criteria, Self::Sources];
+
+    /// The panel's word in the mini tab row.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Criteria => "criteria",
+            Self::Sources => "sources",
+        }
+    }
+
+    /// `Tab` / `Shift-Tab` inside the overlay: the next or previous panel.
+    #[must_use]
+    pub const fn shifted(self, forward: bool) -> Self {
+        let i = match self {
+            Self::Criteria => 0,
+            Self::Sources => 1,
+        };
+        Self::PANELS[(i + if forward { 1 } else { 0 }) % Self::PANELS.len()]
+    }
+}
+
+/// The chip universe of the sources panel, as [`App::source_chips`] builds
+/// it: tallied `(value, entry count)` with zero-count entries for selected
+/// values the corpus no longer holds. Owned so a panel draw or a key
+/// handler can hold it while it edits the draft.
+#[derive(Debug, Default)]
+pub struct SourceChips {
+    /// Language chips, busiest first.
+    pub languages: Vec<(String, usize)>,
+    /// Category chips, busiest first.
+    pub categories: Vec<(String, usize)>,
+}
+
 /// Editing state behind the configuration screen; committed on `Esc`.
 #[derive(Debug, Clone)]
 pub struct Draft {
@@ -90,6 +138,13 @@ pub struct Draft {
     pub window_words: usize,
     /// The five criteria being tuned.
     pub cfg: RecoConfig,
+    /// The language/category chips being toggled on the sources panel.
+    pub sources: Sources,
+    /// Which half of the overlay the keys belong to.
+    pub panel: DraftPanel,
+    /// The cursor on the sources panel: an index into [`App::source_chips`]
+    /// flattened languages-first.
+    pub chip: usize,
     /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
     /// [`RecoConfig::rows`] order.
     pub row: usize,
@@ -178,6 +233,10 @@ pub struct WhyLine {
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
+    /// The chosen pool (the committed half of what the sources panel
+    /// toggles): `filter`'s language and category lists always mirror it,
+    /// while the CLI's id-prefix lists stay untouched by the tab.
+    pub sources: Sources,
     /// What the user wants the next pick to look like (the committed half
     /// of [`App::draft`]); `f` edits a draft of it.
     pub config: RecoConfig,
@@ -266,9 +325,13 @@ impl App {
             .or_else(|| select(&corpus, &filter, &config, &mut rng))?;
         let trial = trial::build(entry, mode, window_words);
         let session = Session::new(trial.text.clone());
+        // The pool the tab will show is the one the (already merged — CLI
+        // flags plus saved file, see `main.rs`) filter carries.
+        let sources = Sources::from_filter(&filter);
         Some(Self {
             corpus,
             filter,
+            sources: sources.clone(),
             config,
             window_words,
             mode,
@@ -279,6 +342,9 @@ impl App {
             draft: Draft {
                 window_words,
                 cfg: config,
+                sources,
+                panel: DraftPanel::default(),
+                chip: 0,
                 row: 0,
                 edit: false,
             },
@@ -437,6 +503,9 @@ impl App {
                 self.draft = Draft {
                     window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
                     cfg: self.config,
+                    sources: self.sources.clone(),
+                    panel: DraftPanel::default(),
+                    chip: 0,
                     row: 0,
                     edit: false,
                 };
@@ -694,6 +763,9 @@ impl App {
     fn on_reco_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => self.commit_config(),
+            KeyCode::Tab => self.switch_panel(true),
+            KeyCode::BackTab => self.switch_panel(false),
+            _ if self.draft.panel == DraftPanel::Sources => self.on_sources_key(key),
             KeyCode::Enter => self.toggle_select(),
             KeyCode::Up | KeyCode::Down => {
                 let up = key.code == KeyCode::Up;
@@ -711,6 +783,148 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// `Tab` / `Shift-Tab` inside the overlay: criteria gauges ⇄ source chips.
+    /// (The tab *bar* only owns these keys while no overlay is up.)
+    fn switch_panel(&mut self, forward: bool) {
+        self.draft.panel = self.draft.panel.shifted(forward);
+    }
+
+    /// Keys of the sources panel — everything but `Esc` and `Tab`, which
+    /// behave as everywhere in the overlay: the arrows walk the chip cursor,
+    /// `space`/`enter` toggle the chip under it, and `a` lights every chip or
+    /// clears them (`a` on a full board is the way back to *all*).
+    fn on_sources_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Up | KeyCode::Left => self.walk_chip(false),
+            KeyCode::Down | KeyCode::Right => self.walk_chip(true),
+            KeyCode::Enter | KeyCode::Char(' ') => self.toggle_chip(),
+            KeyCode::Char('a') => self.select_all_chips(),
+            _ => {}
+        }
+    }
+
+    /// The chip universe of the sources panel: the tallied values (busiest
+    /// first, as [`Corpus`] tallies them) plus any selected value the corpus
+    /// no longer holds — a selection whose texts are gone stays visible so it
+    /// can still be turned off (and `a` can reach it).
+    #[must_use]
+    pub fn source_chips(&self) -> SourceChips {
+        let with_chosen = |tally: Vec<(&str, usize)>, chosen: &[String]| -> Vec<(String, usize)> {
+            let mut out: Vec<(String, usize)> =
+                tally.into_iter().map(|(v, c)| (v.to_owned(), c)).collect();
+            for value in chosen {
+                if !out.iter().any(|(v, _)| v == value) {
+                    out.push((value.clone(), 0));
+                }
+            }
+            out
+        };
+        SourceChips {
+            languages: with_chosen(self.corpus.languages(), &self.draft.sources.languages),
+            categories: with_chosen(self.corpus.categories(), &self.draft.sources.categories),
+        }
+    }
+
+    /// `↑↓←→` on the sources panel: step the cursor, wrapping; always a
+    /// valid index into the flattened chip list.
+    fn walk_chip(&mut self, forward: bool) {
+        let chips = self.source_chips();
+        let total = chips.languages.len() + chips.categories.len();
+        if total == 0 {
+            self.draft.chip = 0;
+            return;
+        }
+        self.draft.chip %= total;
+        self.draft.chip = if forward {
+            (self.draft.chip + 1) % total
+        } else {
+            (self.draft.chip + total - 1) % total
+        };
+    }
+
+    /// `space`/`enter` on a chip: flip that one value in its dimension.
+    fn toggle_chip(&mut self) {
+        let chips = self.source_chips();
+        let total = chips.languages.len() + chips.categories.len();
+        if total == 0 {
+            return;
+        }
+        self.draft.chip %= total;
+        let (list, values, idx) = if self.draft.chip < chips.languages.len() {
+            (
+                &mut self.draft.sources.languages,
+                &chips.languages[..],
+                self.draft.chip,
+            )
+        } else {
+            let idx = self.draft.chip - chips.languages.len();
+            (
+                &mut self.draft.sources.categories,
+                &chips.categories[..],
+                idx,
+            )
+        };
+        let Some((value, _)) = values.get(idx) else {
+            return;
+        };
+        if let Some(at) = list.iter().position(|c| c == value) {
+            list.remove(at);
+        } else {
+            list.push(value.clone());
+        }
+    }
+
+    /// `a`: light every chip, or — from a full board — clear both dimensions
+    /// back to *all* (empty selections also mean all, so clearing is the
+    /// same pool, just spelled the minimal way).
+    fn select_all_chips(&mut self) {
+        let chips = self.source_chips();
+        let total = chips.languages.len() + chips.categories.len();
+        if total == 0 {
+            return;
+        }
+        let lit = |values: &[(String, usize)], list: &[String]| {
+            values.iter().all(|(v, _)| list.iter().any(|c| c == v))
+        };
+        let all_on = lit(&chips.languages, &self.draft.sources.languages)
+            && lit(&chips.categories, &self.draft.sources.categories);
+        if all_on {
+            self.draft.sources = Sources::default();
+        } else {
+            self.draft.sources.languages = chips.languages.iter().map(|(v, _)| v.clone()).collect();
+            self.draft.sources.categories =
+                chips.categories.iter().map(|(v, _)| v.clone()).collect();
+        }
+        self.draft.chip %= total;
+    }
+
+    /// `(offered, total)` — texts the *draft's* selection keeps in the pool,
+    /// out of everything the CLI's id-prefix flags leave. Counted through the
+    /// very [`Filter`] a commit would install, so the read-out is what the
+    /// recommender will obey.
+    #[must_use]
+    pub fn draft_pool(&self) -> (usize, usize) {
+        let base = Filter {
+            categories: Vec::new(),
+            languages: Vec::new(),
+            include: self.filter.include.clone(),
+            exclude: self.filter.exclude.clone(),
+        };
+        let total = self
+            .corpus
+            .entries()
+            .iter()
+            .filter(|e| base.passes(e))
+            .count();
+        let offered = self
+            .corpus
+            .entries()
+            .iter()
+            .filter(|e| self.draft.sources.filter_over(&base).passes(e))
+            .count();
+        (offered, total)
     }
 
     /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
@@ -790,9 +1004,63 @@ impl App {
     fn commit_config(&mut self) {
         self.window_words = self.draft.window_words;
         self.config = self.draft.cfg;
+        self.commit_sources();
         self.overlay = Overlay::None;
         let id = self.trial.text_id.clone();
-        self.load_entry(&id);
+        let still_offered = self
+            .corpus
+            .find(&id)
+            .is_some_and(|entry| self.filter.passes(entry));
+        if still_offered {
+            self.load_entry(&id);
+        } else {
+            // The run's own text just fell out of the chosen pool — the tab
+            // has spoken, so the recommender picks from what is left.
+            self.next_text();
+        }
+    }
+
+    /// Install the draft's pool selection: `all`-shaped dimensions normalize
+    /// to empty, and a selection that would leave no text to practice is
+    /// undone with a footer note — offering nothing is a worse outcome than
+    /// overruling a mis-click.
+    fn commit_sources(&mut self) {
+        let chips = self.source_chips();
+        let langs: Vec<&str> = chips.languages.iter().map(|(v, _)| v.as_str()).collect();
+        let cats: Vec<&str> = chips.categories.iter().map(|(v, _)| v.as_str()).collect();
+        let mut sources = self.draft.sources.clone().normalized(&langs, &cats);
+        if !sources.is_all() {
+            let base = Filter {
+                categories: Vec::new(),
+                languages: Vec::new(),
+                include: self.filter.include.clone(),
+                exclude: self.filter.exclude.clone(),
+            };
+            let offered = self
+                .corpus
+                .entries()
+                .iter()
+                .filter(|e| sources.filter_over(&base).passes(e))
+                .count();
+            if offered == 0 {
+                self.warning =
+                    Some("no text matches that source selection — offering all again".to_owned());
+                sources = Sources::default();
+            }
+        }
+        sources.apply_to(&mut self.filter);
+        self.draft.sources = sources.clone();
+        self.sources = sources;
+    }
+
+    /// The whole persisted picture right now — what the event loop diffs
+    /// against the file and rewrites when it moved (`persist`).
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        Settings {
+            config: self.config,
+            sources: self.sources.clone(),
+        }
     }
 }
 

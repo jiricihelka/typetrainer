@@ -802,3 +802,249 @@ fn weight_keys_walk_the_five_stops() {
         "its neighbour untouched"
     );
 }
+
+/// `en` × 4 (two `books`, two `songs`) plus one `de` song: two dimensions
+/// to select along, with counts that decide the chip order —
+/// `en 4, de 1` and `songs 3, books 2`.
+pub(crate) fn mixed_corpus() -> Corpus {
+    let specs: [(&str, &str, &str, &str); 5] = [
+        ("books", "en", "one", "hello world hello"),
+        ("books", "en", "two", "many words here for a longer run"),
+        ("songs", "en", "three", "la la la"),
+        ("songs", "en", "four", "tra la la"),
+        ("songs", "de", "funf", "guter tag"),
+    ];
+    let metas: Vec<String> = specs
+        .iter()
+        .map(|(cat, lang, name, _)| {
+            format!(
+                r#"{{"id":"{cat}/{lang}/{name}","title":"{name}","language":"{lang}",
+                      "category":"{cat}","license":"cc0-1.0"}}"#
+            )
+        })
+        .collect();
+    let fixtures: Vec<RawSource> = specs
+        .iter()
+        .zip(&metas)
+        .map(|((cat, lang, name, content), json)| RawSource {
+            location: format!("{cat}/{lang}/{name}"),
+            category: cat,
+            language: lang,
+            name,
+            metadata_json: json,
+            content,
+        })
+        .collect();
+    let (corpus, errors) = Corpus::from_sources(fixtures);
+    assert!(errors.is_empty(), "fixture rejected: {errors:?}");
+    corpus
+}
+
+fn mixed_app() -> App {
+    App::with_rng(
+        mixed_corpus(),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        SmallRng::seed_from_u64(3),
+    )
+    .expect("corpus has texts")
+}
+
+/// Leave typing, open the overlay and walk onto the sources panel.
+fn open_sources(app: &mut App) {
+    press(app, KeyCode::Esc); // to config
+    press(app, KeyCode::Char('f'));
+    press(app, KeyCode::Tab);
+    assert_eq!(app.draft.panel, DraftPanel::Sources);
+}
+
+#[test]
+fn chip_rows_follow_the_tally_and_an_empty_selection_offers_everything() {
+    let mut app = mixed_app();
+    assert!(app.sources.is_all(), "a fresh app excludes nothing");
+    assert_eq!(app.draft_pool(), (5, 5));
+    open_sources(&mut app);
+    let chips = app.source_chips();
+    assert_eq!(
+        chips
+            .languages
+            .iter()
+            .map(|(v, c)| (v.as_str(), *c))
+            .collect::<Vec<_>>(),
+        vec![("en", 4), ("de", 1)],
+        "busiest first, as the corpus tallies"
+    );
+    assert_eq!(
+        chips
+            .categories
+            .iter()
+            .map(|(v, c)| (v.as_str(), *c))
+            .collect::<Vec<_>>(),
+        vec![("songs", 3), ("books", 2)]
+    );
+}
+
+#[test]
+fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
+    let mut app = mixed_app();
+    open_sources(&mut app);
+    press(&mut app, KeyCode::Down); // cursor: en -> de
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.draft_pool(), (1, 5), "only the `de` song is left");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.sources.languages, ["de"]);
+    assert!(
+        app.filter.languages.contains(&"de".to_owned()),
+        "the runtime filter mirrors the tab"
+    );
+    assert!(app.warning.is_none());
+    // The reopened board starts its cursor on `en`; step onto the lit `de`
+    // and switch it off — the pool opens up again, and the empty selection
+    // is the spelling of *all*.
+    press(&mut app, KeyCode::Char('f'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Right); // cursor rests on `en`: step to `de`
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.draft_pool(), (5, 5));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.sources.is_all(), "the emptied selection reads as all");
+}
+
+#[test]
+fn a_lights_the_whole_board_and_a_second_press_clears_it() {
+    let mut app = mixed_app();
+    open_sources(&mut app);
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.draft.sources.languages, ["en", "de"]);
+    assert_eq!(app.draft.sources.categories, ["songs", "books"]);
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.draft.sources.is_all(), "full board -> cleared");
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        app.sources.is_all(),
+        "and committing an all-board keeps all"
+    );
+}
+
+#[test]
+fn a_selection_with_no_texts_is_undone_with_a_note() {
+    let mut app = mixed_app();
+    open_sources(&mut app);
+    press(&mut app, KeyCode::Down); // de
+    press(&mut app, KeyCode::Char(' '));
+    // books has no `de` text: the intersection is empty.
+    press(&mut app, KeyCode::Down); // de -> songs
+    press(&mut app, KeyCode::Down); // songs -> books
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.draft_pool(), (0, 5));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.sources.is_all(), "the tab refuses to offer nothing");
+    assert!(
+        app.filter.languages.is_empty() && app.filter.categories.is_empty(),
+        "the runtime filter was restored too"
+    );
+    let note = app.warning.expect("the user hears about the undo");
+    assert!(note.contains("offering all"), "{note}");
+}
+
+#[test]
+fn the_run_moves_on_and_picks_stay_inside_the_selection() {
+    let mut app = mixed_app();
+    open_sources(&mut app);
+    press(&mut app, KeyCode::Down); // en -> de
+    press(&mut app, KeyCode::Down); // de -> songs
+    press(&mut app, KeyCode::Char(' ')); // songs on
+    assert_eq!(
+        app.trial.text_id, "books/en/one",
+        "nothing changes pre-commit"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        app.trial.text_id.starts_with("songs/"),
+        "the run's own text fell out of the pool, so the recommender replaced it"
+    );
+    for _ in 0..8 {
+        press(&mut app, KeyCode::Char('n'));
+        assert!(
+            app.trial.text_id.starts_with("songs/"),
+            "the picker never sees a text outside the selection: {}",
+            app.trial.text_id
+        );
+    }
+}
+
+#[test]
+fn the_selection_survives_a_restart_through_the_file() {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("typetrainer-sources-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("recommendation.json");
+
+    let mut app = mixed_app();
+    open_sources(&mut app);
+    press(&mut app, KeyCode::Down); // de
+    press(&mut app, KeyCode::Down); // songs
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Esc);
+    crate::persist::save_settings_to(&path, &app.settings()).expect("save");
+    let src = std::fs::read_to_string(&path).expect("read");
+    assert!(
+        src.contains("\"sources\""),
+        "the section rides along: {src}"
+    );
+
+    let (loaded, note) = crate::persist::settings_at(Some(&path));
+    assert_eq!(note, None);
+    assert_eq!(loaded.sources, app.sources);
+    let mut filter = Filter::default();
+    loaded.sources.apply_to(&mut filter);
+    let restarted = App::with_rng(
+        mixed_corpus(),
+        filter,
+        loaded.config,
+        TrialMode::Whole,
+        60,
+        None,
+        SmallRng::seed_from_u64(9),
+    )
+    .expect("three songs still match");
+    assert_eq!(
+        restarted.sources, app.sources,
+        "the tab reopens where it closed"
+    );
+    for entry in restarted.corpus.entries() {
+        if entry.meta.category == "songs" {
+            assert!(restarted.filter.passes(entry));
+        } else {
+            assert!(!restarted.filter.passes(entry), "{}", entry.meta.id);
+        }
+    }
+    std::fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn tab_walks_the_panels_and_the_criteria_keys_stay_put() {
+    let mut app = mixed_app();
+    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Char('f'));
+    assert_eq!(app.draft.panel, DraftPanel::Criteria);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.draft.panel,
+        DraftPanel::Criteria,
+        "the mini tab row wraps like the tab bar"
+    );
+    // The row cursor survived the round trip: selecting still answers.
+    press(&mut app, KeyCode::Down); // window -> length
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.draft.cfg.length.weight,
+        Weight::Preference,
+        "`enter` still selects the row the cursor was left on"
+    );
+}

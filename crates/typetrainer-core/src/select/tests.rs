@@ -475,3 +475,89 @@ fn the_model_rows_save_no_target() {
         "no stray target survives a model row"
     );
 }
+
+#[test]
+fn sources_apply_and_count_over_the_base_filter() {
+    let base = Filter {
+        categories: vec![],
+        languages: vec![],
+        include: vec!["songs/".into()],
+        exclude: vec!["songs/en/annie".into()],
+    };
+    let sel = Sources {
+        languages: vec!["en".into()],
+        categories: vec!["books".into(), "songs".into()],
+    };
+    let merged = sel.filter_over(&base);
+    assert_eq!(merged.languages, ["en"]);
+    assert_eq!(merged.categories, ["books", "songs"]);
+    assert_eq!(
+        merged.include, base.include,
+        "the CLI-only id prefixes ride along so counts mean what the tab shows"
+    );
+    assert_eq!(merged.exclude, base.exclude);
+
+    let mut filter = base.clone();
+    sel.apply_to(&mut filter);
+    assert_eq!(
+        Sources::from_filter(&filter),
+        sel,
+        "read back what was written"
+    );
+}
+
+#[test]
+fn selecting_every_value_of_a_dimension_is_the_same_as_selecting_none() {
+    let sel = Sources {
+        languages: vec!["en".into(), "de".into()],
+        categories: vec!["books".into()],
+    };
+    let norm = sel.normalized(&["en", "de"], &["books", "songs"]);
+    assert!(norm.languages.is_empty(), "all chips lit is spelled 'all'");
+    assert_eq!(
+        norm.categories,
+        ["books"],
+        "a half-picked dimension keeps its chips"
+    );
+    // Empty chip universes (a corpus with nothing of that dimension) must not
+    // erase a selection that was seeded from elsewhere.
+    let open = Sources {
+        languages: vec!["cy".into()],
+        categories: vec![],
+    };
+    assert_eq!(open.clone().normalized(&[], &[]), open);
+}
+
+#[test]
+fn settings_save_criteria_and_sources_in_one_file() {
+    let want = Settings {
+        config: RecoConfig {
+            novelty: Dial {
+                weight: Weight::Advice,
+                target: 0.0,
+            },
+            ..RecoConfig::default()
+        },
+        sources: Sources {
+            languages: vec!["en".into()],
+            categories: vec!["songs".into(), "books".into()],
+        },
+    };
+    let text = want.to_json().expect("plain names and numbers");
+    assert_eq!(Settings::from_json(&text).expect("round trip"), want);
+    assert!(text.contains("\"sources\""), "{text}");
+
+    // A criteria-only file (the shape every build before the sources tab
+    // wrote) loads with an open pool — nothing is excluded by a format that
+    // predates the section.
+    let old = Settings::from_json(r#"{"v":1,"novelty":{"weight":"advice"}}"#).expect("v1");
+    assert_eq!(old.config.novelty.weight, Weight::Advice);
+    assert!(old.sources.is_all(), "no section, no exclusion");
+
+    // And a plain criteria write stays minimal: no empty sources noise.
+    let plain = RecoConfig::default().to_json().expect("json");
+    assert!(
+        !plain.contains("sources"),
+        "an unselected pool writes nothing new: {plain}"
+    );
+}

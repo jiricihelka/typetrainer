@@ -933,3 +933,106 @@ fn practice_title_marks_a_sliced_trial() {
         "slice range in the title:\n{screen}"
     );
 }
+
+/// App over two `books/en` texts — enough for the chip counts to read `2`.
+fn sources_app() -> App {
+    App::with_rng(
+        corpus_with(&[("one", "hello world"), ("two", "again hello")]),
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture")
+}
+
+fn open_f_screen(app: &mut App) {
+    app.screen = Screen::Config;
+    app.on_key(KeyCode::Char('f').into());
+}
+
+#[test]
+fn the_f_screen_opens_on_the_criteria_panel_and_names_both_tabs() {
+    let mut app = app_fixture();
+    open_f_screen(&mut app);
+    let screen = render(&app);
+    assert!(screen.contains("recommendation configuration"), "{screen}");
+    assert!(screen.contains("criteria"), "mini tab row: {screen}");
+    assert!(screen.contains("sources"), "mini tab row: {screen}");
+}
+
+#[test]
+fn sources_panel_renders_chips_with_counts_and_the_pool_readout() {
+    let mut app = sources_app();
+    open_f_screen(&mut app);
+    app.on_key(KeyCode::Tab.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("which texts may be offered"),
+        "panel title: {screen}"
+    );
+    assert!(
+        screen.contains("languages") && screen.contains("categories"),
+        "group headers: {screen}"
+    );
+    assert!(screen.contains("en 2"), "tallied chip: {screen}");
+    assert!(screen.contains("books 2"), "tallied chip: {screen}");
+    assert!(screen.contains("2 of 2 texts"), "readout: {screen}");
+    assert!(
+        screen.contains("▸ en"),
+        "cursor marks the first chip: {screen}"
+    );
+    assert!(screen.contains("[space]"), "footer keys: {screen}");
+    assert!(screen.contains("[a]"), "footer keys: {screen}");
+}
+
+#[test]
+fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
+    let mut app = App::with_rng(
+        crate::app::tests::mixed_corpus(),
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    open_f_screen(&mut app);
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char(' ').into()); // `en` on: leaves its four texts
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸[en 4]"),
+        "lit chip under the cursor: {screen}"
+    );
+    assert!(screen.contains("4 of 5 texts"), "readout: {screen}");
+    assert!(
+        screen.contains("empty group offers all"),
+        "the escape hatch is named on screen: {screen}"
+    );
+}
+
+#[test]
+fn the_config_tab_legend_names_the_tab_row() {
+    let mut app = app_fixture();
+    app.screen = Screen::Config;
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("criteria ⇄ sources"),
+        "the f-screen keys belong to the tab row: {screen}"
+    );
+}
+
+#[test]
+fn the_manual_covers_the_sources_panel() {
+    let mut app = app_fixture();
+    app.screen = Screen::Help;
+    let screen = lines(&buffer(&app, 100, 32)).join("\n");
+    assert!(
+        screen.contains("tab → sources · arrows chip · space toggle · a all"),
+        "the in-app manual is the only user documentation: {screen}"
+    );
+}

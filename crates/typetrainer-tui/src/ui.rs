@@ -31,7 +31,7 @@ use typetrainer_core::select::{
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::aggregate::WeekStat;
 
-use crate::app::{App, Overlay, Screen};
+use crate::app::{App, DraftPanel, Overlay, Screen};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -110,6 +110,35 @@ fn pad_line(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -
     Line::from(spans)
 }
 
+/// The configuration overlay's key language: the sources panel names the
+/// chip keys, the criteria panel the row cursor and selection — and both
+/// name the way onto the other half.
+fn reco_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
+    if app.draft.panel == DraftPanel::Sources {
+        hint("↑↓←→", "chip");
+        hint("space", "toggle");
+        hint("a", "all");
+        hint("tab", "criteria");
+    } else if app.draft.edit {
+        hint("enter", "deselect");
+        if app.draft.row != 0 && app.draft.row <= 2 {
+            hint("↑↓", "relevance");
+        }
+        match app.draft.row {
+            0 | 1 => hint("←→", "words"),
+            2 => hint("←→", "ch/word"),
+            3..=5 => hint("↑↓", "relevance"),
+            _ => {}
+        }
+        hint("tab", "sources");
+    } else {
+        hint("↑↓", "row");
+        hint("enter", "select");
+        hint("tab", "sources");
+    }
+    hint("esc", "apply");
+}
+
 /// The footer: key caps and what they do on the left, the state of the run on
 /// the right — the same language on every tab (`ui-modern` M3).
 fn footer(app: &App, area: Rect) -> Paragraph<'static> {
@@ -126,24 +155,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
     match (app.overlay, app.screen) {
         // The configuration overlay owns the keyboard, so it owns the footer
         // too — the keys that matter are never hidden behind the tab's.
-        (Overlay::Reco, _) => {
-            if app.draft.edit {
-                hint("enter", "deselect");
-                if app.draft.row != 0 && app.draft.row <= 2 {
-                    hint("↑↓", "relevance");
-                }
-                match app.draft.row {
-                    0 | 1 => hint("←→", "words"),
-                    2 => hint("←→", "ch/word"),
-                    3..=5 => hint("↑↓", "relevance"),
-                    _ => {}
-                }
-            } else {
-                hint("↑↓", "row");
-                hint("enter", "select");
-            }
-            hint("esc", "apply");
-        }
+        (Overlay::Reco, _) => reco_hints(app, &mut hint),
         (_, Screen::Practice) if done => {
             hint("enter", "next text");
             hint("s", "stats");
@@ -438,15 +450,22 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(config_panel(app), centered_rect(66, 20, area));
     if app.overlay == Overlay::Reco {
         frame.render_widget(Clear, area);
-        frame.render_widget(reco_panel(app), centered_rect(66, 9, area));
+        if app.draft.panel == DraftPanel::Sources {
+            // The chip board is as tall as its content — a corpus with more
+            // languages grows the panel, never hides a chip.
+            let height = sources_lines(app).len() as u16 + 2;
+            frame.render_widget(sources_panel(app), centered_rect(66, height, area));
+        } else {
+            frame.render_widget(reco_panel(app), centered_rect(66, 10, area));
+        }
     }
 }
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 25 rows: 23 content lines since the criteria-screen key map joined the
-    // manual (2026-12-17), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 25, area));
+    // 26 rows: 24 content lines since the sources panel joined the manual
+    // (2026-12-18), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 26, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -772,6 +791,7 @@ fn config_panel(app: &App) -> Paragraph<'static> {
         key("m", "cycle mode: whole / time 30-60-120s"),
         key("r", "restart this run"),
         key("f", "recommendation configuration (saved)"),
+        key("tab", "criteria ⇄ sources, inside the f screen"),
         key("s", "stats: trend, weakest spots"),
         key("q", "quit"),
         Line::from(""),
@@ -994,9 +1014,12 @@ fn age_ago(finished_at: i64, now: i64) -> String {
 fn reco_panel(app: &App) -> Paragraph<'static> {
     let th = &app.theme;
     let d = &app.draft;
+    // The overlay's own mini tab row: the keys follow the panel it marks,
+    // `Tab` walks criteria ⇄ sources.
+    let mut lines = vec![panel_tabs(DraftPanel::Criteria, th)];
     // The window row is a trial parameter, not a criterion: needle and
     // read-out, no relevance. It shares the 20–200 word axis with length.
-    let mut lines = vec![gauge_line(
+    lines.push(gauge_line(
         RowCursor {
             focused: d.row == 0,
             selected: d.edit,
@@ -1006,7 +1029,7 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
         &format!("{} words", d.window_words),
         None,
         th,
-    )];
+    ));
     for (i, (name, dial)) in d.cfg.rows().into_iter().enumerate() {
         let (target, value) = match i {
             0 => (
@@ -1047,6 +1070,122 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
     }
     Paragraph::new(lines)
         .block(panel(app).title(" recommendation configuration — nothing is excluded "))
+}
+
+/// The configuration overlay's mini tab row: the panel the keys are on is
+/// marked and bold; `Tab` walks the two. The row is identical on both
+/// panels so the half you are on reads the same from the other.
+fn panel_tabs(active: DraftPanel, th: &Theme) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    for panel in DraftPanel::PANELS {
+        let on = panel == active;
+        let style = if on {
+            th.value().add_modifier(Modifier::BOLD)
+        } else {
+            th.faint()
+        };
+        spans.push(Span::styled(if on { "▸" } else { " " }, th.accent()));
+        spans.push(Span::styled(panel.label(), style));
+        spans.push(Span::raw("  "));
+    }
+    Line::from(spans)
+}
+
+/// Everything the sources panel shows, so the renderer and the height
+/// computation agree on one builder.
+fn sources_lines(app: &App) -> Vec<Line<'static>> {
+    let th = &app.theme;
+    let d = &app.draft;
+    let chips = app.source_chips();
+    let total = chips.languages.len() + chips.categories.len();
+    let cursor = if total == 0 { 0 } else { d.chip % total };
+    let mut lines = vec![panel_tabs(DraftPanel::Sources, th)];
+    let lang_cursor = if cursor < chips.languages.len() {
+        Some(cursor)
+    } else {
+        None
+    };
+    lines.push(Line::from(Span::styled(" languages", th.muted())));
+    lines.extend(chip_rows(
+        &chips.languages,
+        &d.sources.languages,
+        lang_cursor,
+        th,
+    ));
+    let cat_cursor = cursor.checked_sub(chips.languages.len());
+    lines.push(Line::from(Span::styled(" categories", th.muted())));
+    lines.extend(chip_rows(
+        &chips.categories,
+        &d.sources.categories,
+        cat_cursor,
+        th,
+    ));
+    let (offered, total) = app.draft_pool();
+    let count = if offered == 0 {
+        th.mistake().add_modifier(Modifier::BOLD)
+    } else {
+        th.value()
+    };
+    lines.push(Line::from(vec![
+        Span::styled(format!(" {offered} of {total} texts"), count),
+        Span::styled("   an empty group offers all", th.muted()),
+    ]));
+    lines
+}
+
+/// The sources panel: chips over the corpus's languages and categories —
+/// a lit chip is *chosen*, an all-lit or empty group offers everything, and
+/// the bottom line counts what the board adds up to. `Esc` still applies.
+fn sources_panel(app: &App) -> Paragraph<'static> {
+    Paragraph::new(sources_lines(app))
+        .block(panel(app).title(" sources — which texts may be offered "))
+}
+
+/// One chip group flowed into rows `PANEL_INNER_WIDTH` wide: `[en 62]` for
+/// a chosen value, plain text for an open one, `▸` on the focused chip and
+/// the entry count on every one — busiest first is the order [`Corpus`]
+/// tallies, so the biggest pools sit at the front of each row.
+fn chip_rows(
+    values: &[(String, usize)],
+    chosen: &[String],
+    cursor: Option<usize>,
+    th: &Theme,
+) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut used = 0usize;
+    for (i, (value, count)) in values.iter().enumerate() {
+        let on = chosen.iter().any(|c| c == value);
+        let focused = cursor == Some(i);
+        let chip_width = value.len() + count.to_string().len() + 6;
+        if i > 0 && used + chip_width > PANEL_INNER_WIDTH {
+            lines.push(Line::from(std::mem::take(&mut spans)));
+            used = 0;
+        }
+        let body = if on { th.ok() } else { th.faint() };
+        let body = if focused {
+            body.add_modifier(Modifier::BOLD)
+        } else {
+            body
+        };
+        spans.push(Span::styled(if focused { "▸" } else { " " }, th.accent()));
+        spans.push(Span::styled(if on { "[" } else { " " }, body));
+        spans.push(Span::styled(value.clone(), body));
+        spans.push(Span::styled(format!(" {count}"), th.muted()));
+        spans.push(Span::styled(if on { "]" } else { " " }, body));
+        spans.push(Span::raw(" "));
+        used += chip_width;
+    }
+    if !spans.is_empty() {
+        lines.push(Line::from(spans));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  (nothing in the corpus)",
+            th.faint(),
+        )));
+    }
+    lines
 }
 
 /// Where the configuration cursor is: the row it marks, and whether `enter`
@@ -1179,6 +1318,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("? this help · q quit (from config or help)"),
         note("f screen: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
+        note("f screen: tab → sources · arrows chip · space toggle · a all"),
         Line::from(""),
         head("texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),

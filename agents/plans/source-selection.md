@@ -15,7 +15,7 @@ Ends the state where `app.filter` exists but nothing in the app can change it.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Core: `Corpus::languages()` / `Corpus::categories()` (sorted, with counts) and `Kind` (prose · code) derived from metadata | done |
-| 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | planned |
+| 2 | Sources tab: multi-select chips over languages and categories, writes the pool filter, persisted with the criteria | done |
 | 3 | Per-kind profiles: `RecoConfig` holds one row set per kind, each candidate scored against its own kind's profile, per-term normalization within kind, file format v2 with v1 read | planned |
 | 4 | Config screen: a prose · code switch, the row set retargeted to it, screenshots of both | planned |
 | 5 | Test sweep, `doc/recommendation-config.md` rewrite for two profiles, backlog and index, gate | planned |
@@ -59,22 +59,22 @@ None. `serde`/`serde_json` are already core dependencies; no flake change, no
 
 ## Steps
 
-- [ ] M1: `Kind` in `corpus.rs` — `Prose | Code`, derived from the metadata
+- [x] M1: `Kind` in `corpus.rs` — `Prose | Code`, derived from the metadata
       with a documented rule, `Metadata::kind()`; `Corpus::languages()` and
       `Corpus::categories()` returning `(value, count)` sorted by count then
       name. Table-driven unit tests, including `tech-docs/en/css-selectors`
       (a CSS reference in a prose category) so the rule is pinned.
-- [ ] M1: verification — `cargo test -p typetrainer-core kind` and a doc
+- [x] M1: verification — `cargo test -p typetrainer-core kind` and a doc
       example on `Metadata::kind`.
-- [ ] M2: the sources tab UI in the configuration overlay: chip rows for
+- [x] M2: the sources tab UI in the configuration overlay: chip rows for
       languages and categories, `space`/`enter` toggles, `a` for all, a live
       `41 of 108 texts` read-out; empty selection means "all" exactly as the
       CLI flags do today.
-- [ ] M2: the selection writes `app.filter` and is persisted in the same file
+- [x] M2: the selection writes `app.filter` and is persisted in the same file
       as the criteria (`sources` section, tolerant load, `esc` still applies
       and saves once). CLI flags seed the selection at startup and never
       fight the tab afterwards.
-- [ ] M2: tests — toggling narrows the pool, empty means all, the pool
+- [x] M2: tests — toggling narrows the pool, empty means all, the pool
       survives a restart through the file, `pick_candidate` never sees a text
       outside the selection (and never an empty pool: falling back to all with
       a footer note beats offering nothing, matching the "nothing is excluded"

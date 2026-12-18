@@ -562,18 +562,21 @@ struct SavedRow {
     target: Option<f64>,
 }
 
-/// The saved form of [`RecoConfig`]:
+/// The saved form of a [`Settings`] file:
 ///
 /// ```json
 /// {"v":1,"length":{"weight":"off","target":60},"difficulty":{"weight":"off","target":5},
-///  "weakness":{"weight":"preference"},"speed":{"weight":"preference"},"novelty":{"weight":"off"}}
+///  "weakness":{"weight":"preference"},"speed":{"weight":"preference"},"novelty":{"weight":"off"},
+///  "sources":{"languages":["en"],"categories":["songs"]}}
 /// ```
 ///
 /// A separate type rather than the config's own derives, so the model rows can
 /// omit their target and so a missing row means "the built-in default" in one
 /// place: the container's `#[serde(default)]` fills it from
-/// [`RecoConfig::default`].
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+/// [`RecoConfig::default`]. The `sources` section rides along with the
+/// criteria and is omitted while the pool is unselected, so a criteria-only
+/// file keeps its old minimal shape and old builds keep reading it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
     v: u32,
@@ -582,6 +585,8 @@ struct Saved {
     weakness: SavedRow,
     speed: SavedRow,
     novelty: SavedRow,
+    #[serde(skip_serializing_if = "Sources::is_all")]
+    sources: Sources,
 }
 
 impl Default for Saved {
@@ -607,6 +612,16 @@ impl From<RecoConfig> for Saved {
             weakness: model(cfg.weakness),
             speed: model(cfg.speed),
             novelty: model(cfg.novelty),
+            sources: Sources::default(),
+        }
+    }
+}
+
+impl From<&Settings> for Saved {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            sources: settings.sources.clone(),
+            ..Self::from(settings.config)
         }
     }
 }
@@ -669,6 +684,147 @@ impl Filter {
             return true;
         }
         false
+    }
+}
+
+/// The pool selection the sources tab tunes, in its persisted form: which
+/// languages and categories may be offered. An empty list means *all* —
+/// exactly the contract the `--language`/`--category` CLI flags use — so
+/// `Sources::default()` never excludes a text. The id-prefix include/exclude
+/// lists stay CLI-only and are deliberately absent here.
+///
+/// ```
+/// # use typetrainer_core::select::{Filter, Sources};
+/// let sel = Sources {
+///     languages: vec!["en".into()],
+///     categories: vec![],
+/// };
+/// let mut filter = Filter::default();
+/// sel.apply_to(&mut filter);
+/// assert!(filter.languages.contains(&"en".to_owned()));
+/// assert!(filter.categories.is_empty(), "untouched dimension stays open");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources {
+    /// Allowed languages; empty = all languages.
+    pub languages: Vec<String>,
+    /// Allowed categories; empty = all categories.
+    pub categories: Vec<String>,
+}
+
+impl Sources {
+    /// Whether the selection still offers every text.
+    #[must_use]
+    pub fn is_all(&self) -> bool {
+        self.languages.is_empty() && self.categories.is_empty()
+    }
+
+    /// The selection that lives on `filter`: its two lists, nothing else.
+    #[must_use]
+    pub fn from_filter(filter: &Filter) -> Self {
+        Self {
+            languages: filter.languages.clone(),
+            categories: filter.categories.clone(),
+        }
+    }
+
+    /// This selection as a full [`Filter`] over the same id-prefix rules
+    /// `base` carries — so counting corpus entries through it counts exactly
+    /// what the tab's read-out counts.
+    #[must_use]
+    pub fn filter_over(&self, base: &Filter) -> Filter {
+        Filter {
+            categories: self.categories.clone(),
+            languages: self.languages.clone(),
+            include: base.include.clone(),
+            exclude: base.exclude.clone(),
+        }
+    }
+
+    /// Write the selection over `filter`'s language and category lists;
+    /// the CLI-only id-prefix lists survive untouched.
+    pub fn apply_to(&self, filter: &mut Filter) {
+        filter.languages.clone_from(&self.languages);
+        filter.categories.clone_from(&self.categories);
+    }
+
+    /// Drop values a selection cannot mean anything by: a dimension whose
+    /// chips are *all* lit allows every text already, so it is stored empty
+    /// — the same state the UI spells "all". Idempotent, per dimension.
+    #[must_use]
+    pub fn normalized(self, languages: &[&str], categories: &[&str]) -> Self {
+        let strip = |chosen: Vec<String>, every: &[&str]| -> Vec<String> {
+            if !every.is_empty() && every.iter().all(|v| chosen.iter().any(|c| c == v)) {
+                Vec::new()
+            } else {
+                chosen
+            }
+        };
+        Self {
+            languages: strip(self.languages, languages),
+            categories: strip(self.categories, categories),
+        }
+    }
+}
+
+/// Everything the app persists in `recommendation.json`: the criteria the
+/// configuration screen tunes plus the pool the sources tab tunes. One type
+/// because one file holds both — the `sources` section simply rides along.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Settings {
+    /// The criteria (and the two shape axes).
+    pub config: RecoConfig,
+    /// The pool selection.
+    pub sources: Sources,
+}
+
+impl Settings {
+    /// Read a whole saved file, as tolerantly as [`RecoConfig::from_json`]:
+    /// every section is defaulted, so a criteria-only file carries no
+    /// selection and a selection-only file carries default criteria.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::Settings;
+    /// let s = Settings::from_json(r#"{"sources":{"languages":["de"]}}"#)
+    ///     .expect("one section is a whole file");
+    /// assert_eq!(s.sources.languages, ["de"]);
+    /// assert!(s.config.to_json().is_ok(), "the criteria rode in as defaults");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when `src` is not JSON at all.
+    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
+        let mut saved: Saved = serde_json::from_str(src)?;
+        let sources = std::mem::take(&mut saved.sources);
+        let mut config = RecoConfig::from(saved);
+        config.clamp_axes();
+        Ok(Self { config, sources })
+    }
+
+    /// Render the whole file. The `sources` section is omitted while nothing
+    /// is selected, so a plain criteria file keeps its old, minimal shape.
+    ///
+    /// ```
+    /// # use typetrainer_core::select::{Settings, Sources};
+    /// let s = Settings {
+    ///     sources: Sources {
+    ///         languages: vec!["en".into()],
+    ///         categories: vec![],
+    ///     },
+    ///     ..Settings::default()
+    /// };
+    /// let text = s.to_json().expect("plain names and numbers");
+    /// assert_eq!(Settings::from_json(&text).expect("round trip"), s);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] if the settings cannot be written as JSON;
+    /// in practice it does not fail.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&Saved::from(self))
     }
 }
 
