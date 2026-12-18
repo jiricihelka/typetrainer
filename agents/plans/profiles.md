@@ -14,7 +14,7 @@ the root of the data dir itself, i.e. exactly today's paths and behaviour.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | `persist`: pure profile resolution + name validation (`data_root`, `profile_root`, `*_for(profile)` paths, profile-parameterised `load_history`/`append_attempt`/`reset_history`), unit tests; default paths byte-identical to today | planned |
+| 1 | `persist`: pure profile resolution (`data_root`, `profile_root`, `*_for(profile)` paths, profile-parameterised `load_history`/`append_attempt`/`reset_history`), unit tests; default paths byte-identical to today | done |
 | 2 | CLI `-p/--profile` (clap-validated), startup refusal of `-p` + env override, every persisted surface wired through the profile root, `App.profile`; isolation tests | planned |
 | 3 | Help panel names the profile, docs, screenshot tape, full gate | planned |
 
@@ -79,15 +79,19 @@ flag parsing. No new deps.
 
 ## Steps
 
-- [ ] M1: `persist.rs` — `DEFAULT_PROFILE`, `valid_profile_name`,
-      `data_root(get)` (extracted from `resolve_named`), `profile_root(get,
-      profile)`, `history_dir_for`/`history_path_for`/`config_path_for`/
+- [x] M1: `persist.rs` — `DEFAULT_PROFILE`, `data_root(get)` (extracted
+      from `resolve_named`), `profile_root(get, profile)`,
+      `history_dir_for`/`history_path_for`/`config_path_for`/
       `keyboard_path_for`, and profile parameters on `load_history`/
       `append_attempt`/`reset_history`/`load_store` call sites. Tests:
       default resolution equals today's exactly; `x` lands under
-      `profiles/x/`; env wins only for the default profile path; append +
+      `profiles/x/`; env overrides ignore the profile (absolute escape
+      hatch — the refusal of `-p` + env is the CLI's job, M2); append +
       load in profile `a` are invisible to `b` and to default; reset is
       scoped. Verify: `cargo test -p typetrainer-tui`.
+      (Revision: `valid_profile_name` moved to M2 — it lives in `cli.rs`
+      with its only user, `value_parser`; in M1 it would be dead code
+      under `-D warnings`.)
 - [ ] M2: `cli.rs` — `-p/--profile` with `value_parser` validation +
       `conflicting_env(profile_given) -> Option<&'static str>`; `main.rs`
       refusal check, pass the profile to persist calls and `App.profile`.

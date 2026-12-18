@@ -27,7 +27,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 fn main() -> io::Result<()> {
     let cli = cli::Cli::parse();
     if cli.reset_history {
-        match persist::reset_history()? {
+        match persist::reset_history(persist::DEFAULT_PROFILE)? {
             persist::ResetOutcome::Removed(path) => {
                 println!("typetrainer: removed history {}", path.display());
             }
@@ -55,7 +55,7 @@ fn main() -> io::Result<()> {
     if let Some(path) = &cli.stats_lab {
         // Tuning-feed export (plan `practice-stats`, M4): log plus the
         // content of every referenced text, then exit — no terminal.
-        let (attempts, history_warning) = persist::load_history();
+        let (attempts, history_warning) = persist::load_history(persist::DEFAULT_PROFILE);
         if let Some(warning) = history_warning {
             eprintln!("typetrainer: {warning}");
         }
@@ -78,7 +78,7 @@ fn main() -> io::Result<()> {
     // CLI flags seed the source selection per dimension and win over the file
     // for this run — the tab starts where the flags left it and nothing
     // fights it afterwards.
-    let (settings, config_warning) = persist::load_settings();
+    let (settings, config_warning) = persist::load_settings(persist::DEFAULT_PROFILE);
     let mut filter = cli.filter();
     let mut sources = settings.sources;
     if !filter.languages.is_empty() {
@@ -102,7 +102,7 @@ fn main() -> io::Result<()> {
         }
         process::exit(2);
     };
-    let (attempts, history_warning) = persist::load_history();
+    let (attempts, history_warning) = persist::load_history(persist::DEFAULT_PROFILE);
     app.attempts = attempts;
     // The footer has one warning slot, so startup problems are joined.
     app.warning = match (history_warning, config_warning) {
@@ -112,7 +112,7 @@ fn main() -> io::Result<()> {
     // Keyboard layout for the recommender ($TYPETRAINER_KEYBOARD or the
     // data-dir file; US-QWERTY fallback), then train the model on the
     // loaded log and index every corpus text.
-    let (profile, keyboard_warning) = persist::keyboard_profile();
+    let (profile, keyboard_warning) = persist::keyboard_profile(persist::DEFAULT_PROFILE);
     if let Some(warning) = keyboard_warning {
         eprintln!("typetrainer: {warning}");
     }
@@ -146,7 +146,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         // Persistence hook: a just-finished trial is appended once; a
         // failed write only warns in the footer and never interrupts.
         if let Some(attempt) = app.take_finished_attempt(persist::now_unix())
-            && let Err(err) = persist::append_attempt(&attempt)
+            && let Err(err) = persist::append_attempt(&attempt, persist::DEFAULT_PROFILE)
         {
             app.warning = Some(format!("history not saved: {err}"));
         }
@@ -155,7 +155,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         let current = app.settings();
         if current != saved {
             saved = current;
-            if let Some(note) = persist::save_settings(&saved) {
+            if let Some(note) = persist::save_settings(&saved, persist::DEFAULT_PROFILE) {
                 app.warning = Some(note);
             }
         }

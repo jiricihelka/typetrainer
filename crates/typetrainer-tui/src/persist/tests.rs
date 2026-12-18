@@ -47,24 +47,28 @@ fn env(map: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
 
 #[test]
 fn env_var_wins_over_xdg_and_home() {
-    let path = resolve_path(env(&[
-        ("TYPETRAINER_HISTORY", "/tmp/h.jsonl"),
-        ("XDG_DATA_HOME", "/tmp/xdg"),
-        ("HOME", "/tmp/home"),
-    ]))
+    let path = resolve_path(
+        env(&[
+            ("TYPETRAINER_HISTORY", "/tmp/h.jsonl"),
+            ("XDG_DATA_HOME", "/tmp/xdg"),
+            ("HOME", "/tmp/home"),
+        ]),
+        DEFAULT_PROFILE,
+    )
     .expect("resolved");
     assert_eq!(path, PathBuf::from("/tmp/h.jsonl"));
 }
 
 #[test]
 fn xdg_data_home_is_the_primary_default() {
-    let path = resolve_path(env(&[("XDG_DATA_HOME", "/tmp/xdg")])).expect("resolved");
+    let path =
+        resolve_path(env(&[("XDG_DATA_HOME", "/tmp/xdg")]), DEFAULT_PROFILE).expect("resolved");
     assert_eq!(path, PathBuf::from("/tmp/xdg/typetrainer/history.jsonl"));
 }
 
 #[test]
 fn home_falls_back_to_local_share() {
-    let path = resolve_path(env(&[("HOME", "/tmp/home")])).expect("resolved");
+    let path = resolve_path(env(&[("HOME", "/tmp/home")]), DEFAULT_PROFILE).expect("resolved");
     assert_eq!(
         path,
         PathBuf::from("/tmp/home/.local/share/typetrainer/history.jsonl")
@@ -74,12 +78,15 @@ fn home_falls_back_to_local_share() {
 #[test]
 fn empty_env_vars_do_not_count_and_none_means_nowhere() {
     assert_eq!(
-        resolve_path(env(&[("XDG_DATA_HOME", ""), ("HOME", "/tmp/home")])),
+        resolve_path(
+            env(&[("XDG_DATA_HOME", ""), ("HOME", "/tmp/home")]),
+            DEFAULT_PROFILE
+        ),
         Some(PathBuf::from(
             "/tmp/home/.local/share/typetrainer/history.jsonl"
         ))
     );
-    assert_eq!(resolve_path(env(&[])), None);
+    assert_eq!(resolve_path(env(&[]), DEFAULT_PROFILE), None);
 }
 
 fn attempt(id: &str) -> Attempt {
@@ -219,6 +226,7 @@ fn keyboard_path_follows_the_same_env_rules() {
         ]),
         ENV_KEYBOARD,
         "keyboard.json",
+        DEFAULT_PROFILE,
     )
     .expect("env wins");
     assert_eq!(path, PathBuf::from("/tmp/kbd.json"));
@@ -226,6 +234,7 @@ fn keyboard_path_follows_the_same_env_rules() {
         env(&[("XDG_DATA_HOME", "/tmp/xdg")]),
         ENV_KEYBOARD,
         "keyboard.json",
+        DEFAULT_PROFILE,
     )
     .expect("default name under the data dir");
     assert_eq!(path, PathBuf::from("/tmp/xdg/typetrainer/keyboard.json"));
@@ -233,7 +242,8 @@ fn keyboard_path_follows_the_same_env_rules() {
         resolve_named(
             env(&[("TYPETRAINER_KEYBOARD", "")]),
             ENV_KEYBOARD,
-            "keyboard.json"
+            "keyboard.json",
+            DEFAULT_PROFILE,
         ),
         None,
         "an empty override is no override"
@@ -319,7 +329,8 @@ fn config_path_follows_the_history_rules() {
                 ("XDG_DATA_HOME", "/tmp/xdg"),
             ]),
             ENV_CONFIG,
-            "recommendation.json"
+            "recommendation.json",
+            DEFAULT_PROFILE,
         ),
         Some(PathBuf::from("/tmp/reco.json")),
         "the override wins"
@@ -328,7 +339,8 @@ fn config_path_follows_the_history_rules() {
         resolve_named(
             env(&[("XDG_DATA_HOME", "/tmp/xdg")]),
             ENV_CONFIG,
-            "recommendation.json"
+            "recommendation.json",
+            DEFAULT_PROFILE,
         ),
         Some(PathBuf::from("/tmp/xdg/typetrainer/recommendation.json")),
         "beside the attempt log"
@@ -337,14 +349,15 @@ fn config_path_follows_the_history_rules() {
         resolve_named(
             env(&[("HOME", "/tmp/home")]),
             ENV_CONFIG,
-            "recommendation.json"
+            "recommendation.json",
+            DEFAULT_PROFILE,
         ),
         Some(PathBuf::from(
             "/tmp/home/.local/share/typetrainer/recommendation.json"
         ))
     );
     assert_eq!(
-        resolve_named(env(&[]), ENV_CONFIG, "recommendation.json"),
+        resolve_named(env(&[]), ENV_CONFIG, "recommendation.json", DEFAULT_PROFILE),
         None,
         "no data dir: a configuration lives for one run"
     );
@@ -488,24 +501,34 @@ impl Drop for TempStore {
 #[test]
 fn the_store_dir_follows_the_env_rules() {
     assert_eq!(
-        resolve_dir(env(&[
-            ("TYPETRAINER_HISTORY_DIR", "/tmp/store"),
-            ("XDG_DATA_HOME", "/tmp/xdg"),
-        ])),
+        resolve_dir(
+            env(&[
+                ("TYPETRAINER_HISTORY_DIR", "/tmp/store"),
+                ("XDG_DATA_HOME", "/tmp/xdg"),
+            ]),
+            DEFAULT_PROFILE,
+        ),
         Some(PathBuf::from("/tmp/store")),
         "the dedicated override wins"
     );
     assert_eq!(
-        resolve_dir(env(&[("XDG_DATA_HOME", "/tmp/xdg")])),
+        resolve_dir(env(&[("XDG_DATA_HOME", "/tmp/xdg")]), DEFAULT_PROFILE),
         Some(PathBuf::from("/tmp/xdg/typetrainer/history")),
         "a directory beside the legacy log"
     );
     assert_eq!(
-        resolve_dir(env(&[("TYPETRAINER_HISTORY", "/tmp/dev/h.jsonl")])),
+        resolve_dir(
+            env(&[("TYPETRAINER_HISTORY", "/tmp/dev/h.jsonl")]),
+            DEFAULT_PROFILE
+        ),
         Some(PathBuf::from("/tmp/dev/history")),
         "one dev override redirects the whole store"
     );
-    assert_eq!(resolve_dir(env(&[])), None, "no data dir, no store");
+    assert_eq!(
+        resolve_dir(env(&[]), DEFAULT_PROFILE),
+        None,
+        "no data dir, no store"
+    );
 }
 
 #[test]
@@ -642,4 +665,145 @@ fn a_v1_log_migrates_once_into_day_files() {
     let note = note.expect("but it is noticed");
     assert!(note.contains("1 duplicate"), "{note}");
     let _ = std::fs::remove_file(bak_path(&legacy.0));
+}
+
+// ---- profiles (plan `profiles`) ----
+
+#[test]
+fn the_default_profile_is_the_data_root_itself() {
+    assert_eq!(
+        profile_root(env(&[("XDG_DATA_HOME", "/tmp/xdg")]), DEFAULT_PROFILE),
+        Some(PathBuf::from("/tmp/xdg/typetrainer")),
+        "`default` adds no directory — exactly today's layout"
+    );
+    assert_eq!(
+        profile_root(env(&[("HOME", "/tmp/home")]), DEFAULT_PROFILE),
+        Some(PathBuf::from("/tmp/home/.local/share/typetrainer"))
+    );
+    assert_eq!(profile_root(env(&[]), "x"), None, "no data dir, no root");
+}
+
+#[test]
+fn a_named_profile_lives_under_profiles_for_every_surface() {
+    let xdg = || env(&[("XDG_DATA_HOME", "/tmp/xdg")]);
+    let base = "/tmp/xdg/typetrainer/profiles/rust-drill";
+    assert_eq!(profile_root(xdg(), "rust-drill"), Some(PathBuf::from(base)));
+    assert_eq!(
+        resolve_path(xdg(), "rust-drill"),
+        Some(PathBuf::from(format!("{base}/history.jsonl")))
+    );
+    assert_eq!(
+        resolve_dir(xdg(), "rust-drill"),
+        Some(PathBuf::from(format!("{base}/history")))
+    );
+    assert_eq!(
+        resolve_named(xdg(), ENV_CONFIG, "recommendation.json", "rust-drill"),
+        Some(PathBuf::from(format!("{base}/recommendation.json")))
+    );
+    assert_eq!(
+        resolve_named(xdg(), ENV_KEYBOARD, "keyboard.json", "rust-drill"),
+        Some(PathBuf::from(format!("{base}/keyboard.json")))
+    );
+}
+
+#[test]
+fn env_overrides_ignore_the_profile() {
+    // The absolute escape hatch: an override leaves the profile layout
+    // entirely (the CLI refuses `-p` together with these, so this state
+    // only ever arises with the implicit default profile).
+    assert_eq!(
+        resolve_path(env(&[("TYPETRAINER_HISTORY", "/tmp/h.jsonl")]), "x"),
+        Some(PathBuf::from("/tmp/h.jsonl"))
+    );
+    assert_eq!(
+        resolve_dir(env(&[("TYPETRAINER_HISTORY_DIR", "/tmp/store")]), "x"),
+        Some(PathBuf::from("/tmp/store"))
+    );
+    assert_eq!(
+        resolve_named(
+            env(&[("TYPETRAINER_CONFIG", "/tmp/c.json")]),
+            ENV_CONFIG,
+            "recommendation.json",
+            "x"
+        ),
+        Some(PathBuf::from("/tmp/c.json"))
+    );
+}
+
+#[test]
+fn profiles_never_see_each_others_attempts() {
+    let base = TempStore::new("iso");
+    let xdg = base.0.to_str().expect("utf-8 temp dir");
+    let dir_a = resolve_dir(env(&[("XDG_DATA_HOME", xdg)]), "a").expect("resolved");
+    assert!(dir_a.starts_with(base.0.join("typetrainer").join("profiles")));
+    append_store(&dir_a, &attempt("books/en/one")).expect("append for a");
+    for other in ["b", DEFAULT_PROFILE] {
+        let dir = resolve_dir(env(&[("XDG_DATA_HOME", xdg)]), other).expect("resolved");
+        let (loaded, note) = load_store(&dir);
+        assert_eq!(
+            loaded,
+            [] as [Attempt; 0],
+            "profile {other} cannot see a's trial"
+        );
+        assert_eq!(note, None, "an untouched profile is silent");
+    }
+    let (mine, _) = load_store(&dir_a);
+    assert_eq!(mine.len(), 1, "…but profile a sees its own");
+}
+
+#[test]
+fn reset_touches_only_the_selected_profile() {
+    let base = TempStore::new("reset-iso");
+    let xdg = base.0.to_str().expect("utf-8 temp dir");
+    let a = resolve_dir(env(&[("XDG_DATA_HOME", xdg)]), "a").expect("dir a");
+    let b = resolve_dir(env(&[("XDG_DATA_HOME", xdg)]), "b").expect("dir b");
+    append_store(&a, &attempt("books/en/one")).expect("row a");
+    append_store(&b, &attempt("books/en/two")).expect("row b");
+    let legacy = resolve_path(env(&[("XDG_DATA_HOME", xdg)]), "a");
+    reset_at(&a, legacy.as_deref()).expect("reset a");
+    assert!(!a.exists(), "a is wiped");
+    let (loaded, _) = load_store(&b);
+    assert_eq!(loaded.len(), 1, "profile b keeps its history");
+}
+
+#[test]
+fn each_profile_gets_its_own_config_file() {
+    let base = TempStore::new("cfg-iso");
+    let xdg = base.0.to_str().expect("utf-8 temp dir");
+    let want = Settings {
+        sources: Sources {
+            languages: vec!["en".into()],
+            categories: vec![],
+        },
+        ..Settings::default()
+    };
+    let drill = resolve_named(
+        env(&[("XDG_DATA_HOME", xdg)]),
+        ENV_CONFIG,
+        "recommendation.json",
+        "drill",
+    )
+    .expect("resolved");
+    save_settings_to(&drill, &want).expect("save into the profile dir");
+    let (own, note) = settings_at(Some(&drill));
+    assert_eq!(own, want);
+    assert_eq!(note, None);
+    let plain = resolve_named(
+        env(&[("XDG_DATA_HOME", xdg)]),
+        ENV_CONFIG,
+        "recommendation.json",
+        DEFAULT_PROFILE,
+    )
+    .expect("resolved");
+    assert!(
+        !plain.exists(),
+        "saving for drill does not touch the default root"
+    );
+    let (own, note) = settings_at(Some(&plain));
+    assert_eq!(
+        own,
+        Settings::default(),
+        "the default profile keeps its own file"
+    );
+    assert_eq!(note, None);
 }

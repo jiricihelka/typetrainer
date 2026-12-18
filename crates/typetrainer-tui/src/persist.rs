@@ -3,16 +3,22 @@
 //!
 //! The env-sensitive resolution and the file-touching functions are split
 //! so every rule is testable without touching the real environment:
-//! [`resolve_path`]/[`resolve_dir`] take an injected env lookup,
+//! [`resolve_named`] takes an injected env lookup and a profile name,
 //! [`load_store`]/[`append_store`] take an explicit path. Attempts live in
 //! a **binary store directory** — one `YYYY-MM-DD.bin` file per UTC day,
 //! rows appended (plan `history-binary`): `$TYPETRAINER_HISTORY_DIR`, else
-//! `history/` beside the legacy log (`…/typetrainer/`).
-//! `$TYPETRAINER_HISTORY` now names only the **v1 JSONL file**, read once
-//! at startup by the migration and then renamed `.v1.bak`. The saved
-//! recommendation configuration follows the same rules under
-//! `$TYPETRAINER_CONFIG` / `recommendation.json` ([`config_path`]),
-//! defaulting beside the store.
+//! `history/` beside the legacy log. `$TYPETRAINER_HISTORY` now names only
+//! the **v1 JSONL file**, read once at startup by the migration and then
+//! renamed `.v1.bak`. The saved recommendation configuration follows the
+//! same rules under `$TYPETRAINER_CONFIG` / `recommendation.json`.
+//!
+//! **Profiles** (plan `profiles`): every persisted surface resolves under
+//! the selected profile's root — the default profile IS the data
+//! directory, exactly today's layout, and every other profile lives in
+//! `profiles/<name>/` beside it, so profiles share no data or
+//! configuration. The `$TYPETRAINER_*` overrides are absolute escape
+//! hatches that ignore the profile (the CLI refuses an explicit `-p`
+//! together with them).
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -50,59 +56,93 @@ pub fn now_unix() -> i64 {
         })
 }
 
-/// The path rules with the env lookup injected (tests pass a map):
-/// `$TYPETRAINER_<NAME>` wins, else `<dir>/typetrainer/<default>`.
-fn resolve_named(
-    get: impl Fn(&str) -> Option<OsString>,
-    env_var: &str,
-    default_name: &str,
-) -> Option<PathBuf> {
-    if let Some(path) = get(env_var)
-        && !path.is_empty()
-    {
-        return Some(PathBuf::from(path));
-    }
+/// The profile in force with no `-p`: the data directory's root, so every
+/// path is exactly what it was before profiles existed.
+pub const DEFAULT_PROFILE: &str = "default";
+
+/// The data directory: `$XDG_DATA_HOME/typetrainer`, else
+/// `$HOME/.local/share/typetrainer`; `None` = neither is set.
+fn data_root(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let dir = match get("XDG_DATA_HOME") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => get("HOME")
             .filter(|home| !home.is_empty())
             .map(|home| PathBuf::from(home).join(".local/share"))?,
     };
-    Some(dir.join("typetrainer").join(default_name))
+    Some(dir.join("typetrainer"))
 }
 
-/// History path rules (kept as a free function so the persist tests that
-/// inject an env map keep working unchanged).
-fn resolve_path(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    resolve_named(get, ENV_HISTORY, "history.jsonl")
+/// A profile's private root (plan `profiles`): the default profile IS the
+/// data directory; every other profile lives in `profiles/<name>/` beside
+/// it and shares nothing with any other. Names are validated at the CLI to
+/// `[A-Za-z0-9_-]+`, which excludes `.` `..` and `/` — one name is always
+/// exactly one directory, never a traversal.
+fn profile_root(get: impl Fn(&str) -> Option<OsString>, profile: &str) -> Option<PathBuf> {
+    let root = data_root(get)?;
+    if profile == DEFAULT_PROFILE {
+        Some(root)
+    } else {
+        Some(root.join("profiles").join(profile))
+    }
 }
 
-/// Where the LEGACY v1 attempt log lives (`None` = nowhere to migrate
-/// from). Consulted by the migration and `--reset-history` only — new
-/// attempts go to [`history_dir`].
+/// The path rules with the env lookup injected (tests pass a map):
+/// `$TYPETRAINER_<NAME>` wins — an absolute escape hatch that ignores the
+/// profile — else `<profile root>/<default name>`.
+fn resolve_named(
+    get: impl Fn(&str) -> Option<OsString>,
+    env_var: &str,
+    default_name: &str,
+    profile: &str,
+) -> Option<PathBuf> {
+    if let Some(path) = get(env_var)
+        && !path.is_empty()
+    {
+        return Some(PathBuf::from(path));
+    }
+    Some(profile_root(get, profile)?.join(default_name))
+}
+
+/// Legacy-log path rules for a profile (free function so the persist tests
+/// inject an env map).
+fn resolve_path(get: impl Fn(&str) -> Option<OsString>, profile: &str) -> Option<PathBuf> {
+    resolve_named(get, ENV_HISTORY, "history.jsonl", profile)
+}
+
+/// Where the profile's LEGACY v1 attempt log lives (`None` = nowhere to
+/// migrate from). Consulted by the migration and `--reset-history` only —
+/// new attempts go to [`history_dir_for`].
 #[must_use]
-pub fn history_path() -> Option<PathBuf> {
-    resolve_path(|key| std::env::var_os(key))
+pub fn history_path_for(profile: &str) -> Option<PathBuf> {
+    resolve_path(|key| std::env::var_os(key), profile)
 }
 
-/// Store-directory rules (a free function like [`resolve_path`], so tests
-/// inject an env map): `$TYPETRAINER_HISTORY_DIR` wins, else a `history/`
-/// directory beside the legacy file — the defaults land it under
-/// `…/typetrainer/`, and a lone `$TYPETRAINER_HISTORY` override still
-/// redirects the whole store (one env var isolates a dev run).
-fn resolve_dir(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+/// Store-directory rules for a profile: `$TYPETRAINER_HISTORY_DIR` wins,
+/// else a `history/` directory beside the profile's legacy file — the
+/// defaults land it inside the profile root, and a lone
+/// `$TYPETRAINER_HISTORY` override still redirects the whole store (one
+/// env var isolates a dev run, whatever the profile says).
+fn resolve_dir(get: impl Fn(&str) -> Option<OsString>, profile: &str) -> Option<PathBuf> {
     if let Some(dir) = get(ENV_HISTORY_DIR)
         && !dir.is_empty()
     {
         return Some(PathBuf::from(dir));
     }
-    Some(resolve_path(get)?.parent()?.join(STORE_DIR_NAME))
+    Some(resolve_path(get, profile)?.parent()?.join(STORE_DIR_NAME))
 }
 
-/// Where the binary attempt store lives (`None` = nowhere to persist).
+/// Where the profile's binary attempt store lives (`None` = nowhere to
+/// persist).
+#[must_use]
+pub fn history_dir_for(profile: &str) -> Option<PathBuf> {
+    resolve_dir(|key| std::env::var_os(key), profile)
+}
+
+/// The default profile's store — what the help panel shows until it learns
+/// the running profile (plan `profiles`, M3).
 #[must_use]
 pub fn history_dir() -> Option<PathBuf> {
-    resolve_dir(|key| std::env::var_os(key))
+    history_dir_for(DEFAULT_PROFILE)
 }
 
 /// Where the legacy log goes once read: `history.jsonl` gains a
@@ -115,20 +155,25 @@ fn bak_path(legacy: &Path) -> PathBuf {
     legacy.with_file_name(name)
 }
 
-/// Where the keyboard-layout file lives (`$TYPETRAINER_KEYBOARD`, else
-/// `$XDG_DATA_HOME/typetrainer/keyboard.json`, else `$HOME/.local/share/…`).
-/// `None` = no data dir configured, so only the built-in default applies.
-#[must_use]
-pub fn keyboard_path() -> Option<PathBuf> {
-    resolve_named(|key| std::env::var_os(key), ENV_KEYBOARD, "keyboard.json")
+/// Where the profile's keyboard-layout file lives (`$TYPETRAINER_KEYBOARD`,
+/// else `keyboard.json` inside the profile root). `None` = no data dir
+/// configured, so only the built-in default applies.
+fn keyboard_path_for(profile: &str) -> Option<PathBuf> {
+    resolve_named(
+        |key| std::env::var_os(key),
+        ENV_KEYBOARD,
+        "keyboard.json",
+        profile,
+    )
 }
 
-/// Load the keyboard layout at startup: the profile in use plus an
-/// optional warning (a broken override file must fall back to US-QWERTY,
-/// never brick selection). An absent file is the plain default, no note.
+/// Load the keyboard layout at startup for a profile: the layout in use
+/// plus an optional warning (a broken override file must fall back to
+/// US-QWERTY, never brick selection). An absent file is the plain default,
+/// no note.
 #[must_use]
-pub fn keyboard_profile() -> (KeyboardProfile, Option<String>) {
-    keyboard_profile_at(keyboard_path().as_deref())
+pub fn keyboard_profile(profile: &str) -> (KeyboardProfile, Option<String>) {
+    keyboard_profile_at(keyboard_path_for(profile).as_deref())
 }
 
 /// [`keyboard_profile`] from an explicit path (`None` = no file).
@@ -159,15 +204,15 @@ pub fn keyboard_profile_at(path: Option<&Path>) -> (KeyboardProfile, Option<Stri
 /// Env override for the saved recommendation configuration (tests and dev).
 const ENV_CONFIG: &str = "TYPETRAINER_CONFIG";
 
-/// Where the saved criteria live (`$TYPETRAINER_CONFIG`, else
-/// `recommendation.json` next to the attempt log). `None` = no data dir, so a
-/// tuned configuration lives for one run.
-#[must_use]
-pub fn config_path() -> Option<PathBuf> {
+/// Where the profile's saved criteria live (`$TYPETRAINER_CONFIG`, else
+/// `recommendation.json` beside the profile's store). `None` = no data
+/// dir, so a tuned configuration lives for one run.
+fn config_path_for(profile: &str) -> Option<PathBuf> {
     resolve_named(
         |key| std::env::var_os(key),
         ENV_CONFIG,
         "recommendation.json",
+        profile,
     )
 }
 
@@ -177,8 +222,8 @@ pub fn config_path() -> Option<PathBuf> {
 /// must never keep the trainer from starting. The format itself (versioned,
 /// fully defaulted) is `Settings::from_json` in core.
 #[must_use]
-pub fn load_settings() -> (Settings, Option<String>) {
-    settings_at(config_path().as_deref())
+pub fn load_settings(profile: &str) -> (Settings, Option<String>) {
+    settings_at(config_path_for(profile).as_deref())
 }
 
 /// [`load_settings`] from an explicit path (`None` = no file).
@@ -214,8 +259,8 @@ pub fn settings_at(path: Option<&Path>) -> (Settings, Option<String>) {
 /// footer warning — settings that cannot be saved are still in effect for
 /// this run.
 #[must_use]
-pub fn save_settings(settings: &Settings) -> Option<String> {
-    let Some(path) = config_path() else {
+pub fn save_settings(settings: &Settings, profile: &str) -> Option<String> {
+    let Some(path) = config_path_for(profile) else {
         return Some("settings not saved: $XDG_DATA_HOME/$HOME unset".to_owned());
     };
     save_settings_to(&path, settings)
@@ -233,20 +278,20 @@ pub fn save_settings_to(path: &Path, settings: &Settings) -> io::Result<()> {
     std::fs::write(path, text)
 }
 
-/// Load at startup: migrate the legacy log if one exists, then read every
-/// day file of the store. Attempts come out oldest-first; the optional
-/// warning (migration report or damage) is one footer line. An absent
-/// store is a fresh user, not a warning.
+/// Load a profile's history at startup: migrate its legacy log if one
+/// exists, then read every day file of its store. Attempts come out
+/// oldest-first; the optional warning (migration report or damage) is one
+/// footer line. An absent store is a fresh user, not a warning.
 #[must_use]
-pub fn load_history() -> (Vec<Attempt>, Option<String>) {
-    let Some(dir) = history_dir() else {
+pub fn load_history(profile: &str) -> (Vec<Attempt>, Option<String>) {
+    let Some(dir) = history_dir_for(profile) else {
         return (
             Vec::new(),
             Some("history disabled: $XDG_DATA_HOME/$HOME unset".to_owned()),
         );
     };
     let mut notes: Vec<String> = Vec::new();
-    if let Some(legacy) = history_path() {
+    if let Some(legacy) = history_path_for(profile) {
         notes.extend(migrate_at(&legacy, &dir));
     }
     let (attempts, store_note) = load_store(&dir);
@@ -301,10 +346,11 @@ pub fn migrate_at(legacy: &Path, dir: &Path) -> Option<String> {
     one_line(notes)
 }
 
-/// Append one attempt to its UTC day file of the store (the directory,
-/// the file and its header all appear on the first finished trial).
-pub fn append_attempt(attempt: &Attempt) -> io::Result<()> {
-    let dir = history_dir().ok_or_else(|| {
+/// Append one attempt to its UTC day file of the profile's store (the
+/// directory, the file and its header all appear on the first finished
+/// trial — a new profile materialises there, lazily).
+pub fn append_attempt(attempt: &Attempt, profile: &str) -> io::Result<()> {
+    let dir = history_dir_for(profile).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "no history dir: set $XDG_DATA_HOME or $HOME",
@@ -420,14 +466,15 @@ pub enum ResetOutcome {
     NoDataDir,
 }
 
-/// Delete the attempt store AND the legacy log AND its `.v1.bak` — a wipe
-/// is a wipe (deliberate CLI action; the TUI never offers a destructive
+/// Delete the profile's attempt store AND its legacy log AND that log's
+/// `.v1.bak` — a wipe is a wipe, and it never reaches into another
+/// profile (deliberate CLI action; the TUI never offers a destructive
 /// key). The reported path is the store directory.
-pub fn reset_history() -> io::Result<ResetOutcome> {
-    let Some(dir) = history_dir() else {
+pub fn reset_history(profile: &str) -> io::Result<ResetOutcome> {
+    let Some(dir) = history_dir_for(profile) else {
         return Ok(ResetOutcome::NoDataDir);
     };
-    reset_at(&dir, history_path().as_deref())
+    reset_at(&dir, history_path_for(profile).as_deref())
 }
 
 /// [`reset_history`] from explicit locations (tests).
