@@ -18,7 +18,8 @@ pub(crate) fn corpus_with(pairs: &[(&str, &str)]) -> Corpus {
             name: (*name).to_owned(),
             json: format!(
                 r#"{{"id":"books/en/{name}","title":"{name}","language":"en",
-                      "category":"books","license":"cc0-1.0"}}"#
+                      "category":"books","license":"cc0-1.0",
+                      "author":"Ada Lovelace","year":1843,"tags":["fixture"]}}"#
             ),
             content: (*content).to_owned(),
         })
@@ -70,8 +71,16 @@ pub(crate) fn scope_of(app: &App) -> String {
         Some(TreeLevel::Categories) => "texts".to_owned(),
         Some(TreeLevel::Category { c }) => c.clone(),
         Some(TreeLevel::CategoryLanguage { l, .. }) => l.clone(),
-        Some(TreeLevel::Text { id }) => id.rsplit('/').next().unwrap_or(id).to_owned(),
-        Some(TreeLevel::Slice { start, len, .. }) => format!("slice {start}-{}", start + len),
+        Some(TreeLevel::Text { id }) => {
+            // The text page scopes by its selected row: row 0 is the
+            // whole text, the rows below are slices.
+            match app.selector_rows().get(app.selector_selected()) {
+                Some((SelectorRow::Slice(start, len), _)) => {
+                    format!("slice {start}-{}", start + len)
+                }
+                _ => id.rsplit('/').next().unwrap_or(id).to_owned(),
+            }
+        }
     }
 }
 
@@ -1504,14 +1513,24 @@ fn the_drilldown_walks_the_tree_and_the_breadcrumb_follows() {
     assert_eq!(scope_of(&app), "en");
     press(&mut app, KeyCode::Char('o'));
     assert_eq!(scope_of(&app), "alice");
-    press(&mut app, KeyCode::Char('o'));
+    // The text page (round 3) lists the text first, then its slices:
+    // ←/→ switches the *view* in place — no layer is pushed.
     assert_eq!(
         app.crumbs(),
-        ["All runs", "Texts", "books", "en", "alice", "Slice 0-11"]
+        ["All runs", "Texts", "books", "en", "alice"],
+        "the slice is a selection, not a layer"
+    );
+    let depth = app.nav.len();
+    press(&mut app, KeyCode::Right);
+    assert_eq!(scope_of(&app), "slice 0-11");
+    assert_eq!(app.nav.len(), depth, "switching entries does not push");
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(
+        scope_of(&app),
+        "slice 0-11",
+        "`o` on a slice row re-focuses it"
     );
     // Esc pops exactly one layer per press.
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(scope_of(&app), "alice");
     press(&mut app, KeyCode::Esc);
     assert_eq!(scope_of(&app), "en");
     // A breadcrumb jump pops to any depth.
@@ -1527,31 +1546,130 @@ fn the_drilldown_walks_the_tree_and_the_breadcrumb_follows() {
 fn the_slice_scope_keeps_the_runs_that_overlap_it() {
     let mut app = app();
     let mut within = stored_attempt("books/en/one", 1_000, 40.0, Vec::new());
-    within.start = 10; // 10..21 crosses the drilled 20..30
-    let mut later = stored_attempt("books/en/one", 2_000, 40.0, Vec::new());
-    later.start = 50; // 50..60 misses it
+    within.start = 10; // 10..21 misses the focused 25..29
+    let mut crossing = stored_attempt("books/en/one", 2_000, 40.0, Vec::new());
+    crossing.start = 20;
+    crossing.len = 20; // 20..40 crosses it
     let mut inside = stored_attempt("books/en/one", 3_000, 40.0, Vec::new());
     inside.start = 25;
-    inside.len = 4; // 25..29 sits inside
+    inside.len = 4; // 25..29 is the focused slice itself
     let mut other_text = stored_attempt("songs/en/love", 4_000, 40.0, Vec::new());
     other_text.start = 25;
     other_text.len = 4; // overlaps, but belongs to another text
-    for attempt in [within, later, inside, other_text] {
+    for attempt in [within, crossing, inside, other_text] {
         app.attempts.push(attempt);
     }
     app.screen = Screen::Stats;
+    // The text page, its selection on the slice row `25-29`: the rows are
+    // the text itself, then (10,11), (20,20) and (25,4) in start order.
     app.nav.push(Layer::Tree {
-        level: TreeLevel::Slice {
+        level: TreeLevel::Text {
             id: "books/en/one".to_owned(),
-            start: 20,
-            len: 10,
         },
-        selected: 0,
+        selected: 3,
     });
+    assert_eq!(
+        scope_of(&app),
+        "slice 25-29",
+        "the focused row names the scope"
+    );
     assert_eq!(
         app.stats_runs().len(),
         2,
         "the two overlapping runs of this text, nothing else"
+    );
+    // A selection past the end (the log shifted under the page) falls
+    // back to the whole text.
+    if let Some(Layer::Tree { selected, .. }) = app.nav.last_mut() {
+        *selected = 99;
+    }
+    assert_eq!(scope_of(&app), "one");
+    assert_eq!(app.stats_runs().len(), 3, "all three runs of the text");
+}
+
+#[test]
+fn the_text_page_lists_the_text_then_its_slices() {
+    let mut app = app();
+    let mut second_slice = stored_attempt("books/en/one", 2_000, 40.0, Vec::new());
+    second_slice.start = 20;
+    second_slice.len = 5; // 20..25, away from the first row
+    app.attempts
+        .push(stored_attempt("books/en/one", 1_000, 30.0, Vec::new()));
+    app.attempts.push(second_slice);
+    app.attempts
+        .push(stored_attempt("books/en/one", 3_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Text {
+            id: "books/en/one".to_owned(),
+        },
+        selected: 0,
+    });
+    let rows = app.selector_rows();
+    let kinds: Vec<String> = rows
+        .iter()
+        .map(|(row, runs)| match row {
+            SelectorRow::Text(_) => format!("text {runs}"),
+            SelectorRow::Slice(s, l) => format!("slice {s}-{} {runs}", s + l),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["text 3", "slice 0-11 2", "slice 20-25 1"],
+        "the text itself first, then its practiced slices"
+    );
+    // ←/→ moves the selection, the scope follows, nothing is pushed.
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.nav.len(), 1, "switching entries is not drilling");
+    assert_eq!(app.selector_selected(), 1);
+    assert_eq!(scope_of(&app), "slice 0-11");
+    assert_eq!(app.stats_selected, 0, "the new scope starts on its top run");
+    assert_eq!(app.stats_runs().len(), 2);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(scope_of(&app), "slice 20-25");
+    assert_eq!(app.stats_runs().len(), 1, "only the run that is that slice");
+}
+
+#[test]
+fn the_location_line_names_the_place_in_the_menu_tree() {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    assert_eq!(app.location(), ["stats", "all runs"]);
+    app.stats_lang = 1; // the only language row
+    assert_eq!(app.location(), ["stats", "languages", "en"]);
+    app.stats_lang = 0;
+    app.nav.push(Layer::Tree {
+        level: TreeLevel::Text {
+            id: "books/en/one".to_owned(),
+        },
+        selected: 0,
+    });
+    assert_eq!(app.location(), ["stats", "texts", "one"]);
+    if let Some(Layer::Tree { selected, .. }) = app.nav.last_mut() {
+        *selected = 1;
+    }
+    assert_eq!(
+        app.location(),
+        ["stats", "texts", "one", "slice 0-11"],
+        "the focused slice belongs to the location"
+    );
+    // A full-body view appends its own word; the menu leaves the place
+    // where it is.
+    press(&mut app, KeyCode::Esc);
+    app.nav.clear();
+    press(&mut app, KeyCode::Enter); // the run menu
+    assert_eq!(app.location(), ["stats", "all runs"]);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down); // to "show text"
+    }
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.location(),
+        ["stats", "all runs", "text"],
+        "the viewer is the text page"
     );
 }
 
@@ -1574,20 +1692,20 @@ fn the_run_menu_actions_push_layers_above_the_menu() {
     // …and Esc returns to it, on the option that was chosen.
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 1, .. })));
-    // Slice info (item 2).
+    // Slice info (item 2): the same page, its selection on the run's slice.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert!(matches!(
-        app.top_layer(),
-        Some(Layer::Tree {
-            level: TreeLevel::Slice {
-                start: 0,
-                len: 11,
-                ..
-            },
-            ..
-        })
-    ));
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Tree {
+                level: TreeLevel::Text { id },
+                selected: 1,
+            }) if id == "books/en/one"
+        ),
+        "slice info focuses the slice row, the text's one and only slice",
+    );
+    assert_eq!(scope_of(&app), "slice 0-11");
     // Show slice (item 4): the plain text with the practiced range.
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Down);

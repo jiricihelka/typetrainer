@@ -19,7 +19,7 @@ pub(crate) mod theme;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Margin, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
@@ -907,33 +907,66 @@ fn config_panel(app: &App) -> Paragraph<'static> {
 /// with no snapshot to invalidate.
 fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
-    let crumbs = visible_crumbs(app, usize::from(rects.headline.width.saturating_sub(2)));
-    frame.render_widget(headline_panel(app, &crumbs), rects.headline);
+    frame.render_widget(headline_panel(app), rects.headline);
+    frame.render_widget(selector_panel(app), rects.languages);
+    render_year_chart(frame, app, rects.chart);
+    frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
+    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
+    // Dialogs (round 3, owner: "the dialog darkens the rest of the
+    // screen"): the page is always drawn, and the top layer dims the body
+    // and floats its own window over it. The headline and the escape
+    // strip stay lit — they are how you leave.
+    let faint = app.theme.faint().fg.unwrap_or(Color::DarkGray);
     match app.top_layer() {
-        Some(Layer::Replay(replay)) => draw_replay(frame, app, replay, rects.viewer),
+        Some(Layer::Menu {
+            finished_at, item, ..
+        }) => {
+            dim_region(frame.buffer_mut(), rects.body, faint);
+            draw_run_menu(frame, app, rects.right, *finished_at, *item);
+        }
+        Some(Layer::Replay(replay)) => {
+            dim_region(frame.buffer_mut(), rects.body, faint);
+            let modal = rects.body.inner(Margin::new(2, 1));
+            frame.render_widget(Clear, modal);
+            draw_replay(frame, app, replay, modal);
+        }
         Some(Layer::Viewer {
             text_id,
             text,
+            meta,
             slice,
             scroll,
-        }) => draw_viewer(
-            frame,
-            app,
-            text_id,
-            text.as_ref(),
-            *slice,
-            *scroll,
-            rects.viewer,
-        ),
-        _ => {
-            frame.render_widget(selector_panel(app), rects.languages);
-            render_year_chart(frame, app, rects.chart);
-            frame.render_widget(runs_panel(app, rects.runs.height), rects.runs);
-            if let Some(Layer::Menu {
-                finished_at, item, ..
-            }) = app.top_layer()
-            {
-                draw_run_menu(frame, app, rects.right, *finished_at, *item);
+        }) => {
+            dim_region(frame.buffer_mut(), rects.body, faint);
+            let modal = rects.body.inner(Margin::new(2, 1));
+            frame.render_widget(Clear, modal);
+            draw_viewer(
+                frame,
+                app,
+                text_id,
+                text.as_ref(),
+                meta.as_ref(),
+                *slice,
+                *scroll,
+                modal,
+            );
+        }
+        _ => {}
+    }
+}
+
+/// Darken everything already drawn inside `area`: each painted cell keeps
+/// its glyph but wears the theme's quietest ink, so the page reads as a
+/// backdrop under a dialog. Blank cells stay blank — the modal's own
+/// `Clear` decides what is paper.
+fn dim_region(buf: &mut Buffer, area: Rect, ink: Color) {
+    for x in area.left()..area.right() {
+        for y in area.top()..area.bottom() {
+            if let Some(cell) = buf.cell_mut(ratatui::layout::Position::new(x, y)) {
+                let glyph = cell.symbol();
+                if !glyph.is_empty() && glyph != " " {
+                    cell.set_fg(ink);
+                }
             }
         }
     }
@@ -943,8 +976,13 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
 /// exactly the row the renderer drew ([`stats_hit`]).
 #[derive(Debug, Clone, Copy)]
 struct StatsRects {
-    /// The breadcrumb location bar across the top.
+    /// The location line and the scope's EWPM, across the top.
     headline: Rect,
+    /// Everything a dialog dims: selector, chart, runs — between the
+    /// headline and the escape strip.
+    body: Rect,
+    /// The clickable escape stack, one line above the footer.
+    crumbs: Rect,
     /// The selector column, left: languages at the root, the level below
     /// in the drill-down.
     languages: Rect,
@@ -954,27 +992,27 @@ struct StatsRects {
     runs: Rect,
     /// Chart-over-runs: the column the run menu floats in.
     right: Rect,
-    /// The full-body viewer: replay or text, which is what a wall of text
-    /// needs.
-    viewer: Rect,
 }
 
-/// The location bar over `selector` beside chart-over-runs; the viewer
-/// takes the whole body when a run is being replayed or shown.
+/// The headline over the body; the body splits into the selector column
+/// beside chart-over-runs, and one line at its foot carries the escape
+/// stack (round 3) above the footer.
 fn stats_layout(area: Rect) -> StatsRects {
-    let [headline, body] =
-        Layout::vertical([Constraint::Length(4), Constraint::Min(3)]).areas(area);
+    let [headline, rest] =
+        Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
+    let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
     let [languages, right] =
         Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
     let [chart, runs] =
         Layout::vertical([Constraint::Percentage(55), Constraint::Min(3)]).areas(right);
     StatsRects {
         headline,
+        body,
+        crumbs,
         languages,
         chart,
         runs,
         right,
-        viewer: body,
     }
 }
 
@@ -1188,17 +1226,22 @@ fn replay_lines(
 
 /// What a mouse press at terminal coordinates `at` was aimed at on the Stats
 /// tab. `area` is the frame the last frame was drawn into, so the geometry is
-/// the one on screen; the active layer decides what answers — the location
-/// bar always, then menu items, selector rows and run rows.
+/// the one on screen; the active layer decides what answers — the escape
+/// strip at the bottom always, then menu items, selector rows and run rows.
 pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     if app.screen != Screen::Stats {
         return Hit::Nothing;
     }
     let rects = stats_layout(shell_rows(area)[1]);
-    let bar = rects.headline.inner(Margin::new(1, 1));
-    if bar.width > 0 && at.1 == bar.y && bar.contains(ratatui::layout::Position::new(at.0, at.1)) {
-        let shown = visible_crumbs(app, usize::from(bar.width));
-        return crumb_at(app, &shown, usize::from(at.0 - bar.x)).map_or(Hit::Nothing, Hit::Crumb);
+    // The escape strip at the foot always answers first — even with a
+    // dialog floating, it is how you get out.
+    let strip = rects.crumbs;
+    if strip.width > 0
+        && at.1 == strip.y
+        && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
+    {
+        let shown = visible_crumbs(app, usize::from(strip.width));
+        return crumb_at(app, &shown, usize::from(at.0 - strip.x)).map_or(Hit::Nothing, Hit::Crumb);
     }
     match app.top_layer() {
         Some(Layer::Menu { .. }) => {
@@ -1255,8 +1298,8 @@ fn visible_crumbs(app: &App, width: usize) -> Vec<usize> {
     (from..crumbs.len()).collect()
 }
 
-/// Which crumb the column `col` (relative to the bar's inner edge) lands
-/// on, walking the same widths [`headline_panel`] drew; separators and the
+/// Which crumb the column `col` (relative to the strip's left edge) lands
+/// on, walking the same widths [`crumb_strip`] drew; separators and the
 /// leading arrow hit nothing.
 fn crumb_at(app: &App, shown: &[usize], col: usize) -> Option<usize> {
     let all = app.crumbs();
@@ -1281,29 +1324,26 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
     Some(usize::from(at.1 - inner.y))
 }
 
-/// The location bar (plan round 2, owner: "a location bar like in IDEs"):
-/// the breadcrumb trail on top — ` » All runs > Texts > songs > en >
-/// love-song` — and the **EWPM** line under it, still the headline number,
-/// just no longer pretending to be the position. The crumbs are the ones
-/// [`visible_crumbs`] picked, so the hit-test agrees with the ink.
-fn headline_panel(app: &App, crumbs: &[usize]) -> Paragraph<'static> {
+/// The location bar (round 3, owner: the top is the location, the escape
+/// stack the bottom): the path in the menu tree —
+/// ` » stats > texts > books > en > alice > slice 0-11` — and the scope's
+/// **EWPM** under it. A plain label; the layers you can pop through are
+/// the clickable strip at the bottom ([`crumb_strip`]).
+fn headline_panel(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
-    let all = app.crumbs();
+    let parts = app.location();
+    let last = parts.len().saturating_sub(1);
     let mut trail = vec![Span::styled(" » ", dim)];
-    if crumbs.first().is_some_and(|&i| i > 0) {
-        trail.push(Span::styled("… ", dim));
-    }
-    let last = crumbs.last().copied().unwrap_or(0);
-    for (n, &i) in crumbs.iter().enumerate() {
+    for (n, part) in parts.iter().enumerate() {
         if n > 0 {
             trail.push(Span::styled(" > ", dim));
         }
-        let style = if i == last {
+        let style = if n == last {
             app.theme.value().add_modifier(Modifier::BOLD)
         } else {
             app.theme.text()
         };
-        trail.push(Span::styled(all[i].clone(), style));
+        trail.push(Span::styled(part.clone(), style));
     }
     let runs = app.stats_runs().len();
     let speed = match app.stats_ewpm() {
@@ -1324,6 +1364,34 @@ fn headline_panel(app: &App, crumbs: &[usize]) -> Paragraph<'static> {
         ]),
     ])
     .block(panel(app).title(" stats "))
+}
+
+/// The escape stack at the foot of the Stats tab (round 3): the stack of
+/// layers `Esc` pops through — ` » All runs > Texts > books > en > alice`
+/// — drawn in quiet ink so it reads as chrome, with the deepest stop in
+/// normal ink. Still a button row: [`stats_hit`] maps a press on this
+/// line to [`Hit::Crumb`] with the very widths drawn here.
+fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let shown = visible_crumbs(app, usize::from(width));
+    let all = app.crumbs();
+    let last = shown.last().copied();
+    let mut trail = vec![Span::styled(" » ", dim)];
+    if shown.first().is_some_and(|&i| i > 0) {
+        trail.push(Span::styled("… ", dim));
+    }
+    for (n, &i) in shown.iter().enumerate() {
+        if n > 0 {
+            trail.push(Span::styled(" > ", dim));
+        }
+        let style = if Some(i) == last {
+            app.theme.text()
+        } else {
+            dim
+        };
+        trail.push(Span::styled(all[i].clone(), style));
+    }
+    Paragraph::new(Line::from(trail))
 }
 
 /// The selector column: at the root the `all` pseudo-row, the languages
@@ -1347,11 +1415,11 @@ fn selector_panel(app: &App) -> Paragraph<'static> {
                     l.clone()
                 }
                 SelectorRow::Texts => "texts ▸".to_owned(),
-                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), 9),
-                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), 9),
+                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), 26),
+                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), 26),
             };
             Line::from(vec![
-                Span::styled(format!("{glyph} {label:<9}"), ink),
+                Span::styled(format!("{glyph} {label:<26}"), ink),
                 Span::styled(format!("{runs:>4}"), dim),
             ])
         })
@@ -1366,8 +1434,7 @@ fn selector_title(app: &App) -> String {
         Some(TreeLevel::Categories) => " texts ".to_owned(),
         Some(TreeLevel::Category { c }) => format!(" {c} · languages "),
         Some(TreeLevel::CategoryLanguage { l, .. }) => format!(" {l} · texts "),
-        Some(TreeLevel::Text { id }) => format!(" {} · slices ", title_of(id)),
-        Some(TreeLevel::Slice { start, len, .. }) => format!(" slice {start}-{} ", start + len),
+        Some(TreeLevel::Text { id }) => format!(" {} · entries ", title_of(id)),
     }
 }
 
@@ -1411,12 +1478,19 @@ fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, it
 
 /// The plain text view (owner round 2: "Show text" and "Show slice" just
 /// show the text — the slice merely wears highlight ink). `scroll` is the
-/// first visible line; the render clamps it to the wrapped text.
+/// first visible line; the render clamps it to the wrapped text. When the
+/// text is still installed its metadata rides a header line inside the
+/// panel (round 3: author, year, licence, kind, tags).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one render call per viewer layer"
+)]
 fn draw_viewer(
     frame: &mut Frame,
     app: &App,
     text_id: &str,
     text: Option<&String>,
+    meta: Option<&typetrainer_core::corpus::Metadata>,
     slice: Option<(usize, usize)>,
     scroll: u16,
     area: Rect,
@@ -1436,16 +1510,59 @@ fn draw_viewer(
         frame.render_widget(note.block(panel(app).title(title)), area);
         return;
     };
-    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let head = meta.map(|meta| metadata_line(meta, th));
+    let [head_row, text_area] = Layout::vertical([
+        if head.is_some() {
+            Constraint::Length(1)
+        } else {
+            Constraint::Length(0)
+        },
+        Constraint::Min(1),
+    ])
+    .areas(area);
+    if let Some(head) = head {
+        frame.render_widget(head, head_row);
+    }
+    let width = usize::from(text_area.width.saturating_sub(2)).max(1);
     let lines = viewer_lines(text, slice, width, th);
-    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let visible = usize::from(text_area.height.saturating_sub(2)).max(1);
     let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
     frame.render_widget(
         Paragraph::new(lines)
             .scroll((u16::try_from(first).unwrap_or(0), 0))
             .block(panel(app).title(title)),
-        area,
+        text_area,
     );
+}
+
+/// The viewer's metadata line: the fields the text carries, missing ones
+/// simply absent — ` William Blake · 1794 · public-domain · poetry ·
+/// #poem #romantic `. The `source` url is left out; it rarely fits.
+fn metadata_line(meta: &typetrainer_core::corpus::Metadata, th: &Theme) -> Paragraph<'static> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(author) = &meta.author {
+        parts.push(author.clone());
+    }
+    if let Some(year) = meta.year {
+        parts.push(year.to_string());
+    }
+    if let Some(license) = &meta.license {
+        parts.push(license.clone());
+    }
+    parts.push(meta.category.clone());
+    if !meta.tags.is_empty() {
+        parts.push(
+            meta.tags
+                .iter()
+                .map(|tag| format!("#{tag}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    }
+    Paragraph::new(Line::from(Span::styled(
+        format!(" {} ", parts.join(" · ")),
+        th.faint(),
+    )))
 }
 
 /// The text wrapped to `width` with whole words kept as in the practice

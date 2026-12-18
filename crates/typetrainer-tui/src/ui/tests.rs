@@ -494,8 +494,8 @@ fn end_screen_lists_misspelled_words_and_avg_line() {
         "the average is titled, and no legend box floats over the plot:\n{screen}"
     );
     assert!(
-        screen.contains("books/en/t · cc0-1.0"),
-        "provenance line (id · license):\n{screen}"
+        screen.contains("books/en/t · Ada Lovelace · cc0-1.0"),
+        "provenance line (id · author · license — the fixture wears all of them now):\n{screen}"
     );
     assert!(
         screen.contains('⠶'),
@@ -1309,23 +1309,28 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
     let app = stats_app();
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (5, 2)),
+        stats_hit(&app, area, (5, 24)),
         Hit::Crumb(0),
-        "the location bar's root crumb is a button"
+        "the escape strip's root crumb at the bottom is a button"
+    );
+    assert_eq!(
+        stats_hit(&app, area, (1, 24)),
+        Hit::Nothing,
+        "its leading arrow is not"
     );
     assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Language(0));
     assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Language(2));
-    assert_eq!(stats_hit(&app, area, (45, 18)), Hit::Run(0));
-    assert_eq!(stats_hit(&app, area, (45, 20)), Hit::Run(2));
+    assert_eq!(stats_hit(&app, area, (45, 17)), Hit::Run(0));
+    assert_eq!(stats_hit(&app, area, (45, 19)), Hit::Run(2));
     assert_eq!(
-        stats_hit(&app, area, (45, 17)),
+        stats_hit(&app, area, (45, 16)),
         Hit::Nothing,
         "the runs heading is not a run"
     );
     assert_eq!(
         stats_hit(&app, area, (5, 3)),
         Hit::Nothing,
-        "the stats line below the crumbs is not a button"
+        "the location line up top is a label, not a button"
     );
     assert_eq!(
         stats_hit(&app, area, (40, 25)),
@@ -1393,7 +1398,52 @@ fn replay_of_a_vanished_text_says_so() {
 }
 
 #[test]
-fn the_location_bar_draws_the_path_and_a_crumb_click_pops_to_it() {
+fn dim_region_dresses_painted_cells_in_the_quietest_ink() {
+    let mut buf = Buffer::empty(ratatui::layout::Rect::new(0, 0, 3, 1));
+    buf[(0, 0)].set_symbol("x");
+    buf[(0, 0)].set_fg(Color::Red);
+    buf[(1, 0)].set_symbol(" ");
+    let area = *buf.area();
+    dim_region(&mut buf, area, Color::Blue);
+    assert_eq!(buf[(0, 0)].fg, Color::Blue, "ink becomes the dim ink");
+    assert_eq!(buf[(1, 0)].fg, Color::Reset, "blank paper stays paper");
+}
+
+#[test]
+fn the_viewer_floats_over_the_page_and_shows_the_metadata() {
+    let mut app = stats_app();
+    app.stats_selected = 2; // the newest books/en/t run — installed
+    app.on_key(KeyCode::Enter.into()); // the menu
+    for _ in 0..3 {
+        app.on_key(KeyCode::Down.into()); // to "show text"
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = lines(&buffer(&app, 100, 20)).join("\n");
+    assert!(
+        screen.contains(" text · t "),
+        "the viewer is a modal:\n{screen}"
+    );
+    assert!(
+        screen.contains("Ada Lovelace · 1843 · cc0-1.0 · books · #fixture"),
+        "the metadata line names author, year, licence, kind and tags:\n{screen}"
+    );
+    assert!(
+        screen.contains("Show text"),
+        "the escape stack still names the view at the bottom:\n{screen}"
+    );
+    // The modal leaves the page standing beside it — the selector panel's
+    // border is still ink on the far left, where a full-body viewer used
+    // to erase everything.
+    let buf = buffer(&app, 100, 20);
+    assert_eq!(
+        buf[(0, 5)].symbol(),
+        "╭",
+        "the dimmed page peeks out:\n{screen}"
+    );
+}
+
+#[test]
+fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     let mut app = stats_app();
     app.nav.push(Layer::Tree {
         level: TreeLevel::Categories,
@@ -1401,8 +1451,12 @@ fn the_location_bar_draws_the_path_and_a_crumb_click_pops_to_it() {
     });
     let screen = render(&app);
     assert!(
+        screen.contains("» stats > texts"),
+        "the top line is the location in the menu tree:\n{screen}"
+    );
+    assert!(
         screen.contains("» All runs > Texts"),
-        "the trail follows the stack:\n{screen}"
+        "the bottom strip is the escape stack:\n{screen}"
     );
     assert!(
         screen.contains(" texts "),
@@ -1414,7 +1468,7 @@ fn the_location_bar_draws_the_path_and_a_crumb_click_pops_to_it() {
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (16, 2)),
+        stats_hit(&app, area, (16, 24)),
         Hit::Crumb(1),
         "the tail crumb is its own button"
     );
@@ -1470,9 +1524,9 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
         Hit::MenuItem(4)
     );
     assert_eq!(
-        stats_hit(&app, area, (5, 2)),
+        stats_hit(&app, area, (5, 24)),
         Hit::Crumb(0),
-        "the location bar stays live above the menu"
+        "the escape strip stays live beside the menu"
     );
     app.on_hit(Hit::MenuItem(3));
     assert!(

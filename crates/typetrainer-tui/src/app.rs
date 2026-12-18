@@ -126,7 +126,7 @@ pub enum Hit {
     Language(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
-    /// The breadcrumb bar's crumb `n` (`0` is `All runs`).
+    /// The escape strip's crumb `n` (`0` is `All runs`).
     Crumb(usize),
     /// The run menu's item `n` while the menu is up.
     MenuItem(usize),
@@ -157,20 +157,14 @@ pub enum TreeLevel {
         /// The language name (second `id` segment).
         l: String,
     },
-    /// All runs of one text — the run menu's "text info".
+    /// All runs of one text — the run menu's "text info", and the page
+    /// "slice info" focuses by selecting one of the text's slice rows.
+    /// The layer's `selected` picks the row: row 0 is the text itself
+    /// (every run of it), row `k > 0` the `k`th practiced slice (runs
+    /// overlapping it). Switching rows switches the view.
     Text {
         /// The corpus id.
         id: String,
-    },
-    /// The runs overlapping one practiced slice — the run menu's
-    /// "slice info".
-    Slice {
-        /// The corpus id.
-        id: String,
-        /// The slice start, in chars (the units `Attempt` keeps).
-        start: usize,
-        /// The slice length, in chars.
-        len: usize,
     },
 }
 
@@ -208,6 +202,9 @@ pub enum Layer {
         /// The text, resolved when the layer was pushed. `None` = the
         /// text is no longer installed, which the viewer says out loud.
         text: Option<String>,
+        /// The text's metadata, resolved with it — author, year, licence,
+        /// kind, tags — shown as the viewer's header line.
+        meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
         /// The first visible line of the wrapped text.
@@ -900,8 +897,9 @@ impl App {
 
     /// The selector column's rows for the active layer, each with its run
     /// count: at the root `all` + the languages + the `texts` row; inside
-    /// the drill-down, the level below (categories, languages, texts,
-    /// slices).
+    /// the drill-down, the level below (categories, languages, texts).
+    /// The Text page lists the text itself first (all of its runs), then
+    /// one row per practiced slice — its `selected` scopes the view.
     #[must_use]
     pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
         match self.stats_tree() {
@@ -928,8 +926,14 @@ impl App {
                 .into_iter()
                 .map(|(id, runs)| (SelectorRow::Text(id), runs))
                 .collect(),
-            Some(TreeLevel::Text { id }) => self.slices_of(id),
-            Some(TreeLevel::Slice { .. }) => Vec::new(),
+            Some(TreeLevel::Text { id }) => {
+                let mut rows = vec![(
+                    SelectorRow::Text(id.clone()),
+                    self.attempts.iter().filter(|a| a.text_id == *id).count(),
+                )];
+                rows.extend(self.slices_of(id));
+                rows
+            }
         }
     }
 
@@ -947,13 +951,37 @@ impl App {
             .collect()
     }
 
-    /// The deepest tree layer of the stack — the one that scopes the chart
-    /// and the run list (a menu or view may float above it).
-    pub(crate) fn stats_tree(&self) -> Option<&TreeLevel> {
+    /// The deepest tree layer of the stack *with its selection* — the one
+    /// that scopes the chart and the run list (a menu or view may float
+    /// above it). At the Text level the selection picks which slice the
+    /// view follows.
+    pub(crate) fn stats_scope(&self) -> Option<(&TreeLevel, usize)> {
         self.nav.iter().rev().find_map(|layer| match layer {
-            Layer::Tree { level, .. } => Some(level),
+            Layer::Tree { level, selected } => Some((level, *selected)),
             _ => None,
         })
+    }
+
+    /// The deepest tree layer alone — what the selector column lists.
+    pub(crate) fn stats_tree(&self) -> Option<&TreeLevel> {
+        self.stats_scope().map(|(level, _)| level)
+    }
+
+    /// The slice the Text page's `selected` row focuses: row 0 is the
+    /// text itself (`None` = every run of it), row `k > 0` the `k`th
+    /// practiced slice. A selection past the end (the log changed under
+    /// the page) falls back to the text.
+    fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
+        if selected == 0 {
+            return None;
+        }
+        self.slices_of(id)
+            .into_iter()
+            .nth(selected - 1)
+            .and_then(|(row, _)| match row {
+                SelectorRow::Slice(start, len) => Some((start, len)),
+                _ => None,
+            })
     }
 
     /// The selector column's highlighted row: the top tree layer's own
@@ -970,10 +998,11 @@ impl App {
             .unwrap_or(self.stats_lang)
     }
 
-    /// The breadcrumb trail (plan round 2, owner: "a location bar like in
-    /// IDEs"): `All runs`, then the root language pair when one is picked,
-    /// then one crumb per stack layer — e.g. `All runs > Texts > songs >
-    /// en > love-song > Slice 12-34`.
+    /// The escape stack (round 3: the location moved to the top bar, the
+    /// stack of layers `Esc` pops through sits at the bottom): `All runs`,
+    /// then the root language pair when one is picked, then one crumb per
+    /// stack layer — e.g. `All runs > Texts > songs > en > love-song`.
+    /// Clicking a crumb pops to that depth ([`App::goto_crumb`]).
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
         let mut out = vec!["All runs".to_owned()];
@@ -991,9 +1020,6 @@ impl App {
                     TreeLevel::Category { c } => c.clone(),
                     TreeLevel::CategoryLanguage { l, .. } => l.clone(),
                     TreeLevel::Text { id } => id.rsplit('/').next().unwrap_or(id).to_owned(),
-                    TreeLevel::Slice { start, len, .. } => {
-                        format!("Slice {}-{}", start, start + len)
-                    }
                 },
                 Layer::Menu { finished_at, .. } => {
                     format!("Run {}", crate::stamp::stamp(*finished_at))
@@ -1032,6 +1058,59 @@ impl App {
         self.stats_selected = 0;
     }
 
+    /// The *logical location* in the menu tree — the Stats tab's top bar
+    /// (round 3, owner: the top shows where you are, the escape stack
+    /// moves to the bottom): `stats > all runs`, `stats > languages > en`,
+    /// `stats > texts > books > en > alice > slice 0-11`. The run menu is
+    /// not a place, so it leaves the location at the page below; replay
+    /// and the text view append theirs. A plain label — escaping is the
+    /// bottom strip's job.
+    #[must_use]
+    pub fn location(&self) -> Vec<String> {
+        let mut parts = vec!["stats".to_owned()];
+        match self.stats_tree() {
+            None => match self.selector_rows().get(self.stats_lang) {
+                Some((SelectorRow::Lang(lang), _)) => {
+                    parts.push("languages".to_owned());
+                    parts.push(lang.clone());
+                }
+                _ => parts.push("all runs".to_owned()),
+            },
+            Some(TreeLevel::Categories) => parts.push("texts".to_owned()),
+            Some(TreeLevel::Category { c }) => parts.extend(["texts".to_owned(), c.clone()]),
+            Some(TreeLevel::CategoryLanguage { c, l }) => {
+                parts.extend(["texts".to_owned(), c.clone(), l.clone()]);
+            }
+            Some(TreeLevel::Text { id }) => {
+                parts.push("texts".to_owned());
+                if let Some((TreeLevel::CategoryLanguage { c, l }, _)) =
+                    self.nav.iter().rev().find_map(|layer| match layer {
+                        Layer::Tree {
+                            level: level @ TreeLevel::CategoryLanguage { .. },
+                            selected,
+                        } => Some((level, *selected)),
+                        _ => None,
+                    })
+                {
+                    parts.push(c.clone());
+                    parts.push(l.clone());
+                }
+                parts.push(id.rsplit('/').next().unwrap_or(id).to_owned());
+                // The Text layer is the deepest tree layer, so its own
+                // selection is what `selector_selected` finds.
+                if let Some((start, len)) = self.text_slice(id, self.selector_selected()) {
+                    parts.push(format!("slice {start}-{}", start + len));
+                }
+            }
+        }
+        match self.nav.last() {
+            Some(Layer::Replay(_)) => parts.push("replay".to_owned()),
+            Some(Layer::Viewer { .. }) => parts.push("text".to_owned()),
+            _ => {}
+        }
+        parts
+    }
+
     /// The runs the Stats tab shows: the current scope's attempts, newest
     /// first — the highlighted one is what `Enter` puts a menu on. The
     /// scope is the deepest drill-down level, or the root's language.
@@ -1058,13 +1137,11 @@ impl App {
             Some(TreeLevel::CategoryLanguage { l, .. }) => Some(l.as_str()),
             _ => None,
         };
-        let text = match tree {
-            Some(TreeLevel::Text { id } | TreeLevel::Slice { id, .. }) => Some(id.as_str()),
-            _ => None,
-        };
-        let slice = match tree {
-            Some(TreeLevel::Slice { start, len, .. }) => Some((*start, *len)),
-            _ => None,
+        let (text, slice) = match self.stats_scope() {
+            Some((TreeLevel::Text { id }, selected)) => {
+                (Some(id.as_str()), self.text_slice(id, selected))
+            }
+            _ => (None, None),
         };
         let mut runs: Vec<&Attempt> = self
             .attempts
@@ -1189,23 +1266,36 @@ impl App {
         };
         let layer = match item {
             0 => Layer::Replay(Replay::new(&attempt, self.slice_text(&attempt))),
-            1 => Layer::Tree {
-                level: TreeLevel::Text {
-                    id: attempt.text_id.clone(),
-                },
-                selected: 0,
-            },
-            2 => Layer::Tree {
-                level: TreeLevel::Slice {
-                    id: attempt.text_id.clone(),
-                    start: attempt.start,
-                    len: attempt.len,
-                },
-                selected: 0,
-            },
+            1 | 2 => {
+                // Text info and slice info open the *same page*; slice
+                // info arrives focused on the run's slice: its row among
+                // the text's practiced slices, or the text row itself when
+                // the log shifted and this run's slice is gone.
+                let selected = if item == 1 {
+                    0
+                } else {
+                    self.slices_of(&attempt.text_id)
+                        .iter()
+                        .position(|(row, _)| {
+                            matches!(row, SelectorRow::Slice(s, l)
+                                if *s == attempt.start && *l == attempt.len)
+                        })
+                        .map_or(0, |pos| pos + 1)
+                };
+                Layer::Tree {
+                    level: TreeLevel::Text {
+                        id: attempt.text_id.clone(),
+                    },
+                    selected,
+                }
+            }
             3 | 4 => Layer::Viewer {
                 text_id: attempt.text_id.clone(),
                 text: self.text_of(&attempt.text_id),
+                meta: self
+                    .corpus
+                    .find(&attempt.text_id)
+                    .map(|entry| entry.meta.clone()),
                 slice: (item == 4).then_some((attempt.start, attempt.len)),
                 scroll: 0,
             },
@@ -1239,14 +1329,28 @@ impl App {
                 };
                 push(self, TreeLevel::CategoryLanguage { c, l });
             }
-            SelectorRow::Text(id) => push(self, TreeLevel::Text { id }),
-            SelectorRow::Slice(start, len) => {
-                let Some(TreeLevel::Text { id }) = self.stats_tree().cloned() else {
-                    return;
-                };
-                push(self, TreeLevel::Slice { id, start, len });
+            SelectorRow::Text(id) => {
+                if matches!(self.stats_tree(), Some(TreeLevel::Text { .. })) {
+                    // The text page: row 0 is the text, the rows below are
+                    // its slices — activating one only *switches the view*
+                    // (round 3), it does not push.
+                    self.select_top_row(row);
+                } else {
+                    push(self, TreeLevel::Text { id });
+                }
             }
+            SelectorRow::Slice(..) => self.select_top_row(row),
         }
+    }
+
+    /// Move the top tree layer's selection to `row` without pushing — the
+    /// Text page's rows switch the view in place — and start the new scope
+    /// on its top run.
+    fn select_top_row(&mut self, row: usize) {
+        if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
+            *selected = row;
+        }
+        self.stats_selected = 0;
     }
 
     /// Activate the selector row highlighted on the top-most tree layer.
@@ -1538,8 +1642,13 @@ impl App {
     fn cycle_selector(&mut self, forward: bool) {
         let rows = self.selector_rows().len().max(1);
         let step = if forward { 1 } else { rows - 1 };
-        if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
+        if let Some(Layer::Tree { level, selected }) = self.nav.last_mut() {
             *selected = (*selected + step) % rows;
+            if matches!(level, TreeLevel::Text { .. }) {
+                // On the text page the scope follows the row, so the run
+                // highlight starts again at the top of the new scope.
+                self.stats_selected = 0;
+            }
         } else {
             self.stats_lang = (self.stats_lang + step) % rows;
             self.stats_selected = 0;
