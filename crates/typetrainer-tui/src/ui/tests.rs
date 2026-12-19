@@ -10,7 +10,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 
 use super::*;
-use crate::app::tests::{corpus_with, replay_of, scope_of, stored_attempt};
+use crate::app::tests::{
+    CHAPTER, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
+};
 use crate::app::{App, Overlay, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
@@ -1370,7 +1372,7 @@ fn the_text_column_fills_the_rest_of_the_row() {
     ));
     let screen = lines(&buffer(&app, 140, 26)).join("\n");
     assert!(
-        screen.contains("night-castle-a…"),
+        screen.contains("night-castl…"),
         "a long title reaches deep into the row before the ellipsis:\n{screen}"
     );
     // Byte offsets would lie (`…` is multibyte): compare columns
@@ -2214,4 +2216,67 @@ fn the_viewer_says_when_the_text_has_vanished() {
         screen.contains("not in the corpus any more"),
         "a vanished text says so:\n{screen}"
     );
+}
+
+#[test]
+fn a_named_page_paints_tree_names_and_measures_the_graze_as_a_dash() {
+    // Plan `named-slices`: a text page over a slice tree lists its nodes
+    // by name (not raw ranges), the runs table shows each overlapping
+    // run's in-slice part, and a run that grazed the slice with no
+    // in-slice keystroke renders an em-dash rather than a zero.
+    let app = head_tail_app(); // "hello world", page open on `Head`
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(
+        screen.contains("▸ Head"),
+        "the focused sidebar row wears the node's name:\n{screen}"
+    );
+    assert!(screen.contains("Tail"), "and its sibling:\n{screen}");
+    // `Head` is five correct keys over 2 s = 30.0 wpm at 100 %.
+    assert!(
+        screen.contains("30.0") && screen.contains("100.0%"),
+        "the in-slice part of the whole-text run:\n{screen}"
+    );
+    assert!(
+        screen.contains("Head – Tail"),
+        "the slice column names the run by its join:\n{screen}"
+    );
+    assert!(
+        !screen.contains("0-11"),
+        "a named range never shows as raw numbers here:\n{screen}"
+    );
+    assert!(
+        screen.contains('—'),
+        "the graze row measures nothing in `Head` — a dash:\n{screen}"
+    );
+}
+
+#[test]
+fn the_tree_page_indents_its_levels() {
+    // A child node reads two columns right of its parent (plan
+    // `named-slices`).
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    let mut on_p2 = stored_attempt("books/en/one", 1_000, 30.0, Vec::new());
+    on_p2.start = 7;
+    on_p2.len = 5;
+    app.attempts.push(on_p2);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    let rows = lines(&buffer(&app, 100, 26));
+    let column = |name: &str| {
+        rows.iter()
+            .find_map(|line| {
+                let sidebar: String = line.chars().take(40).collect();
+                sidebar.find(name)
+            })
+            .unwrap_or_else(|| panic!("`{name}` is not listed:\n{}", rows.join("\n")))
+    };
+    assert_eq!(
+        column("P1"),
+        column("C1") + 2,
+        "a child sits two columns in from its parent"
+    );
+    assert_eq!(column("P2"), column("C1") + 2, "both children alike");
 }

@@ -1061,17 +1061,52 @@ fn list_window(len: usize, rows: u16, selected: usize) -> (usize, usize) {
 /// The columns are colour-coded with the theme's quiet accents — blue
 /// dates, sage tags, rose slices — while mode and accuracy stay grey and
 /// the wpm keeps the value ink.
+/// Widths of the runs table's measured columns — the heading, the rows
+/// and [`metric_spans`] share them.
+const WPM: usize = 5;
+const ACC: usize = 5;
+
+/// The wpm and acc cells of a runs row: the scope's own metric where it
+/// measures the run, a pair of em-dashes where a named slice cannot
+/// (plan `named-slices`). `at` maps a value onto the scope's gradient.
+fn metric_spans(
+    shown: Option<(f64, f64)>,
+    th: &Theme,
+    at: impl Fn(f64, f64, f64) -> f64,
+    wpm_bounds: (f64, f64),
+    acc_bounds: (f64, f64),
+) -> Vec<Span<'static>> {
+    if let Some((wpm, acc)) = shown {
+        let (wpm_lo, wpm_hi) = wpm_bounds;
+        let (acc_lo, acc_hi) = acc_bounds;
+        vec![
+            Span::styled(format!("{wpm:>WPM$.1} "), th.grade(at(wpm, wpm_lo, wpm_hi))),
+            Span::styled(
+                format!("{:>ACC$.1}%", acc * 100.0),
+                th.grade(at(acc, acc_lo, acc_hi)),
+            ),
+        ]
+    } else {
+        // A run that grazed the slice: listed, but not measurable
+        // inside it — an em-dash, not a zero.
+        vec![
+            Span::styled(format!("{:>WPM$} ", "—"), th.muted()),
+            Span::styled(format!("{:>ACC$}", "—"), th.muted()),
+        ]
+    }
+}
+
 fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
     // Column widths, shared by the heading and the rows so they stay in
-    // one grid. 67 is what the fixed columns, their separators, the text
-    // column's own separator and the two panel borders cost.
+    // one grid. 70 is what the fixed columns, their separators, the text
+    // column's own separator and the two panel borders cost. The slice
+    // column is wide enough to read a sibling join's name (plan
+    // `named-slices`); longer labels keep their ellipsis.
     const LANG: usize = 4;
     const KIND: usize = 10;
     const MODE: usize = 6;
-    const SLICE: usize = 9;
-    const WPM: usize = 5;
-    const ACC: usize = 5;
-    const OVERHEAD: u16 = 67;
+    const SLICE: usize = 12;
+    const OVERHEAD: u16 = 70;
     let th = &app.theme;
     let runs = app.stats_runs();
     if runs.is_empty() {
@@ -1095,79 +1130,86 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
         Span::styled(format!("{:>ACC$}", "acc"), th.faint()),
     ]);
     let (first, count) = list_window(runs.len(), height.saturating_sub(3), app.stats_selected);
+    // What each row shows as wpm/acc: the in-slice part on a named slice
+    // scope, the stored values everywhere else (plan `named-slices`).
+    let shown: Vec<Option<(f64, f64)>> = runs.iter().map(|a| app.run_metrics(a)).collect();
     // The wpm and accuracy gradients span the *whole* scope, not just the
     // rows on screen (owner-confirmed, round 10): scrolling cannot change
     // what green means. A scope whose rows all agree grades everything at
-    // the good end instead of dividing by a zero spread.
-    let spread = |pick: fn(&typetrainer_stats::history::Attempt) -> f64| {
-        let lo = runs.iter().map(|a| pick(a)).fold(f64::INFINITY, f64::min);
-        let hi = runs
+    // the good end instead of dividing by a zero spread. Runs the slice
+    // cannot measure stay out of the gradient.
+    let spread = |pick: fn((f64, f64)) -> f64| {
+        let lo = shown
             .iter()
-            .map(|a| pick(a))
+            .flatten()
+            .map(|m| pick(*m))
+            .fold(f64::INFINITY, f64::min);
+        let hi = shown
+            .iter()
+            .flatten()
+            .map(|m| pick(*m))
             .fold(f64::NEG_INFINITY, f64::max);
         (lo, hi)
     };
-    let (wpm_lo, wpm_hi) = spread(|a| a.wpm);
-    let (acc_lo, acc_hi) = spread(|a| a.acc);
+    let (wpm_lo, wpm_hi) = spread(|m| m.0);
+    let (acc_lo, acc_hi) = spread(|m| m.1);
     let at = |v: f64, lo: f64, hi: f64| {
         if hi > lo { (v - lo) / (hi - lo) } else { 1.0 }
     };
     let mut lines = vec![heading];
-    lines.extend(
-        runs.iter()
-            .skip(first)
-            .take(count)
-            .enumerate()
-            .map(|(row, attempt)| {
-                let active = first + row == app.stats_selected;
-                let lang = series::language_of(&attempt.text_id);
-                let kind = series::category_of(&attempt.text_id);
-                let slice = format!("{}-{}", attempt.start, attempt.start + attempt.len);
-                Line::from(vec![
-                    // The selected run wears the same `▸` as every
-                    // other row selector (round 11, owner: "Anywhere
-                    // you select rows should have the arrow").
-                    Span::styled(
-                        format!(
-                            "{} {} ",
-                            if active { "▸" } else { " " },
-                            crate::stamp::stamp(attempt.finished_at)
-                        ),
-                        if active { th.accent() } else { th.table_date() },
-                    ),
-                    // Round 10 (owner: "Text languages and types should
-                    // also have their respective color" and "the WPM and
-                    // accuracy stats in the rows should be colorcoded
-                    // (green to red gradient)"): each identifier wears
-                    // its stable tint, the two measured columns ride
-                    // the scope's gradient — the active row all in bold.
-                    Span::styled(format!("{:<LANG$} ", short_lang(lang)), th.tint(lang)),
-                    Span::styled(format!("{:<KIND$} ", short_kind(kind)), th.tint(kind)),
-                    Span::styled(
-                        format!(
-                            "{:<text$} ",
-                            ellipsize(app.text_title(&attempt.text_id), text)
-                        ),
-                        th.tint(&attempt.text_id),
-                    ),
-                    Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
-                    Span::styled(format!("{slice:<SLICE$} "), th.table_slice()),
-                    Span::styled(
-                        format!("{:>WPM$.1} ", attempt.wpm),
-                        th.grade(at(attempt.wpm, wpm_lo, wpm_hi)),
-                    ),
-                    Span::styled(
-                        format!("{:>ACC$.1}%", attempt.acc * 100.0),
-                        th.grade(at(attempt.acc, acc_lo, acc_hi)),
-                    ),
-                ])
-                .style(if active {
-                    Style::new().add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new()
-                })
-            }),
-    );
+    lines.extend((first..first + count).map(|idx| {
+        let attempt = runs[idx];
+        let active = idx == app.stats_selected;
+        let lang = series::language_of(&attempt.text_id);
+        let kind = series::category_of(&attempt.text_id);
+        let mut spans = vec![
+            // The selected run wears the same `▸` as every
+            // other row selector (round 11, owner: "Anywhere
+            // you select rows should have the arrow").
+            Span::styled(
+                format!(
+                    "{} {} ",
+                    if active { "▸" } else { " " },
+                    crate::stamp::stamp(attempt.finished_at)
+                ),
+                if active { th.accent() } else { th.table_date() },
+            ),
+            // Round 10 (owner: "Text languages and types should
+            // also have their respective color" and "the WPM and
+            // accuracy stats in the rows should be colorcoded
+            // (green to red gradient)"): each identifier wears
+            // its stable tint, the two measured columns ride
+            // the scope's gradient — the active row all in bold.
+            Span::styled(format!("{:<LANG$} ", short_lang(lang)), th.tint(lang)),
+            Span::styled(format!("{:<KIND$} ", short_kind(kind)), th.tint(kind)),
+            Span::styled(
+                format!(
+                    "{:<text$} ",
+                    ellipsize(app.text_title(&attempt.text_id), text)
+                ),
+                th.tint(&attempt.text_id),
+            ),
+            Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
+            // The slice column names the run's range when its text's
+            // tree knows it (plan `named-slices`).
+            Span::styled(
+                format!("{:<SLICE$} ", ellipsize(app.slice_cell(attempt), SLICE)),
+                th.table_slice(),
+            ),
+        ];
+        spans.extend(metric_spans(
+            shown[idx],
+            th,
+            at,
+            (wpm_lo, wpm_hi),
+            (acc_lo, acc_hi),
+        ));
+        Line::from(spans).style(if active {
+            Style::new().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new()
+        })
+    }));
     Paragraph::new(lines).block(
         panel(app).title(" runs ").title(
             Line::from(format!(
@@ -1604,7 +1646,7 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
                 SelectorRow::Kind(k) => k.clone(),
                 SelectorRow::Lang(l) => short_lang(l).to_owned(),
                 SelectorRow::Text(id) => ellipsize(app.text_title(id), LABEL),
-                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
+                SelectorRow::Slice(s, l) => ellipsize(app.slice_label_at(*s, *l), LABEL),
                 SelectorRow::All => "all runs".to_owned(),
             };
             Line::from(vec![
@@ -1900,7 +1942,7 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
         );
         return;
     }
-    let dots = series::dots(&visible, from, until);
+    let dots = app.chart_dots(&visible, from, until);
     let values: Vec<f64> = dots.iter().map(|p| p.1).collect();
     let lo_data = values.iter().copied().fold(f64::INFINITY, f64::min);
     let hi_data = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);

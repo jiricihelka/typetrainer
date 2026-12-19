@@ -2018,6 +2018,207 @@ fn the_text_page_lists_the_text_then_its_slices() {
     assert_eq!(app.stats_runs().len(), 1, "only the run that is that slice");
 }
 
+/// The fixture text under a chapter tree: `C1` wraps the two paragraph
+/// nodes `P1` and `P2`.
+pub(crate) const CHAPTER: &str = r#""slices":[{"name":"C1","start":0,"len":12,"slices":[
+    {"name":"P1","start":0,"len":5},{"name":"P2","start":7,"len":5}]}]"#;
+
+pub(crate) fn named_app(text: &str, tail: &str) -> App {
+    App::with_rng(
+        corpus_meta("one", text, tail),
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        SmallRng::seed_from_u64(3),
+    )
+    .expect("fixture")
+}
+
+#[test]
+fn a_named_page_lists_the_tree_with_overlap_counts() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    let mut on_p1 = stored_attempt("books/en/one", 1_000, 30.0, Vec::new());
+    on_p1.start = 0;
+    on_p1.len = 5;
+    let mut on_p2 = stored_attempt("books/en/one", 2_000, 40.0, Vec::new());
+    on_p2.start = 7;
+    on_p2.len = 5;
+    let mut on_p2_again = stored_attempt("books/en/one", 3_000, 41.0, Vec::new());
+    on_p2_again.start = 7;
+    on_p2_again.len = 5;
+    for attempt in [on_p1, on_p2, on_p2_again] {
+        app.attempts.push(attempt);
+    }
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    let labels: Vec<String> = app
+        .selector_rows()
+        .iter()
+        .map(|(row, runs)| match row {
+            SelectorRow::Text(_) => format!("text {runs}"),
+            SelectorRow::Slice(s, l) => format!("{} {runs}", app.slice_label_at(*s, *l)),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["text 3", "C1 3", "  P2 2", "  P1 1"],
+        "every node of the tree, a run counted for each node it overlaps,\n         busiest first (the default order), children indented"
+    );
+    app.sort = Order::Name;
+    let order: Vec<String> = app
+        .selector_rows()
+        .iter()
+        .filter_map(|(row, _)| match row {
+            SelectorRow::Slice(s, l) => Some(app.slice_label_at(*s, *l)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        order,
+        ["C1", "  P1", "  P2"],
+        "the name order reads the tree in document order"
+    );
+    if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
+        *entry = 1;
+    }
+    assert_eq!(
+        app.location(),
+        ["Statistics", "one", "C1"],
+        "the named node replaces the raw range in the location"
+    );
+}
+
+/// `named_app` on the `Head`/`Tail` tree over "hello world" with two
+/// runs: a whole-text run (five hits in `Head`, three hits and a miss
+/// in `Tail`) and a graze that typed `Tail` only. The page is open on
+/// row 1 (`Head`). Shared with `ui::tests`.
+pub(crate) fn head_tail_app() -> App {
+    use typetrainer_stats::history::KeyRecord;
+    let mut app = named_app(
+        "hello world",
+        r#""slices":[{"name":"Head","start":0,"len":5},
+                   {"name":"Tail","start":6,"len":5}]"#,
+    );
+    // The stored whole-run values (40 wpm, 40 % acc) say something else,
+    // so any agreement between them and the shown partials is a lie.
+    let mut full = stored_attempt(
+        "books/en/one",
+        1_000,
+        40.0,
+        vec![
+            KeyRecord::correct(0.0, 0),
+            KeyRecord::correct(0.5, 1),
+            KeyRecord::correct(1.0, 2),
+            KeyRecord::correct(1.5, 3),
+            KeyRecord::correct(2.0, 4),
+            KeyRecord::correct(2.5, 6),
+            KeyRecord::correct(3.0, 7),
+            KeyRecord::wrong(3.5, 8, 'x'),
+            KeyRecord::correct(4.0, 9),
+        ],
+    );
+    full.acc = 0.4;
+    full.dur_s = 20.0;
+    // A graze: a run over the lead-in that never typed inside `Head`.
+    let mut graze = stored_attempt(
+        "books/en/one",
+        2_000,
+        10.0,
+        vec![KeyRecord::correct(0.0, 5), KeyRecord::correct(1.0, 10)],
+    );
+    graze.len = 6;
+    app.attempts.push(full);
+    app.attempts.push(graze);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 1,
+    });
+    app
+}
+
+#[test]
+fn a_named_slice_scope_measures_only_the_in_slice_part() {
+    let mut app = head_tail_app();
+    assert_eq!(app.slice_scope(), Some((0, 5)), "row 1 is `Head`");
+    assert_eq!(
+        app.location(),
+        ["Statistics", "one", "Head"],
+        "the named scope, not a range"
+    );
+    assert_eq!(app.chart_scope(), "one: Head", "the chart caption too");
+    assert_eq!(app.stats_runs().len(), 2, "both runs overlap Head");
+    assert_eq!(
+        app.run_metrics(&app.attempts[0]),
+        Some((30.0, 1.0)),
+        "five hits over 2 s, the out-of-slice keys ignored"
+    );
+    assert_eq!(
+        app.run_metrics(&app.attempts[1]),
+        None,
+        "no in-slice keystroke: measurable by no one, rendered a dash"
+    );
+    assert_eq!(
+        app.stats_ewpm(),
+        Some(30.0),
+        "the graze drops out of the average, the in-slice part stands"
+    );
+    if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
+        *entry = 2;
+    }
+    let (wpm, acc) = app
+        .run_metrics(&app.attempts[0])
+        .expect("`Tail` is measurable");
+    assert!(
+        (wpm - 24.0).abs() < 1e-9 && (acc - 0.75).abs() < 1e-12,
+        "`Tail`: three hits over 1.5 s, got {wpm} wpm at {acc}"
+    );
+    assert_eq!(
+        app.chart_dots(&app.stats_runs(), 0, 3_000).len(),
+        1,
+        "only the whole-text run overlaps `Tail` — the graze touched its edge"
+    );
+    if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
+        *entry = 0;
+    }
+    assert_eq!(app.slice_scope(), None, "the text row is no slice scope");
+    assert_eq!(
+        app.run_metrics(&app.attempts[0]),
+        Some((40.0, 0.4)),
+        "the stored whole-run values stand again"
+    );
+}
+
+#[test]
+fn the_slice_cell_names_what_the_tree_knows() {
+    let mut plain = app();
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    let mut join = stored_attempt("books/en/one", 1_000, 40.0, Vec::new());
+    join.len = 12; // 0..12 is the `P1 – P2` join
+    let unknown = stored_attempt("books/en/one", 2_000, 40.0, Vec::new()); // 0..11 fits no node
+    app.attempts.push(join.clone());
+    app.attempts.push(unknown.clone());
+    assert_eq!(app.slice_cell(&join), "P1 – P2");
+    assert_eq!(
+        app.slice_cell(&unknown),
+        "0-11",
+        "a hand-made range keeps its raw face"
+    );
+    let legacy = stored_attempt("books/en/one", 1_000, 40.0, Vec::new());
+    plain.attempts.push(legacy.clone());
+    assert_eq!(
+        plain.slice_cell(&legacy),
+        "0-11",
+        "a tree-less text names nothing"
+    );
+}
+
 #[test]
 fn the_location_line_names_the_place_in_the_menu_tree() {
     let mut app = app();

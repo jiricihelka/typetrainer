@@ -4,7 +4,7 @@
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use typetrainer_core::corpus::{Corpus, Kind};
+use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, RowSet, Settings,
@@ -19,6 +19,7 @@ use typetrainer_stats::score::{
     selection_weights,
 };
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
+use typetrainer_stats::slice_metrics;
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
@@ -989,7 +990,9 @@ impl App {
     /// 10): by type lists the log's kinds, then a kind's languages, then
     /// those texts; by lang lists the log's languages, then a language's
     /// kinds, then those texts; a text page lists the text itself above
-    /// its practiced slices — the focused row scopes the view. Lists
+    /// its named slice tree — or above its practiced slices when the
+    /// text has no tree (plan `named-slices`) — the focused row scopes
+    /// the view. Lists
     /// start at their first real entry, the busiest — there is no `all`
     /// row to lead them any more.
     #[must_use]
@@ -999,7 +1002,7 @@ impl App {
                 SelectorRow::Text(id.clone()),
                 self.attempts.iter().filter(|a| a.text_id == *id).count(),
             )];
-            rows.extend(self.slices_of(id));
+            rows.extend(self.page_rows(id));
             return rows;
         }
         // One step out of the root: a single `all runs` entry, whole
@@ -1074,6 +1077,145 @@ impl App {
             Order::Recent => b.2.cmp(&a.2).then_with(|| range(&a.0).cmp(&range(&b.0))),
         });
         rows.into_iter().map(|(row, runs, _)| (row, runs)).collect()
+    }
+
+    /// The text's named slice tree, `None` when the text has none or has
+    /// left the corpus (plan `named-slices`).
+    fn tree_of(&self, id: &str) -> Option<&[SliceNode]> {
+        self.corpus
+            .find(id)
+            .map(|entry| entry.meta.slices.as_slice())
+            .filter(|tree| !tree.is_empty())
+    }
+
+    /// The selector rows of a text page: the tree flattened in document
+    /// order when there is one (a run counts for every node it overlaps,
+    /// ancestors included), history's practiced slices otherwise
+    /// (compatibility for tree-less corpora, plan `named-slices`).
+    fn page_rows(&self, id: &str) -> Vec<(SelectorRow, usize)> {
+        match self.tree_of(id) {
+            Some(tree) => self.tree_rows(tree, id),
+            None => self.slices_of(id),
+        }
+    }
+
+    /// Flatten `tree` depth-first and count the runs overlapping each
+    /// node; the sidebar order follows `self.sort` like every other
+    /// list, ties keeping document order.
+    fn tree_rows(&self, tree: &[SliceNode], id: &str) -> Vec<(SelectorRow, usize)> {
+        fn walk(list: &[SliceNode], out: &mut Vec<FlatNode>) {
+            for node in list {
+                out.push(FlatNode {
+                    start: node.start,
+                    len: node.len,
+                    doc: out.len(),
+                });
+                walk(&node.subs, out);
+            }
+        }
+        let mut flat = Vec::new();
+        walk(tree, &mut flat);
+        let mut rows: Vec<(SelectorRow, usize, i64, usize)> = flat
+            .iter()
+            .map(|n| {
+                let range = (n.start, n.len);
+                let (mut runs, mut newest) = (0_usize, 0_i64);
+                for attempt in self.attempts.iter().filter(|a| a.text_id == id) {
+                    if slice_metrics::overlaps(range, (attempt.start, attempt.len)) {
+                        runs += 1;
+                        newest = newest.max(attempt.finished_at);
+                    }
+                }
+                (SelectorRow::Slice(n.start, n.len), runs, newest, n.doc)
+            })
+            .collect();
+        rows.sort_by(|a, b| match self.sort {
+            Order::Runs => b.1.cmp(&a.1).then_with(|| a.3.cmp(&b.3)),
+            Order::Name => a.3.cmp(&b.3),
+            Order::Recent => b.2.cmp(&a.2).then_with(|| a.3.cmp(&b.3)),
+        });
+        rows.into_iter()
+            .map(|(row, runs, _, _)| (row, runs))
+            .collect()
+    }
+
+    /// The focused slice of a **named-tree** page: chart, EWPM and runs
+    /// table show each run's in-slice part only (plan `named-slices`).
+    /// `None` on row 0, on tree-less pages (their history rows keep the
+    /// stored values) and away from a text page.
+    #[must_use]
+    pub fn slice_scope(&self) -> Option<(usize, usize)> {
+        let (id, entry) = self.stats_page()?;
+        self.tree_of(id)?;
+        self.text_slice(id, entry)
+    }
+
+    /// The sidebar label of a slice row on the open text page: a named
+    /// node wears its name indented two columns per level, a sibling
+    /// join `first – last`, anything else its raw range.
+    #[must_use]
+    pub fn slice_label_at(&self, start: usize, len: usize) -> String {
+        let raw = || format!("{start}-{}", start + len);
+        let Some((id, _)) = self.stats_page() else {
+            return raw();
+        };
+        let Some(tree) = self.tree_of(id) else {
+            return raw();
+        };
+        match trial::resolve_slice_label(tree, start, len) {
+            Some(name) => {
+                format!(
+                    "{}{name}",
+                    "  ".repeat(node_depth(tree, start, len).unwrap_or(0))
+                )
+            }
+            None => raw(),
+        }
+    }
+
+    /// The metrics the runs table and the chart show for one run under
+    /// the current scope: the in-slice part on a named slice scope, the
+    /// stored values everywhere else. `None` = the run grazed the slice
+    /// with no measurable keystroke inside (renders an em-dash).
+    #[must_use]
+    pub fn run_metrics(&self, attempt: &Attempt) -> Option<(f64, f64)> {
+        match self.slice_scope() {
+            Some(range) => slice_metrics::partial(attempt, range).map(|p| (p.wpm, p.acc)),
+            None => Some((attempt.wpm, attempt.acc)),
+        }
+    }
+
+    /// The slice column of the runs table: a run range named in its own
+    /// text's tree shows that name (a node, or `first – last` for a
+    /// sibling join); anything else — legacy runs, tree-less texts — its
+    /// raw `start-end` range (plan `named-slices`).
+    #[must_use]
+    pub fn slice_cell(&self, attempt: &Attempt) -> String {
+        match self
+            .tree_of(&attempt.text_id)
+            .and_then(|tree| trial::resolve_slice_label(tree, attempt.start, attempt.len))
+        {
+            Some(name) => name,
+            None => format!("{}-{}", attempt.start, attempt.start + attempt.len),
+        }
+    }
+
+    /// The chart's dots for the visible runs: stored wpm, except on a
+    /// named slice scope where every run plots its in-slice part.
+    #[must_use]
+    pub fn chart_dots(&self, visible: &[&Attempt], from: i64, until: i64) -> Vec<(f64, f64)> {
+        match self.slice_scope() {
+            Some(range) => {
+                let runs: Vec<(i64, f64)> = visible
+                    .iter()
+                    .filter_map(|a| {
+                        slice_metrics::partial(a, range).map(|p| (a.finished_at, p.wpm))
+                    })
+                    .collect();
+                series::dots_metriced(&runs, from, until)
+            }
+            None => series::dots(visible, from, until),
+        }
     }
 
     /// The open text page *with its focused row*, if any (a menu or a
@@ -1192,13 +1334,14 @@ impl App {
 
     /// The slice the Text page's `selected` row focuses: row 0 is the
     /// text itself (`None` = every run of it), row `k > 0` the `k`th
-    /// practiced slice. A selection past the end (the log changed under
+    /// page row — a named node of the text's tree, or a practiced slice
+    /// when it has none. A selection past the end (the log changed under
     /// the page) falls back to the text.
     fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
         if selected == 0 {
             return None;
         }
-        self.slices_of(id)
+        self.page_rows(id)
             .into_iter()
             .nth(selected - 1)
             .and_then(|(row, _)| match row {
@@ -1339,7 +1482,11 @@ impl App {
         parts.extend(self.crumbs().into_iter().skip(1));
         if let Some((id, entry)) = self.stats_page() {
             if let Some((start, len)) = self.text_slice(id, entry) {
-                parts.push(format!("Slice {start}-{}", start + len));
+                parts.push(match self.tree_of(id) {
+                    Some(tree) => trial::resolve_slice_label(tree, start, len)
+                        .unwrap_or_else(|| format!("Slice {start}-{}", start + len)),
+                    None => format!("Slice {start}-{}", start + len),
+                });
             }
         } else if self.stats_scope == StatsScope::AllRuns {
             parts.push("All runs".to_owned());
@@ -1415,7 +1562,7 @@ impl App {
                     && page.or(text.as_deref()).is_none_or(|want| id == want)
                     && slice.is_none_or(|(start, len)| {
                         // "Runs of this text that overlap the focused slice."
-                        start < attempt.start + attempt.len && attempt.start < start + len
+                        slice_metrics::overlaps((start, len), (attempt.start, attempt.len))
                     })
             })
             .collect();
@@ -1454,7 +1601,13 @@ impl App {
         if let Some((id, entry)) = self.stats_page() {
             let title = self.text_title(id);
             return match self.text_slice(id, entry) {
-                Some((start, len)) => format!("{title}: Slice {start}-{}", start + len),
+                Some((start, len)) => {
+                    let label = self
+                        .tree_of(id)
+                        .and_then(|tree| trial::resolve_slice_label(tree, start, len))
+                        .unwrap_or_else(|| format!("Slice {start}-{}", start + len));
+                    format!("{title}: {label}")
+                }
                 None => title,
             };
         }
@@ -1472,10 +1625,25 @@ impl App {
 
     /// The headline: the length-weighted exponential average of the
     /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
-    /// screen, which renders a dash rather than a zero.
+    /// screen, which renders a dash rather than a zero. On a named slice
+    /// scope every run joins with its in-slice wpm, weighted by its
+    /// in-slice chars (plan `named-slices`).
     #[must_use]
     pub fn stats_ewpm(&self) -> Option<f64> {
-        series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
+        let runs = self.stats_runs();
+        match self.slice_scope() {
+            Some(range) => {
+                let metriced: Vec<(i64, f64, f64)> = runs
+                    .iter()
+                    .filter_map(|a| {
+                        slice_metrics::partial(a, range)
+                            .map(|p| (a.finished_at, p.wpm, p.in_chars as f64))
+                    })
+                    .collect();
+                series::ewpm_metriced(&metriced, DEFAULT_SPAN)
+            }
+            None => series::ewpm(&runs, DEFAULT_SPAN),
+        }
     }
 
     /// The top layer of the stack, if any — what the screen shows.
@@ -1943,9 +2111,11 @@ impl App {
             id: id.clone(),
             entry: 0,
         });
-        // Row 0 is the text itself; the slices follow in run order.
+        // Row 0 is the text itself; the tree rows follow (on a tree-less
+        // page, the practiced slices). A run whose range names no node
+        // lands on the text row.
         let at = self
-            .slices_of(&id)
+            .page_rows(&id)
             .iter()
             .position(|(row, _)| *row == SelectorRow::Slice(attempt.start, attempt.len));
         if let Some(at) = at
@@ -2773,6 +2943,29 @@ impl App {
             sources: self.sources.clone(),
         }
     }
+}
+
+/// One flattened tree node: range and document rank (sidebar rows,
+/// plan `named-slices`).
+struct FlatNode {
+    start: usize,
+    len: usize,
+    doc: usize,
+}
+
+/// Depth of the node covering exactly `start..start+len` (root nodes are
+/// level 0); `None` for joins and ranges outside the tree. The sidebar
+/// indents two columns per level (plan `named-slices`).
+fn node_depth(list: &[SliceNode], start: usize, len: usize) -> Option<usize> {
+    for node in list {
+        if node.start == start && node.len == len {
+            return Some(0);
+        }
+        if let Some(d) = node_depth(&node.subs, start, len) {
+            return Some(d + 1);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

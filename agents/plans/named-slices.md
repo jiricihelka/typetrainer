@@ -20,7 +20,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | --- | --- | --- |
 | M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | done |
 | M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | done |
-| M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | planned |
+| M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | done |
 | M4 | corpus: seed tool + hand-named slice trees for all 103 texts, per-category commits, corpus validation test | planned |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | planned |
 
@@ -192,9 +192,14 @@ under M4) rather than a new dependency.
       / `dots_metriced` (`ewpm` now delegates — one formula). Verified:
       `cargo test -p typetrainer-stats` (synthetic-keylog cases, doctests),
       workspace green, clippy `-D warnings` clean.
-- [ ] M3: `page_rows`, partial-metric scopes, runs-table names; verify:
-      tui tests + `TestBackend` fixtures (multi-paragraph + scrolled,
-      per the repo rule).
+- [x] M3: `page_rows` (tree-or-history), tree rows sorted by `App.sort`
+      with 2-col indent + overlap counts; `slice_scope`/`run_metrics`/
+      `chart_dots`/`slice_cell`; named `location`/`chart_scope`/
+      `stats_ewpm` (partial, weighted by in-slice chars); runs table
+      gains a 12-col named slice column + em-dash for unmeasurable
+      grazes. Verified: 207 tui tests (5 new: tree list+sort, partial
+      scope, slice cell, sidebar names+dash, tree indent), clippy
+      `-D warnings` clean, `fmt --check` clean.
 - [ ] M4: seed example, per-category hand-naming, guard test; verify:
       `cargo test` corpus test over all 103 texts.
 - [ ] M5: title, docs, tape + PNG review, `nix flake check` + backlog
