@@ -24,6 +24,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
 | M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
+| M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, alternating background bands, the viewed node highlighted | planned |
 
 ## Context
 
@@ -206,6 +207,38 @@ starting with the runs table's slice column (12 wide:
   algorithm trees get hand-checked shorts after the re-seed.
 - Docs: `architecture.md` sidecar note, `stats-tab.md` slice-column
   sentence; the `15-partial` PNG re-renders with the shortened column.
+
+### Viewer slice map (M7, owner scope 2026-12-19)
+
+The text browser (`Layer::Viewer`, opened by *View Text* / *View Slice*
+/ `o`) gains a slice overlay toggled with **`s`** — where the practiced
+ranges actually sit in the text.
+
+- `Layer::Viewer` gains `show_slices: bool`. *View Slice* opens with it
+  **on** (a slice shown in its tree context is the point of that mode);
+  *View Text* opens **off** — the plain reader stays as it is. `s`
+  flips the flag; the viewer's shell keys never claimed `s`, so no
+  conflict (config/help `s` = stats stays).
+- Rendering (`viewer_lines` gains the tree + the flag, the tree comes
+  from the layer's own `meta`):
+  - **markers** — a rule line before each node's first char:
+    `──── Verse 1 ────…` at the top level, children indented two
+    columns per level (`  · Chorus ────…`); rule ink, name muted; the
+    viewed node's marker is **accented** (whole tree shows, owner
+    call). Full names — the viewer has room (M6 scope: shorts live in
+    the runs table only). A node starting mid-line breaks the line;
+    parent and child markers at one offset stack parent-first.
+  - **bands** — a running region counter over top-level nodes *and*
+    the gaps between them gives strictly alternating background bands
+    (`th.faint()`'s ink as bg); no band inside the viewed slice, whose
+    fg highlight keeps carrying it. Bands shade text cells only, never
+    marker lines.
+- No tree (or a vanished text): `s` does nothing and the footer shows
+  no `s` hint (round-12 rule: hints name only what works).
+- Footer gains `s — slices` over the viewer; help screen gets one
+  `stats tab` note line. Docs: `stats-tab.md` viewer paragraph, tape
+  `16-viewer` (a stored run → text page → View Text → `s` shot;
+  View Slice highlight shot), `16-*.png`.
 
 ## Steps
 
