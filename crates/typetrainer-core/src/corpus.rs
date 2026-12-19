@@ -55,6 +55,12 @@ pub struct Metadata {
 pub struct SliceNode {
     /// Display name; non-empty after validation.
     pub name: String,
+    /// Short label for the narrow columns (JSON key `short`, plan
+    /// `named-slices` M6): `Verse 1` → `V1`. Validated to ≤
+    /// [`MAX_SLICE_SHORT`] chars when present; a node without one is
+    /// short-labeled by its full name.
+    #[serde(default)]
+    pub short: Option<String>,
     /// First char of the node (offset into the trimmed text).
     pub start: usize,
     /// Length in chars; non-zero after validation.
@@ -377,10 +383,15 @@ pub fn count_words(text: &str) -> usize {
 const MAX_SLICE_DEPTH: usize = 4;
 /// Largest slice tree accepted (pathological sidecars).
 const MAX_SLICE_NODES: usize = 256;
+/// Cap for a slice node's `short` label: the width of the runs table's
+/// slice column, so a short never needs ellipsizing (plan
+/// `named-slices` M6).
+pub const MAX_SLICE_SHORT: usize = 12;
 
 /// Validate a sidecar's slice tree against the trimmed text: names set,
-/// ranges non-empty and in bounds, siblings ascending and non-overlapping,
-/// children inside their parent, depth and node count capped. Gaps between
+/// shorts present-or-name and capped, ranges non-empty and in bounds,
+/// siblings ascending and non-overlapping, children inside their parent,
+/// depth and node count capped. Gaps between
 /// siblings are allowed (unattributed text belongs to the ancestors only).
 /// Appends one message per problem — never panics.
 fn validate_slices(
@@ -413,6 +424,17 @@ fn check_slice_level(
         let here = format!("{location}: slice `{}`", node.name);
         if node.name.trim().is_empty() {
             errors.push(format!("{location}: slice name is empty"));
+        }
+        if let Some(short) = &node.short {
+            if short.trim().is_empty() {
+                errors.push(format!("{here} short label is empty"));
+            } else if short != short.trim() {
+                errors.push(format!("{here} short label `{short}` is padded"));
+            } else if short.chars().count() > MAX_SLICE_SHORT {
+                errors.push(format!(
+                    "{here} short label `{short}` exceeds {MAX_SLICE_SHORT} chars"
+                ));
+            }
         }
         if node.len == 0 {
             errors.push(format!("{here} has zero length"));

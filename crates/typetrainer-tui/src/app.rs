@@ -1197,14 +1197,15 @@ impl App {
     }
 
     /// The slice column of the runs table: a run range named in its own
-    /// text's tree shows that name (a node, or `first – last` for a
-    /// sibling join); anything else — legacy runs, tree-less texts — its
-    /// raw `start-end` range (plan `named-slices`).
+    /// text's tree shows that node's **short** label (`V1`, `V1 – C`
+    /// for a sibling join; the full name where no `short` is set, plan
+    /// `named-slices` M6); anything else — legacy runs, tree-less
+    /// texts — its raw `start-end` range.
     #[must_use]
     pub fn slice_cell(&self, attempt: &Attempt) -> String {
         match self
             .tree_of(&attempt.text_id)
-            .and_then(|tree| trial::resolve_slice_label(tree, attempt.start, attempt.len))
+            .and_then(|tree| trial::resolve_slice_short(tree, attempt.start, attempt.len))
         {
             Some(name) => name,
             None => format!("{}-{}", attempt.start, attempt.start + attempt.len),

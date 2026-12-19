@@ -392,24 +392,63 @@ fn push_run(
 /// ```
 #[must_use]
 pub fn resolve_slice_label(tree: &[SliceNode], start: usize, len: usize) -> Option<String> {
-    find_name(tree, start, len)
+    find_name(tree, start, len, |n| &n.name)
         .map(str::to_owned)
-        .or_else(|| find_join(tree, start, len))
+        .or_else(|| find_join(tree, start, len, |n| &n.name))
 }
 
-fn find_name(list: &[SliceNode], start: usize, len: usize) -> Option<&str> {
+/// The short label a practiced range earns (plan `named-slices` M6):
+/// like [`resolve_slice_label`] but nodes answer with their `short`
+/// label, falling back to the full name where none is set — the runs
+/// table's narrow slice column reads `V1 – C` where the location bar
+/// spells out `Verse 1 – Chorus`.
+///
+/// ```
+/// # use typetrainer_core::corpus::SliceNode;
+/// # use typetrainer_core::trial::resolve_slice_short;
+/// let tree: Vec<SliceNode> = serde_json::from_str(
+///     r#"[{"name":"Verse 1","short":"V1","start":0,"len":4},
+///         {"name":"Chorus","short":"C","start":4,"len":4}]"#,
+/// )
+/// .expect("a valid tree");
+/// assert_eq!(resolve_slice_short(&tree, 4, 4).as_deref(), Some("C"));
+/// assert_eq!(
+///     resolve_slice_short(&tree, 0, 8).as_deref(),
+///     Some("V1 – C"),
+///     "a join of contiguous siblings"
+/// );
+/// assert_eq!(resolve_slice_short(&tree, 2, 2), None, "a hand-made range");
+/// ```
+#[must_use]
+pub fn resolve_slice_short(tree: &[SliceNode], start: usize, len: usize) -> Option<String> {
+    find_name(tree, start, len, |n| n.short.as_deref().unwrap_or(&n.name))
+        .map(str::to_owned)
+        .or_else(|| find_join(tree, start, len, |n| n.short.as_deref().unwrap_or(&n.name)))
+}
+
+fn find_name<'a>(
+    list: &'a [SliceNode],
+    start: usize,
+    len: usize,
+    label: fn(&'a SliceNode) -> &'a str,
+) -> Option<&'a str> {
     for node in list {
         if node.start == start && node.len == len {
-            return Some(&node.name);
+            return Some(label(node));
         }
-        if let Some(name) = find_name(&node.subs, start, len) {
+        if let Some(name) = find_name(&node.subs, start, len, label) {
             return Some(name);
         }
     }
     None
 }
 
-fn find_join(list: &[SliceNode], start: usize, len: usize) -> Option<String> {
+fn find_join(
+    list: &[SliceNode],
+    start: usize,
+    len: usize,
+    label: fn(&SliceNode) -> &str,
+) -> Option<String> {
     let end = start.saturating_add(len);
     for i in 0..list.len() {
         if list[i].start != start {
@@ -417,12 +456,12 @@ fn find_join(list: &[SliceNode], start: usize, len: usize) -> Option<String> {
         }
         for j in i + 1..list.len() {
             if list[j].start.saturating_add(list[j].len) == end {
-                return Some(format!("{} – {}", list[i].name, list[j].name));
+                return Some(format!("{} – {}", label(&list[i]), label(&list[j])));
             }
         }
     }
     list.iter()
-        .find_map(|node| find_join(&node.subs, start, len))
+        .find_map(|node| find_join(&node.subs, start, len, label))
 }
 
 /// Build the run over one candidate `slice` of `entry` under `mode`,

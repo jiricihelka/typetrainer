@@ -13,7 +13,7 @@ use super::*;
 use crate::app::tests::{
     CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
 };
-use crate::app::{App, Overlay, Screen, SidebarTab};
+use crate::app::{App, Layer, Overlay, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -2314,5 +2314,43 @@ fn a_named_slice_rides_the_run_titles() {
     assert!(
         screen.contains("one · P2"),
         "the end screen carries the name too:\n{screen}"
+    );
+}
+
+#[test]
+fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
+    // Plan `named-slices` M6: a node carries a `short`; the runs
+    // table's narrow slice column prints it (`H`, `H – T` for a join),
+    // while every surface with room keeps spelling the full name out.
+    let mut app = named_app(
+        "hello world",
+        r#""slices":[{"name":"Head","short":"H","start":0,"len":5},
+                   {"name":"Tail","short":"T","start":6,"len":5}]"#,
+    );
+    let mut on_head = stored_attempt("books/en/one", 1_000, 30.0, Vec::new());
+    on_head.start = 0;
+    on_head.len = 5;
+    let mut straddle = stored_attempt("books/en/one", 2_000, 20.0, Vec::new());
+    straddle.start = 0;
+    straddle.len = 11;
+    app.attempts.push(on_head);
+    app.attempts.push(straddle);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(
+        screen.contains("H – T"),
+        "the straddling run prints its join of shorts:\n{screen}"
+    );
+    assert!(
+        screen.contains("Head") && screen.contains("Tail"),
+        "the sidebar tree rows still spell the names out:\n{screen}"
+    );
+    assert!(
+        !screen.contains("Head – Tail"),
+        "the long join reads in the sidebar, never in the column:\n{screen}"
     );
 }
