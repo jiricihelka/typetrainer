@@ -79,8 +79,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(tab_bar(app, bar), bar);
 }
 
-/// The tab strip: the active tab carries a `▸` as well as the accent ink, so it
-/// is still the active tab on a terminal that renders every colour the same.
+/// The tab strip: the active tab is told by its accent ink and bold
+/// weight alone (owner, 2026-12-19: "The arrow should not be to the
+/// left of selected items if they are highlighted using color"), so the
+/// cell stays label-width and the columns never move.
 fn tab_bar(app: &App, area: Rect) -> Paragraph<'static> {
     let th = &app.theme;
     let mut spans = vec![Span::raw(" ")];
@@ -91,10 +93,7 @@ fn tab_bar(app: &App, area: Rect) -> Paragraph<'static> {
         } else {
             th.muted()
         };
-        spans.push(Span::styled(
-            format!("{}{} ", if active { "▸" } else { " " }, tab.label()),
-            style,
-        ));
+        spans.push(Span::styled(format!(" {} ", tab.label()), style));
     }
     let name = format!(" typetrainer {} ", env!("CARGO_PKG_VERSION"));
     Paragraph::new(pad_line(
@@ -173,7 +172,8 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             // The two lists answer the same keys whether a text page is
             // open or a sidebar tab is (round 5).
             hint("esc", "back");
-            hint("alt←/→", "tabs");
+            hint("←/→", "tabs");
+            hint("alt←/→", "back · in");
             hint("alt↑/↓", "rows");
             hint("enter", "menu");
             hint("o", "open row");
@@ -1096,12 +1096,11 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
             .enumerate()
             .map(|(row, attempt)| {
                 let active = first + row == app.stats_selected;
-                let mark = if active { "▸" } else { " " };
                 let ink = if active { th.value() } else { th.text() };
                 let slice = format!("{}-{}", attempt.start, attempt.start + attempt.len);
                 Line::from(vec![
                     Span::styled(
-                        format!("{mark} {} ", crate::stamp::stamp(attempt.finished_at)),
+                        format!("  {} ", crate::stamp::stamp(attempt.finished_at)),
                         if active { th.accent() } else { th.table_date() },
                     ),
                     Span::styled(
@@ -1404,10 +1403,10 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
 }
 
 /// The location bar (round 3, owner: the top is the location, the escape
-/// stack the bottom): the path in the menu tree in human names —
-/// ` » statistics > by type > poetry > English > The Tyger > slice
-/// 0-11` — and the scope's **EWPM** under it. A plain label; the layers
-/// you can pop through are the clickable strip at the bottom
+/// stack the bottom): the path in the menu tree in capitalized human
+/// names — ` » Statistics > By Type > Poetry > English > The Tyger >
+/// Slice 0-11` — and the scope's **EWPM** under it. A plain label; the
+/// layers you can pop through are the clickable strip at the bottom
 /// ([`crumb_strip`]).
 fn headline_panel(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
@@ -1447,7 +1446,7 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
 }
 
 /// The escape stack at the foot of the Stats tab (round 3): the stack of
-/// layers `Esc` pops through — ` » by lang │ books │ English │ alice` —
+/// layers `Esc` pops through — ` » By lang │ Books │ English │ alice` —
 /// separated by pipes, so it reads apart from the arrowed location line
 /// above (owner, 2026-12-19: "should not be separate by arrows, but
 /// with pipes to differentiate it from the logical navbar"). Drawn in
@@ -1477,16 +1476,19 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     Paragraph::new(Line::from(trail))
 }
 
-/// One sidebar tab's hit cell: two mark columns plus the seven-column
-/// label — both tab labels are exactly seven letters, which is what
-/// lets [`strip_tab_at`] hardcode this geometry.
+/// One sidebar tab's hit cell: two blank padding columns plus the
+/// seven-column label — both tab labels are exactly seven letters,
+/// which is what lets [`strip_tab_at`] hardcode this geometry. The
+/// padding is all that remains of the old `▸` mark (round 9), so the
+/// cells never moved.
 const TAB_COLS: usize = 9;
 
 /// The sidebar's tabs, set into the panel's top border (owner, round 7
 /// revision: "Just put it inside the top border and highligh the used
-/// one with color/bold"): `▸ by lang │ by type`, the active tab the
-/// accent colour in bold, the quiet one grey; the `▸` mark keeps the
-/// choice readable in a monochrome terminal. A `│` separates them on
+/// one with color/bold"; round 9: "The arrow should not be to the left
+/// of selected items if they are highlighted using color"): `by lang │
+/// by type`, the active tab the accent colour in bold, the quiet one
+/// grey — colour and weight are the only mark. A `│` separates them on
 /// the border line itself — the panel needs no row of its own for the
 /// tabs. The border is clickable: [`stats_hit`] resolves a press to a
 /// [`Hit::Tab`].
@@ -1498,22 +1500,22 @@ fn tab_strip(app: &App) -> Line<'static> {
         if i > 0 {
             spans.push(Span::styled(" │ ", th.muted()));
         }
-        let mark = if tab == active { "▸ " } else { "  " };
         let ink = if tab == active {
             th.accent().add_modifier(Modifier::BOLD)
         } else {
             th.muted()
         };
-        spans.push(Span::styled(format!("{mark}{}", tab.label()), ink));
+        spans.push(Span::styled(format!("  {}", tab.label()), ink));
     }
     Line::from(spans)
 }
 
 /// The sidebar column: the open tab's rows — languages on the Lang tab,
 /// kinds, languages or texts on by type (however deep its chain has
-/// stepped), or the text and its slices on a text page. `▸` marks the
-/// active row, the same mark the tab bar uses, so the choice survives a
-/// monochrome terminal. The label is padded to a fixed width and the
+/// stepped), or the text and its slices on a text page. The selected
+/// row is its kind's colour in bold — no `▸` (round 9, owner: "The
+/// arrow should not be to the left of selected items if they are
+/// highlighted using color"). The label is padded to a fixed width and the
 /// run count sits flush with the panel's right edge, so the counts form
 /// one right-aligned column. Rows wear the runs table's hues (round 5,
 /// owner: "all active menues should be color coded the same way the
@@ -1527,8 +1529,8 @@ fn tab_strip(app: &App) -> Line<'static> {
 /// border (round 7, [`tab_strip`]); the level title rides its bottom
 /// border, where the tabs can never crowd it out.
 fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
-    // The 40-column panel has 38 inner columns: one for the mark, one
-    // space, this label width, four for the count.
+    // The 40-column panel has 38 inner columns: two of padding, this
+    // label width, four for the count.
     const LABEL: usize = 32;
     let rows = app.selector_rows();
     let selected = app.selector_selected();
@@ -1542,7 +1544,6 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
         .enumerate()
         .map(|(i, (row, runs))| {
             let active = first + i == selected;
-            let glyph = if active { "▸" } else { " " };
             let base = match row {
                 SelectorRow::All => th.accent(),
                 SelectorRow::Kind(_) | SelectorRow::Lang(_) => th.table_tag(),
@@ -1567,7 +1568,7 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
                 SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
             };
             Line::from(vec![
-                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
+                Span::styled(format!("  {label:<LABEL$}"), ink),
                 Span::styled(format!("{runs:>4}"), dim),
             ])
         })
@@ -1635,10 +1636,7 @@ fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, it
             } else {
                 base
             };
-            Line::from(Span::styled(
-                format!(" {} {label}", if active { "▸" } else { " " }),
-                ink,
-            ))
+            Line::from(Span::styled(format!("   {label}"), ink))
         })
         .collect();
     let title = format!(" run {} · enter ", crate::stamp::stamp(finished_at));
@@ -2204,8 +2202,8 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),
         note("chart: dots are runs — up to a year · dates name the edges"),
-        note("tabs in the panel's border · click · alt←/→ hop · wheel scrolls"),
-        note("steps kinds ▸ languages ▸ texts · alt-enter/o down · root up"),
+        note("tabs in the panel's border · click · ←/→ switch · wheel scrolls"),
+        note("alt→/enter/o into a row · alt←/esc up · kinds ▸ langs ▸ texts"),
         note("alt↑/↓ rows · ↑/↓ runs · enter menus · crumbs stack pops"),
         note("menu: replay · text info · slice info · show text · show slice"),
         note("text page: text + slice rows — enter shows a slice · esc closes"),

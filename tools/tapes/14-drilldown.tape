@@ -7,7 +7,7 @@
 # tab on the Lang tab, steps into by type with `l` — its tabs inside
 # the sidebar's top border, the log's kinds below — menus the prose
 # run, jumps to the text's page via "text info" (which fills the chain
-# and shows it as `by type │ poetry │ English │ The Tyger`), and
+# and shows it as `By Type │ Poetry │ English │ The Tyger`), and
 # ends on the full-screen slice view. The Alt chords that drive the
 # sidebar rows cannot be sent by VHS (see tools/README.md), so every
 # move here is a plain key the app binds literally.
@@ -54,13 +54,14 @@ Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# The Lang tab: its tabs sit inside the sidebar's top border (`▸ by
-# lang │ by type`, the active tab bold in the accent), `all` and one row
+# The Lang tab: its tabs sit inside the sidebar's top border (`by lang
+# │ by type`, the active tab bold in the accent, the quiet one grey),
+# `all` and one row
 # per language, most-run first, the run counts flush in one right
 # column.
 Screenshot "target/screenshots/14-lang.png"
 
-# `l` steps into by type — the mark moves with the tab, the list shows
+# `l` steps into by type — the accent moves with the tab, the list shows
 # the log's kinds, and the language row is left behind (entering is
 # clean).
 Type "l"
@@ -78,7 +79,7 @@ Screenshot "target/screenshots/14-menu.png"
 
 # `j` Enter = "text info": not a view but a jump — the page of this
 # text with its whole chain filled from the id, the foot's escape
-# stack `» by type │ poetry │ English │ The Tyger`, its sidebar
+# stack `» By Type │ Poetry │ English │ The Tyger`, its sidebar
 # listing the text and its practiced slices.
 Type "j"
 Sleep 0.3s

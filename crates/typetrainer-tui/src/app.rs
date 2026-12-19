@@ -22,7 +22,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
-use crate::ui::short::{lang_name, short_lang};
+use crate::ui::short::{capitalize, lang_name, short_lang};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -1160,16 +1160,17 @@ impl App {
 
     /// The navigation bar at the foot of the Stats tab: the tab in view
     /// first, then the by-type chain it has stepped down (kind, then
-    /// language), then the open text page's name — human names through-
-    /// out (owner, 2026-12-19). It is also the escape stack — clicking
-    /// a crumb pops to it.
+    /// language), then the open text page's name — capitalized human
+    /// names throughout (owner, 2026-12-19: "Statistics", "By Type",
+    /// "Songs"). It is also the escape stack — clicking a crumb pops to
+    /// it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
         let tab = self.tab_in_view();
-        let mut out = vec![tab.label().to_owned()];
+        let mut out = vec![capitalize(tab.label())];
         if tab == SidebarTab::Type {
             if let Some(kind) = &self.stats_type.kind {
-                out.push(kind.clone());
+                out.push(capitalize(kind));
             }
             if let Some(lang) = &self.stats_type.lang {
                 out.push(lang_name(lang).to_owned());
@@ -1227,22 +1228,22 @@ impl App {
         self.stats_selected = 0;
     }
 
-    /// The *logical location* shown in the headline: `statistics > by
-    /// lang > English`, `statistics > by type > poetry > English > The
-    /// Tyger`, `statistics > by type > The Tyger > slice 0-11` — the
+    /// The *logical location* shown in the headline: `Statistics > By
+    /// lang > English`, `Statistics > By Type > Poetry > English > The
+    /// Tyger`, `Statistics > By Type > The Tyger > Slice 0-11` — the
     /// tab, the by-type chain, then the highlighted row or the open page
-    /// (and its slice), all in human names (owner, 2026-12-19). The run
-    /// menu is not a place, so it leaves the location at the page below;
-    /// replay and the text view append theirs. A plain label — escaping
-    /// is the bottom strip's job.
+    /// (and its slice), all capitalized and in human names (owner,
+    /// 2026-12-19). The run menu is not a place, so it leaves the
+    /// location at the page below; replay and the text view append
+    /// theirs. A plain label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
-        let mut parts = vec!["statistics".to_owned()];
+        let mut parts = vec!["Statistics".to_owned()];
         let tab = self.tab_in_view();
-        parts.push(tab.label().to_owned());
+        parts.push(capitalize(tab.label()));
         if tab == SidebarTab::Type {
             if let Some(kind) = &self.stats_type.kind {
-                parts.push(kind.clone());
+                parts.push(capitalize(kind));
             }
             if let Some(lang) = &self.stats_type.lang {
                 parts.push(lang_name(lang).to_owned());
@@ -1251,7 +1252,7 @@ impl App {
         if let Some((id, entry)) = self.stats_page() {
             parts.push(self.text_title(id));
             if let Some((start, len)) = self.text_slice(id, entry) {
-                parts.push(format!("slice {start}-{}", start + len));
+                parts.push(capitalize(&format!("slice {start}-{}", start + len)));
             }
         } else {
             match tab {
@@ -1276,8 +1277,8 @@ impl App {
             }
         }
         match self.nav.last() {
-            Some(Layer::Replay(_)) => parts.push("replay".to_owned()),
-            Some(Layer::Viewer { .. }) => parts.push("text".to_owned()),
+            Some(Layer::Replay(_)) => parts.push("Replay".to_owned()),
+            Some(Layer::Viewer { .. }) => parts.push("Text".to_owned()),
             _ => {}
         }
         parts
@@ -1460,7 +1461,7 @@ impl App {
 
     /// Text info / slice info: the stack collapses onto a by-type page of
     /// the run's text — the chain filled from its id so the page reads
-    /// `by type │ poetry │ English │ The Tyger` at the foot, the sidebar
+    /// `By Type │ Poetry │ English │ The Tyger` at the foot, the sidebar
     /// pointing at it, slice info with the run's slice row focused.
     fn show_info(&mut self, attempt: &Attempt, slice: bool) {
         let entry = if slice {
@@ -1569,9 +1570,9 @@ impl App {
     }
 
     /// Switch the sidebar to `tab` (a click on its tab in the border, or
-    /// `Alt+←/→`, round 5 revised by the owner 2026-12-19: the chords
-    /// *only* switch tabs now, the chain walks on plain `←/→`): a text
-    /// page belongs to the old list, so it closes first.
+    /// plain `←/→` / `h` / `l`, owner 2026-12-19 round 9: the plain
+    /// arrows *only* switch tabs, the Alt chords navigate inside the
+    /// menu): a text page belongs to the old list, so it closes first.
     fn select_tab(&mut self, tab: SidebarTab) {
         if self.sidebar_tab == tab {
             return;
@@ -1583,7 +1584,7 @@ impl App {
         self.stats_selected = 0;
     }
 
-    /// Step into the by-type tab (the Lang tab's plain `→`/`l` and opening
+    /// Step into the by-type tab (the Lang tab's `Alt+→` and opening
     /// a language row): the tab keeps whatever chain it left behind, and
     /// the Lang tab's language is *not* carried over as a scope (owner,
     /// round 6).
@@ -1592,7 +1593,7 @@ impl App {
         self.stats_selected = 0;
     }
 
-    /// `←` / `h` / root `Esc`: one step back (owner, round 6: "esc
+    /// `Alt+←` / root `Esc`: one step back (owner, round 6: "esc
     /// should go back"). Closes a text page, steps by type up one level
     /// of its chain (texts ▸ language ▸ kind), steps from by type to the
     /// Lang tab, or resets the Lang tab to `all`. `false` when already
@@ -1626,7 +1627,7 @@ impl App {
         }
     }
 
-    /// `→` / `l`: forward — the Lang tab enters by type (the language
+    /// `Alt+→`: forward — the Lang tab enters by type (the language
     /// row is not carried over as a scope, round 6); inside by type it
     /// opens the selected row, descending one level like `Enter`/`o`.
     fn sidebar_forward(&mut self) {
@@ -1758,8 +1759,9 @@ impl App {
 
     /// Stats tab keys: the tab shell (`Tab`, `?`, `q`) stays global, and
     /// the top stack layer owns everything else — `Esc` pops exactly one
-    /// layer, wherever it lands the same two lists answer: `Alt+←/→` hop
-    /// the sidebar tabs, `Alt+↑/↓` its rows, `↑/↓` the run list.
+    /// layer, wherever it lands the same two lists answer: plain `←/→`
+    /// switch the sidebar tabs, `Alt+←/→` walk the chain back and
+    /// forward, `Alt+↑/↓` its rows, `↑/↓` the run list.
     fn on_stats_key(&mut self, key: KeyEvent) {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match self.nav.last() {
@@ -1778,15 +1780,18 @@ impl App {
         }
     }
 
-    /// The sidebar's `Alt` chords (plan round 5, owner: "`Alt+Left Right`
-    /// swiches betwen them, `Alt+Up Downt` scrools them, `Alt+Enter`
-    /// opens selected row"; revised 2026-12-19: Left/Right *only* switch
-    /// tabs, and Enter on the root `all` row steps one level up): tabs,
-    /// rows, open.
+    /// The sidebar's `Alt` chords (plan round 5, revised 2026-12-19 by
+    /// the owner: "make alt arrows navigate inside the menu (together
+    /// with alt enter)"): `Alt+←` steps one place back, `Alt+→` goes
+    /// forward (the Lang tab enters by type, inside by type it opens the
+    /// highlighted row), `Alt+↑/↓` move the row, `Alt+Enter` opens it.
+    /// The tabs themselves switch on plain `←/→`.
     fn on_sidebar_alt(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Left => self.select_tab(SidebarTab::Lang),
-            KeyCode::Right => self.select_tab(SidebarTab::Type),
+            KeyCode::Left => {
+                self.sidebar_back();
+            }
+            KeyCode::Right => self.sidebar_forward(),
             KeyCode::Up => self.move_selector_row(1, false),
             KeyCode::Down => self.move_selector_row(1, true),
             KeyCode::PageUp => self.move_selector_row(10, false),
@@ -1819,7 +1824,7 @@ impl App {
     }
 
     /// The lists — sidebar tab or text page, same two lists everywhere:
-    /// `←/→` (`h`/`l`) walk the sidebar back and forward, `↑/↓` (`j`/`k`)
+    /// `←/→` (`h`/`l`) switch the sidebar tabs, `↑/↓` (`j`/`k`)
     /// the run list, `Enter` on a run opens its menu (on an empty list it
     /// opens the highlighted sidebar row), `o` always opens that row, and
     /// `Esc` steps back — leaving the tab once home.
@@ -1846,9 +1851,9 @@ impl App {
                 self.open_selector_row(row);
             }
             KeyCode::Left | KeyCode::Char('h') => {
-                self.sidebar_back();
+                self.select_tab(SidebarTab::Lang);
             }
-            KeyCode::Right | KeyCode::Char('l') => self.sidebar_forward(),
+            KeyCode::Right | KeyCode::Char('l') => self.select_tab(SidebarTab::Type),
             KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
             KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
             KeyCode::PageUp => self.move_stats_run(10, false),

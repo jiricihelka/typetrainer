@@ -1520,7 +1520,7 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     assert_eq!(scope_of(&app), "en");
     press(&mut app, KeyCode::Char('l'));
     assert_eq!(app.sidebar_tab, SidebarTab::Type);
-    assert_eq!(app.crumbs(), ["by type"], "the tab is the first crumb");
+    assert_eq!(app.crumbs(), ["By Type"], "the tab is the first crumb");
     assert_eq!(scope_of(&app), ALL_LANG, "entered unscoped");
     assert_eq!(app.stats_runs().len(), 2, "the view stays the whole log");
     // The kind rows scope the view; `o` descends into the kind, and the
@@ -1531,13 +1531,13 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     assert_eq!(app.stats_runs().len(), 1, "a kind row scopes the kind");
     press(&mut app, KeyCode::Char('o'));
     assert_eq!(app.type_level(), 1, "`o` descends one level");
-    assert_eq!(app.crumbs(), ["by type", "books"]);
+    assert_eq!(app.crumbs(), ["By Type", "Books"]);
     assert_eq!(scope_of(&app), "books", "the `all` row names its scope");
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "en", "the kind's languages");
     press(&mut app, KeyCode::Char('o'));
     assert_eq!(app.type_level(), 2);
-    assert_eq!(app.crumbs(), ["by type", "books", "English"]);
+    assert_eq!(app.crumbs(), ["By Type", "Books", "English"]);
     assert_eq!(scope_of(&app), "en", "the pair's `all` row again");
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "alice");
@@ -1552,7 +1552,7 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     );
     assert_eq!(
         app.crumbs(),
-        ["by type", "books", "English", "alice"],
+        ["By Type", "Books", "English", "alice"],
         "the page hangs under the chain"
     );
     // The page lists the text, then its slices — switching rows switches
@@ -1579,33 +1579,46 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
 }
 
 #[test]
-fn the_alt_arrows_only_switch_tabs_and_leave_the_chain_deep() {
-    // Owner, 2026-12-19: "Alt left right arrows should only switch the
-    // tab." The chain walks on plain keys; the chords just hop.
+fn the_alt_arrows_walk_the_chain_and_plain_arrows_hop_tabs() {
+    // Owner, 2026-12-19: "make alt arrows navigate inside the menu
+    // (together with alt enter) and switching between the tabs is just
+    // left right arrows".
     let mut app = app();
     app.attempts
         .push(stored_attempt("songs/en/love", 100, 40.0, Vec::new()));
     app.attempts
         .push(stored_attempt("books/en/alice", 101, 30.0, Vec::new()));
     app.screen = Screen::Stats;
-    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Right);
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Type,
+        "plain right opens the tab"
+    );
     press_alt(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('o'));
-    assert_eq!(app.type_level(), 1, "the chain is one level deep");
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(app.type_level(), 1, "alt+right opens the highlighted kind");
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(app.type_level(), 0, "alt+left steps back one level");
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Type,
+        "it never leaves the tab on the way"
+    );
     press_alt(&mut app, KeyCode::Left);
     assert_eq!(
         app.sidebar_tab,
         SidebarTab::Lang,
-        "alt+left lands on by lang"
+        "at the chain's root alt+left steps out"
     );
-    assert_eq!(app.type_level(), 1, "but the chain stayed deep");
-    press_alt(&mut app, KeyCode::Right);
-    assert_eq!(app.sidebar_tab, SidebarTab::Type, "alt+right comes back");
+    press(&mut app, KeyCode::Left);
     assert_eq!(
-        app.crumbs(),
-        ["by type", "books"],
-        "to the very level it left"
+        app.sidebar_tab,
+        SidebarTab::Lang,
+        "plain left is already home"
     );
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.sidebar_tab, SidebarTab::Type, "plain right comes back");
 }
 
 #[test]
@@ -1726,25 +1739,25 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    assert_eq!(app.location(), ["statistics", "by lang"]);
+    assert_eq!(app.location(), ["Statistics", "By Lang"]);
     app.stats_lang = 1; // the only language row
-    assert_eq!(app.location(), ["statistics", "by lang", "English"]);
+    assert_eq!(app.location(), ["Statistics", "By Lang", "English"]);
     app.stats_lang = 0;
     // By type spells its step-down chain into the location (round 6),
     // the highlighted row naming the scope one level below it.
     press(&mut app, KeyCode::Char('l'));
-    assert_eq!(app.location(), ["statistics", "by type"]);
+    assert_eq!(app.location(), ["Statistics", "By Type"]);
     app.stats_type.kind = Some("books".to_owned());
-    assert_eq!(app.location(), ["statistics", "by type", "books"]);
+    assert_eq!(app.location(), ["Statistics", "By Type", "Books"]);
     app.stats_type.lang = Some("en".to_owned());
     assert_eq!(
         app.location(),
-        ["statistics", "by type", "books", "English"]
+        ["Statistics", "By Type", "Books", "English"]
     );
     app.stats_type.sel[2] = 1; // the pair's only text
     assert_eq!(
         app.location(),
-        ["statistics", "by type", "books", "English", "one"]
+        ["Statistics", "By Type", "Books", "English", "one"]
     );
     // Its page hangs under the chain, slice focus and all.
     app.nav.push(Layer::Text {
@@ -1753,7 +1766,7 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     });
     assert_eq!(
         app.location(),
-        ["statistics", "by type", "books", "English", "one"]
+        ["Statistics", "By Type", "Books", "English", "one"]
     );
     if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
         *entry = 1;
@@ -1761,12 +1774,12 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     assert_eq!(
         app.location(),
         [
-            "statistics",
-            "by type",
-            "books",
+            "Statistics",
+            "By Type",
+            "Books",
             "English",
             "one",
-            "slice 0-11"
+            "Slice 0-11"
         ],
         "the focused slice belongs to the location"
     );
@@ -1777,14 +1790,14 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.sidebar_tab = SidebarTab::Lang;
     app.stats_type = TypeNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
-    assert_eq!(app.location(), ["statistics", "by lang"]);
+    assert_eq!(app.location(), ["Statistics", "By Lang"]);
     for _ in 0..3 {
         press(&mut app, KeyCode::Down); // to "show text"
     }
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.location(),
-        ["statistics", "by lang", "text"],
+        ["Statistics", "By Lang", "Text"],
         "the viewer is the text page"
     );
 }
@@ -1813,7 +1826,7 @@ fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
     );
     assert_eq!(
         app.crumbs(),
-        ["by type", "books", "English", "one"],
+        ["By Type", "Books", "English", "one"],
         "the info jump fills the chain from the run's id"
     );
     assert_eq!(
@@ -1855,7 +1868,7 @@ fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
     assert_eq!(text.as_deref(), Some("hello world"), "the installed text");
     assert_eq!(
         app.location().last().map(String::as_str),
-        Some("text"),
+        Some("Text"),
         "the navbar's place line names the view"
     );
     press(&mut app, KeyCode::Esc);

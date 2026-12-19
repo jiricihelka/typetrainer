@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 8 implemented 2026-12-19 (M18); rounds 1–8 await owner review + merge
+Status: round 9 implemented 2026-12-19 (M19); rounds 1–9 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -857,3 +857,38 @@ of stats, English instead of en, full names of texts from metadata)."
 the strings hold); the runs-table accent columns shift two cells
 right of the kind; the short-names test flips to `algorithms`
 visible; the manual's note assertion tracks the new help line.
+
+---
+
+# Round 9: marks gone, chords swapped, bars capitalized (owner, 2026-12-19)
+
+Three follow-ups, one round: "The arrow should not be to the left of
+selected items if they are highlighted using color."; "make alt arrows
+navigate inside the menu (together with alt enter) and switching
+between the tabs is just left right arrows"; "The texts on the nav bar
+should be capitilized (Statistics, Songs, By Type)".
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 19 | `▸` dropped from colour-highlighted selections; plain `←/→` switch tabs, `Alt+←/→` navigate the chain; `short::capitalize` for both bars; help, docs, tape, tests, gate | implemented 2026-12-19 |
+
+**Design.**
+
+- **Marks.** The `▸` became a blank padding column everywhere it
+  marked a *selected* item — shell tab bar, border tab strip, sidebar
+  rows, runs rows, run-menu items — so every column and click zone
+  kept its exact geometry (`TAB_COLS` stays 9). The f-screen cursor
+  `▸` stays: there it *is* the selection cue, not a duplicate of one.
+  Selected = the colour in bold; the strip tests now read the accent
+  cell, not the string.
+- **Chords** (the round-7 split reversed): plain `←/→`/`h`/`l` →
+  `select_tab` only; `Alt+←` → `sidebar_back`, `Alt+→` →
+  `sidebar_forward` (open the row, descend, step out at the root) —
+  the Alt family now navigates *inside* the menu alongside
+  `Alt+Enter`. Root `Esc` still steps back.
+- **Capitalized bars.** `short::capitalize` (first letter of every
+  word) decorates `crumbs()` and `location()`: `Statistics`, `By
+  Type`, `Books`, `Slice 0-11`, `Replay`/`Text`. Identifiers stay as
+  stored; the border tabs, table and titles print raw.

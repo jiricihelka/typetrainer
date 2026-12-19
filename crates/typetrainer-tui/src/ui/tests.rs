@@ -97,13 +97,13 @@ fn the_tab_bar_marks_the_active_tab_and_walks_with_tab() {
     let mut app = app_fixture();
     let rows = lines(&buffer(&app, 100, 20));
     let bar = rows[0].as_str();
-    assert!(bar.contains("▸practice"), "active tab:\n{bar}");
+    assert!(bar.contains(" practice "), "active tab:\n{bar}");
     assert!(bar.contains("typetrainer"), "the version rides the bar");
     app.on_key(KeyCode::Tab.into());
     assert_eq!(app.screen, Screen::Config);
     let rows = lines(&buffer(&app, 100, 20));
     let bar = rows[0].as_str();
-    assert!(bar.contains("▸config"), "the marker moves with the tab");
+    assert!(bar.contains(" config "), "the highlight moves with the tab");
     app.on_key(KeyCode::BackTab.into());
     assert_eq!(app.screen, Screen::Practice);
 }
@@ -139,6 +139,12 @@ fn typing_is_colored_per_character_and_the_cursor_leads() {
 /// The foreground a cell was painted with.
 fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
     buf[(x, y)].style().fg
+}
+
+/// Whether a cell was painted bold — since round 9 the weight alone
+/// tells the selected row, with the `▸` mark gone.
+fn bold(buf: &Buffer, x: u16, y: u16) -> bool {
+    buf[(x, y)].style().add_modifier.contains(Modifier::BOLD)
 }
 
 #[test]
@@ -854,15 +860,16 @@ fn stats_tab_shows_the_headline_and_the_languages() {
     let screen = render(&app);
     assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains("» statistics > by lang"),
+        screen.contains("» Statistics > By Lang"),
         "the location bar starts at the lang tab:\n{screen}"
     );
     assert!(
         screen.contains("· 32 runs"),
         "the stats line counts the scope:\n{screen}"
     );
+    let buf = buffer(&app, 100, 26);
     assert!(
-        screen.contains("▸ all"),
+        bold(&buf, 3, 6),
         "the whole log is the selected first row:\n{screen}"
     );
     assert!(
@@ -884,8 +891,12 @@ fn stats_tab_keys_walk_the_language_and_the_runs() {
     // English but one Czech run. `Alt+↑/↓` walk its rows (round 5).
     app.on_key(alt_key(KeyCode::Down));
     assert_eq!(scope_of(&app), "en");
-    let screen = render(&app);
-    assert!(screen.contains("▸ en"), "the mark follows:\n{screen}");
+    let buf = buffer(&app, 100, 26);
+    assert!(
+        bold(&buf, 3, 7),
+        "the weight follows the row:\n{}",
+        lines(&buf).join("\n")
+    );
     app.on_key(alt_key(KeyCode::Down));
     assert_eq!(scope_of(&app), "cs", "the one-run language comes last");
     app.on_key(alt_key(KeyCode::Up));
@@ -906,9 +917,9 @@ fn stats_tab_keys_walk_the_language_and_the_runs() {
     assert_eq!(scope_of(&app), "en", "the kind's languages");
     app.on_key(KeyCode::Down.into());
     assert_eq!(app.stats_selected, 1, "the run highlight walks the list");
-    app.on_key(KeyCode::Char('h').into());
-    assert_eq!(app.type_level(), 0, "`h` steps back up a level");
-    app.on_key(KeyCode::Char('h').into());
+    app.on_key(alt_key(KeyCode::Left));
+    assert_eq!(app.type_level(), 0, "`alt+←` steps back up a level");
+    app.on_key(alt_key(KeyCode::Left));
     assert_eq!(
         app.sidebar_tab,
         SidebarTab::Lang,
@@ -1280,8 +1291,8 @@ fn stats_run_list_shows_every_run_newest_first() {
         "the count rides the border:\n{screen}"
     );
     assert!(
-        screen.contains("▸ 2033-05-17 03:33"),
-        "newest first, with the year, highlighted:\n{screen}"
+        screen.contains("  2033-05-17 03:33"),
+        "newest first, with the year:\n{screen}"
     );
     for column in [
         "date", "lang", "kind", "text", "mode", "slice", "wpm", "acc",
@@ -1336,7 +1347,7 @@ fn the_text_column_fills_the_rest_of_the_row() {
         screen.contains("night-castle-a…"),
         "a long title reaches deep into the row before the ellipsis:\n{screen}"
     );
-    // Byte offsets would lie (`…` and `▸` are multibyte): compare columns
+    // Byte offsets would lie (`…` is multibyte): compare columns
     // as character counts.
     let whole_at = |needle: &str| {
         screen
@@ -1553,7 +1564,7 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» by lang"),
+        screen.contains("» By Lang"),
         "the navbar strip stays under it:\n{screen}"
     );
     assert_eq!(
@@ -1648,18 +1659,31 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
 #[test]
 fn the_strip_shows_both_tabs_and_a_press_switches_them() {
     let mut app = stats_app();
-    let screen = render(&app);
+    let buf = buffer(&app, 100, 26);
+    let screen = lines(&buf).join("\n");
     assert!(
-        screen.contains("▸ by lang │   by type"),
-        "the tabs sit in the sidebar's top border, the active tab marked:\n{screen}"
+        screen.contains("  by lang │   by type"),
+        "the tabs sit in the sidebar's top border:\n{screen}"
+    );
+    assert_eq!(
+        fg(&buf, 3, 5),
+        app.theme.accent().fg,
+        "the active tab wears the accent:\n{screen}"
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     app.on_hit(stats_hit(&app, area, (14, 5)));
     assert_eq!(app.sidebar_tab, SidebarTab::Type, "a press opens by type");
-    let screen = render(&app);
-    assert!(
-        screen.contains("by lang │ ▸ by type"),
-        "the mark moved with the tab:\n{screen}"
+    let buf = buffer(&app, 100, 26);
+    assert_eq!(
+        fg(&buf, 13, 5),
+        app.theme.accent().fg,
+        "the accent moved with the tab:\n{}",
+        lines(&buf).join("\n")
+    );
+    assert_eq!(
+        fg(&buf, 3, 5),
+        app.theme.muted().fg,
+        "the quiet tab turned grey"
     );
     // A text page belongs to the list that was open, so switching
     // closes it first.
@@ -1686,20 +1710,28 @@ fn the_sidebar_list_scrolls_like_the_run_list_when_it_overflows() {
         ));
     }
     app.sidebar_tab = SidebarTab::Type;
-    let top = render(&app);
-    assert!(top.contains("▸ all"), "the list starts at its head:\n{top}");
+    let buf = buffer(&app, 100, 26);
+    let top = lines(&buf).join("\n");
+    assert!(bold(&buf, 3, 6), "the list starts at its head:\n{top}");
     for _ in 0..30 {
         app.on_key(alt_key(KeyCode::Down));
     }
     let last = app.selector_rows().len() - 1;
     assert_eq!(app.selector_selected(), last, "the row clamps at the end");
-    let bottom = render(&app);
+    let buf = buffer(&app, 100, 26);
+    let bottom = lines(&buf).join("\n");
+    // `│  songs` — the sidebar's border then the row: the runs table
+    // below prints the same kind word.
+    let shown = lines(&buf)
+        .iter()
+        .position(|l| l.contains("│  songs"))
+        .expect("the tail row came into view");
     assert!(
-        bottom.contains("▸ songs"),
-        "the tail row came into view:\n{bottom}"
+        bold(&buf, 3, shown as u16),
+        "the tail row came into view, selected:\n{bottom}"
     );
     assert!(
-        !bottom.contains("books") && !bottom.contains("▸ all"),
+        !bottom.contains("books") && !bottom.contains("  all"),
         "and the head scrolled away:\n{bottom}"
     );
     // A press on a drawn row means the row the window shows there, not
@@ -1758,7 +1790,7 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
         "the footer carries the viewer's keys:\n{screen}"
     );
     assert!(
-        !screen.contains("▸ all") && !screen.contains("date"),
+        !screen.contains(" languages ") && !screen.contains("date"),
         "the replay is its own page: the stats list stays hidden:\n{screen}"
     );
     app.on_key(KeyCode::Char(' ').into());
@@ -1817,7 +1849,7 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the metadata line names author, year, licence, kind and tags:\n{screen}"
     );
     assert!(
-        screen.contains("» by lang"),
+        screen.contains("» By Lang"),
         "the navbar strip stays under the view:\n{screen}"
     );
     // Round 5: the view owns the whole empty part of the screen — head-
@@ -1828,7 +1860,7 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the view covers the headline too:\n{screen}"
     );
     assert!(
-        !screen.contains("▸ all") && !screen.contains("date"),
+        !screen.contains(" languages ") && !screen.contains("date"),
         "no selector, no runs heading:\n{screen}"
     );
     assert_eq!(
@@ -1848,11 +1880,11 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» statistics > by type > t"),
+        screen.contains("» Statistics > By Type > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» by type │ t"),
+        screen.contains("» By Type │ t"),
         "the bottom strip is the escape stack, pipes apart:\n{screen}"
     );
     assert!(
@@ -1861,7 +1893,7 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
          {screen}"
     );
     assert!(
-        screen.contains("▸ t") && screen.contains("0-11"),
+        screen.contains("  t") && screen.contains("0-11"),
         "the page lists the text, then its slices:\n{screen}"
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
@@ -1881,14 +1913,15 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
     // `l` from the Lang tab's `all` row opens by type at its root: the
     // log's kinds, the language left behind (round 6).
     app.on_key(KeyEvent::from(KeyCode::Char('l')));
-    let screen = render(&app);
+    let buf = buffer(&app, 100, 26);
+    let screen = lines(&buf).join("\n");
     assert!(
         screen.contains(" types "),
         "the column is titled by its level:\n{screen}"
     );
     assert!(
-        screen.contains("▸ all") && screen.contains("books") && screen.contains("songs"),
-        "the log's kinds are the rows:\n{screen}"
+        bold(&buf, 3, 6) && screen.contains("books") && screen.contains("songs"),
+        "the log's kinds are the rows, the `all` row selected:\n{screen}"
     );
     // One level down: the kind's languages, its `all` row named for it.
     app.stats_type.kind = Some("books".to_owned());
@@ -1897,12 +1930,12 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
         screen.contains(" books · languages "),
         "the title carries the chain:\n{screen}"
     );
-    assert!(screen.contains("▸ books"), "the `all` row names its scope");
+    assert!(screen.contains("  books"), "the `all` row names its scope");
     // And down again: the pair's texts.
     app.stats_type.lang = Some("en".to_owned());
     let screen = render(&app);
     assert!(screen.contains(" books·en · texts "), "title:\n{screen}");
-    assert!(screen.contains("▸ en"), "the `all` row named again");
+    assert!(screen.contains("  en"), "the `all` row named again");
     assert!(
         screen.contains(" t"),
         "the pair's texts are listed below it:\n{screen}"
@@ -1915,7 +1948,7 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
-        screen.contains("▸ replay"),
+        screen.contains("   replay"),
         "the first item is chosen:\n{screen}"
     );
     for item in ["text info", "slice info", "show text", "show slice"] {

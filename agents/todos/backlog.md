@@ -85,7 +85,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   ten wide (`short_kind` aliases only what will not fit), kind and
   text names print in full everywhere else (`App::text_title` = the
   metadata title, `short::lang_name` = English…), the crumb strip
-  joins with ` │ ` and the location line says `statistics` —
+  joins with ` │ ` and the location line says `statistics`; round 9 —
+  the `▸` marks left the colour-highlighted selections (shell tabs,
+  border tabs, sidebar, runs, menu; the f-screen cursor keeps its `▸`),
+  plain `←/→`/`h`/`l` only switch tabs while the Alt arrows navigate
+  inside the menu with `Alt+Enter`, and both bars print capitalized
+  names (`Statistics`, `By Type`, `Songs`) —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

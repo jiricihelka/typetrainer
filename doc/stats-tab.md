@@ -27,18 +27,18 @@ Two bars frame the screen. The one across the **top** is the *location*
 — the path in the menu tree, like an IDE's:
 
 ```text
-» statistics > by type > books > English > alice > slice 0-11
+» Statistics > By Type > Books > English > alice > Slice 0-11
 ```
 
 Under it rides the **EWPM** of exactly that scope, with the run count.
 The line at the **bottom**, just above the footer, is the *navigation
-bar*: its first element names the open sidebar tab — `by lang` or
-`by type` — followed by the step-down chain and the open page, e.g.
-`» by type │ books │ English │ alice` — separated by pipes, so it
-never reads like the arrowed location above it. Every entry is
-clickable and pops the stack to that depth: clicking a middle crumb
-closes the page and steps the chain back to it, clicking the tab crumb
-lands at the tab's root.
+bar*: its first element names the open sidebar tab — `By Lang` or
+`By Type` — followed by the step-down chain and the open page, e.g.
+`» By Type │ Books │ English │ alice` — capitalized, and separated by
+pipes, so it never reads like the arrowed location above it. Every
+entry is clickable and pops the stack to that depth: clicking a middle
+crumb closes the page and steps the chain back to it, clicking the tab
+crumb lands at the tab's root.
 `esc` steps back one place at a time too — page, then one chain level,
 then the tab, then the tab itself.
 
@@ -49,24 +49,27 @@ option, never out of everything at once.
 ## Reading the screen
 
 - **The sidebar** (left): its tabs sit *inside* the panel's top border
-  — `▸ by lang │ by type` — the active tab bold in the accent colour,
-  the quiet one grey. Click a tab on the border, or `Alt+←/→` to
-  switch (the chords only hop between tabs; the chain walks on plain
-  `←/→`). The **by lang** tab lists `all` and one row per language
-  (most-run first). The **by type** tab *steps down* the log: kinds
-  first, `Alt+Enter` (or `o`, or a click) opens a kind and lists its
-  languages, opening a language lists their texts, opening a text opens
-  its page — and the root `all` row answers the same keys by stepping
-  one category *up*. Each level remembers its own highlighted row, entering by
-  type from the lang tab starts clean at the kinds, and `←`/`esc` steps
-  one level back. The row's scope is the run list's scope at every
-  level. More rows than the panel can show scroll their window, `Alt+↑/↓`
-  walking past the end and the wheel over the sidebar scrolling it — the
+  — `by lang │ by type` — told apart by colour alone: the active tab
+  bold in the accent, the quiet one grey (no arrow mark next to
+  highlighted selections). Click a tab on the border, or `←/→`
+  (`h`/`l`) to switch. Inside a tab the **Alt chords navigate**:
+  `Alt+→`, `Alt+Enter` (or `o`, or a click) open the highlighted row,
+  `Alt+←` steps one place back, `Alt+↑/↓` move the row. The **by
+  lang** tab lists `all` and one row per language (most-run first).
+  The **by type** tab *steps down* the log: kinds
+  first, opening a kind lists its languages, opening a language lists
+  their texts, opening a text opens its page — and the root `all` row
+  answers the same keys by stepping one category *up*. Each level
+  remembers its own highlighted row, entering by type from the lang tab
+  starts clean at the kinds, and `Alt+←`/`esc` steps one level back.
+  The row's scope is the run list's scope at every level. More rows
+  than the panel can show scroll their window, `Alt+↑/↓` walking past
+  the end and the wheel over the sidebar scrolling it — the
   same way the run list scrolls. The run count on each row sits flush
   with the panel's right edge, so the numbers form one column. The rows
   wear the runs table's hues — kinds and languages the tag sage, slices
   the slice rose, `all` the accent, texts the plain ink, counts quiet
-  grey.
+  grey; the selected row is its colour in bold.
 - **The chart** (top right): one dot per finished run of the scope, at
   its moment and its speed — dots only, nothing drawn through them.
   Two dates under the plot name the window's ends, the left one at the

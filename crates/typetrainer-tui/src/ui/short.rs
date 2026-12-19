@@ -54,6 +54,21 @@ pub fn lang_name(lang: &str) -> &str {
     }
 }
 
+/// Upper-case first letter of every word for the navigation bars
+/// (owner, 2026-12-19: "the texts on the nav bar should be capitilized"
+/// — `Statistics`, `Songs`, `By Type`). The identifiers themselves stay
+/// as stored; only their display in the bars changes.
+#[must_use]
+pub fn capitalize(text: &str) -> String {
+    text.split(' ')
+        .map(|word| match word.chars().next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), &word[first.len_utf8()..]),
+            None => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +89,8 @@ mod tests {
         assert_eq!(short_kind("algorithms"), "algorithms");
         assert_eq!(lang_name("en"), "English");
         assert_eq!(lang_name("konradd"), "konradd");
+        assert_eq!(capitalize("by type"), "By Type");
+        assert_eq!(capitalize("songs"), "Songs");
+        assert_eq!(capitalize(""), "");
     }
 }

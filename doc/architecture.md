@@ -73,14 +73,14 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     keystroke replay and the plain text viewer each push a layer, `esc`
     pops exactly one. Below the stack sit **two sidebar tabs** —
     by lang and by type, switched by the tabs in the panel's top border
-    or `Alt+←/→` —
+    or plain `←/→` (the Alt chords navigate inside the list) —
     where by type *steps down* a chain (`stats_type`: kinds ▸
     languages ▸ texts, one remembered row per level); the open page (or
     the highlighted row) scopes the chart and the run list. The event loop feeds the
     replay a frame-derived `dt`;
     leaving the tab drops the whole stack.
-  - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
-    alone), rounded panels with a stats row (dim labels, bold values) and a
+  - `ui` — stateless draw: a tab bar (active tab bold in the accent,
+    no glyph), rounded panels with a stats row (dim labels, bold values) and a
     `Gauge` progress bar, and one footer on every tab — key caps
     (`[esc] config`) on the left, run status on the right. No colour is named
     outside `ui::theme`: the palette is resolved once at startup into **role**
@@ -100,7 +100,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    a location line (`» statistics > by type > …`, human names) over the
+    a location line (`» Statistics > By Type > …`, capitalized human
+    names) over the
     scoped EWPM with a
     clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
     a sidebar whose top border carries the tabs (by lang │ by type,
@@ -199,10 +200,11 @@ through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
 `s` stats (tab: the sidebar tabs in the panel border switch
-`by lang` · `by type`, `Alt+←/→` only hops tabs; by type steps kinds ▸
-languages ▸ texts — `Alt+↑/↓` moves the row, `Alt+Enter`/`o` descends,
-or steps up on the root row (a text opens its page, a slice opens
-the view), `←/→` step back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
+`by lang` · `by type` — plain `←/→`/`h`/`l` hop tabs; inside a tab the
+Alt chords navigate: `Alt+↑/↓` moves the row, `Alt+→`/`Alt+Enter`/`o`
+descends the kinds ▸
+languages ▸ texts chain (or steps up on the root row — a text opens its page, a slice opens
+the view), `Alt+←` steps one place back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
 info · show text · show slice — ·
 `space` play/pause, `-`/`+` speed in a replay; clicks and the wheel work
 here only · `esc` pops one layer, `esc` at the root is back to typing) ·
