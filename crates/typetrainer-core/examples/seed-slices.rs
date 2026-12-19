@@ -187,12 +187,10 @@ impl Node {
 fn tree_for(category: &str, text: &[char]) -> Vec<Node> {
     let stanzas = paragraphs(text);
     match category {
-        "songs" => named_leaves(text, &stanzas, &|i, repeated| {
-            if repeated {
-                "Chorus".to_owned()
-            } else {
-                format!("Verse {i}")
-            }
+        "songs" => named_leaves(text, &stanzas, &|i, chorus| match chorus {
+            Some(0) => "Chorus".to_owned(),
+            Some(g) => format!("Chorus {}", g + 1),
+            None => format!("Verse {i}"),
         }),
         "poetry" => named_leaves(text, &stanzas, &|i, _| format!("Stanza {i}")),
         "books" => book_tree(text, &stanzas),
@@ -228,35 +226,44 @@ fn trim_span(text: &[char], from: usize, to: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-/// One leaf per paragraph; `name(ordinal, repeated)` supplies the
-/// label. Songs detect a repeated stanza (whitespace- and case-insensitive)
-/// as a chorus and pass `repeated = true` for every copy of it.
+/// One leaf per paragraph; `name(ordinal, chorus)` supplies the label.
+/// A stanza that repeats (whitespace- and case-insensitively) is given
+/// its repeat group's index — songs name the groups `Chorus`, `Chorus 2`,
+/// … in order of first appearance, so equal names always carry equal
+/// text and two different refrains never share a name.
 fn named_leaves(
     text: &[char],
     stanzas: &[(usize, usize)],
-    name: &dyn Fn(usize, bool) -> String,
+    name: &dyn Fn(usize, Option<usize>) -> String,
 ) -> Vec<Node> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for &(s, e) in stanzas {
         *counts.entry(normalize(&text[s..e])).or_insert(0) += 1;
+    }
+    let mut refrains: HashMap<String, usize> = HashMap::new();
+    for &(s, e) in stanzas {
+        let key = normalize(&text[s..e]);
+        if counts.get(&key).is_some_and(|n| *n > 1) {
+            let next = refrains.len();
+            refrains.entry(key).or_insert(next);
+        }
     }
     let mut ordinal = 0_usize;
     let mut used = HashSet::new();
     stanzas
         .iter()
         .map(|&(start, end)| {
-            let repeated = counts
-                .get(&normalize(&text[start..end]))
-                .is_some_and(|n| *n > 1);
-            if !repeated {
+            let key = normalize(&text[start..end]);
+            let refrain = refrains.get(&key).copied();
+            if refrain.is_none() {
                 ordinal += 1;
             }
-            let label = name(ordinal, repeated);
+            let label = name(ordinal, refrain);
             Node::Leaf {
-                // Every copy of a repeated stanza shares one name, so
-                // choruses are never numbered apart; generated labels
-                // are unique by construction, banners are not.
-                name: if repeated {
+                // Every copy of one refrain group shares its name, so
+                // choruses are never numbered apart per copy; generated
+                // labels are unique by construction, banners are not.
+                name: if refrain.is_some() {
                     label
                 } else {
                     unique(&label, &mut used)
