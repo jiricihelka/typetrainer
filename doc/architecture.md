@@ -72,8 +72,10 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     (`nav`): the text page, the run menu, the
     keystroke replay and the plain text viewer each push a layer, `esc`
     pops exactly one. Below the stack sit **two sidebar tabs** —
-    by lang and texts, switched by `Alt+←/→` — and the open page (or
-    tab) scopes the chart and the run list. The event loop feeds the
+    by lang and by type, switched by a clickable strip or `Alt+←/→` —
+    where by type *steps down* a chain (`stats_type`: kinds ▸
+    languages ▸ texts, one remembered row per level); the open page (or
+    the highlighted row) scopes the chart and the run list. The event loop feeds the
     replay a frame-derived `dt`;
     leaving the tab drops the whole stack.
   - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
@@ -97,9 +99,10 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    a location line (`» stats > texts > …`) over the scoped EWPM with a
-    clickable navigation bar (the open tab, then the page) at the foot,
-    a two-tab sidebar (by lang · texts, colour-coded
+    a location line (`» stats > by type > …`) over the scoped EWPM with a
+    clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
+    a sidebar led by a clickable tab strip (by lang · by type, its
+    windowed list scrolling like the run list, rows colour-coded
     with the table's hues),
     a chart whose window is up to a year
     stretched down to the data's span while young (run dots only, its two
@@ -113,8 +116,9 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     region while open
     (`doc/stats-tab.md`) — and is the only tab
     that honours the mouse (`ui::stats_hit` shares its layout so a click
-    hits what was drawn — navigation-bar crumbs, sidebar rows, runs, menu
-    items);
+    hits what was drawn — navigation-bar crumbs, the sidebar's tab
+    strip, sidebar rows, runs, menu items — and `ui::stats_wheel`
+    scrolls whatever list the pointer is over);
     overlays (all tested via `TestBackend`).
 
 ## Data and profiles
@@ -191,10 +195,10 @@ the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats (tab: `Alt+←/→` switch the by lang · texts sidebar tabs,
-`Alt+↑/↓` its rows, `Alt+Enter` opens the row — a language scopes the
-texts tab, a text opens its page, a slice opens the view — · `←/→` step
-back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
+`s` stats (tab: the sidebar strip switches `by lang` · `by type`, or
+`Alt+←/→`; by type steps kinds ▸ languages ▸ texts — `Alt+↑/↓` moves
+the row, `Alt+Enter`/`o` descends (a text opens its page, a slice opens
+the view), `←/→` step back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
 info · show text · show slice — ·
 `space` play/pause, `-`/`+` speed in a replay; clicks and the wheel work
 here only · `esc` pops one layer, `esc` at the root is back to typing) ·

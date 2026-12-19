@@ -35,7 +35,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
 use crate::app::{
     ALL_LANG, App, DraftPanel, Hit, Layer, MENU_ITEMS, Overlay, Played, Replay, Screen,
-    SelectorRow, YEAR_SECS,
+    SelectorRow, SidebarTab, YEAR_SECS,
 };
 use crate::ui::short::{short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -941,7 +941,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
         }
         _ => {
             frame.render_widget(headline_panel(app), rects.headline);
-            frame.render_widget(selector_panel(app), rects.languages);
+            frame.render_widget(selector_panel(app, rects.languages.height), rects.languages);
             render_year_chart(frame, app, rects.chart);
             frame.render_widget(
                 runs_panel(app, rects.runs.height, rects.runs.width),
@@ -1294,10 +1294,24 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
         }
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
         Some(Layer::Text { .. }) | None => {
-            if let Some(row) = row_in(rects.languages, at)
-                && row < app.selector_rows().len()
-            {
-                return Hit::Selector(row);
+            if let Some(row) = row_in(rects.languages, at) {
+                // The strip is the panel's first inner line; the rows
+                // under it are the list's window, so the hit adds the
+                // window's offset the same way the renderer does.
+                if row == 0 {
+                    let col = usize::from(at.0).saturating_sub(usize::from(rects.languages.x) + 1);
+                    return strip_tab_at(col);
+                }
+                let (first, count) = list_window(
+                    app.selector_rows().len(),
+                    rects.languages.height.saturating_sub(3),
+                    app.selector_selected(),
+                );
+                let row = row - 1;
+                if row < count {
+                    return Hit::Selector(first + row);
+                }
+                return Hit::Nothing;
             }
             if let Some(row) = row_in(rects.runs, at) {
                 // The panel's first inner line is the column heading, not a run.
@@ -1317,6 +1331,38 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
             }
             Hit::Nothing
         }
+    }
+}
+
+/// Which tab the tab-strip column `col` (relative to the sidebar panel's
+/// inner left edge) names: `▸ by lang` is nine columns (the mark and its
+/// space, then the seven-letter label), then the three-wide `│`, then
+/// `▸ by type`. The gap between the labels answers to nothing.
+fn strip_tab_at(col: usize) -> Hit {
+    if col < 9 {
+        Hit::Tab(SidebarTab::Lang)
+    } else if col >= 12 {
+        Hit::Tab(SidebarTab::Type)
+    } else {
+        Hit::Nothing
+    }
+}
+
+/// The wheel over the Stats tab at `at` (round 6, owner: "Scrolling past
+/// the end should scroll the bar just like the row"): over the sidebar's
+/// list rows it moves the sidebar's highlighted row one step — the row's
+/// window follows it, centring the highlight like the run list's does.
+/// Everywhere else the wheel does what it did before ([`App::on_scroll`]:
+/// menu item, viewer lines, run list); a floating menu or viewer covers
+/// the sidebar, so there it always falls back.
+pub(crate) fn stats_wheel(app: &mut App, area: Rect, at: (u16, u16), up: bool) {
+    let over_sidebar = app.screen == Screen::Stats
+        && matches!(app.top_layer(), Some(Layer::Text { .. }) | None)
+        && row_in(stats_layout(shell_rows(area)[1]).languages, at).is_some_and(|row| row > 0);
+    if over_sidebar {
+        app.move_selector_row(1, !up);
+    } else {
+        app.on_scroll(up);
     }
 }
 
@@ -1432,16 +1478,47 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     Paragraph::new(Line::from(trail))
 }
 
-/// The sidebar column: the open tab's rows — languages on the Lang tab,
-/// texts on the Texts tab, or the text and its slices on a text page.
-/// `▸` marks the active row, the same mark the tab bar uses, so the
-/// choice survives a monochrome terminal. The label is padded to a fixed
-/// width and the run count sits flush with the panel's right edge, so the
-/// counts form one right-aligned column. Rows wear the runs table's hues
-/// (round 5, owner: "all active menues should be color coded the same way
-/// the table of runs is"): languages the tag sage, slices the slice rose,
-/// `all` the accent, texts the plain ink.
-fn selector_panel(app: &App) -> Paragraph<'static> {
+/// The sidebar's first inner line: the tab strip (round 6, owner: "the
+/// tabs that are available should show at the top of the left bar").
+/// `▸` marks the active tab in bold — the same mark the top tab bar and
+/// the rows use — the inactive tab stays quiet; a quiet `│` separates
+/// them. The strip is clickable: [`stats_hit`] resolves a press on it to
+/// a [`Hit::Tab`].
+fn tab_strip(app: &App) -> Line<'static> {
+    let th = &app.theme;
+    let active = app.tab_in_view();
+    let mut spans = Vec::new();
+    for (i, tab) in [SidebarTab::Lang, SidebarTab::Type].into_iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" │ ", th.muted()));
+        }
+        let mark = if tab == active { "▸ " } else { "  " };
+        let ink = if tab == active {
+            th.text().add_modifier(Modifier::BOLD)
+        } else {
+            th.muted()
+        };
+        spans.push(Span::styled(format!("{mark}{}", tab.label()), ink));
+    }
+    Line::from(spans)
+}
+
+/// The sidebar column: the tab strip, then its active tab's rows —
+/// languages on the Lang tab, kinds, languages or texts on by type
+/// (however deep its chain has stepped), or the text and its slices on
+/// a text page. `▸` marks the active row, the same mark the tab bar
+/// uses, so the choice survives a monochrome terminal. The label is
+/// padded to a fixed width and the run count sits flush with the
+/// panel's right edge, so the counts form one right-aligned column.
+/// Rows wear the runs table's hues (round 5, owner: "all active menues
+/// should be color coded the same way the table of runs is"): kinds and
+/// languages the tag sage, slices the slice rose, `all` the accent,
+/// texts the plain ink. More rows than the panel can show scroll their
+/// window like the run list (round 6, owner: "Scrolling past the end
+/// should scroll the bar just like the row") — the window is computed
+/// here and re-computed by [`stats_hit`], which slices instead of
+/// scrolling a `Paragraph` so the two can never drift.
+fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
     // The 40-column panel has 38 inner columns: one for the mark, one
     // space, this label width, four for the count.
     const LABEL: usize = 32;
@@ -1449,49 +1526,68 @@ fn selector_panel(app: &App) -> Paragraph<'static> {
     let selected = app.selector_selected();
     let th = &app.theme;
     let dim = th.muted();
-    let lines: Vec<Line<'static>> = rows
-        .iter()
-        .enumerate()
-        .map(|(i, (row, runs))| {
-            let active = i == selected;
-            let glyph = if active { "▸" } else { " " };
-            let base = match row {
-                SelectorRow::All => th.accent(),
-                SelectorRow::Lang(_) => th.table_tag(),
-                SelectorRow::Text(_) => th.text(),
-                SelectorRow::Slice(..) => th.table_slice(),
-            };
-            let ink = if active {
-                base.add_modifier(Modifier::BOLD)
-            } else {
-                base
-            };
-            let label = match row {
-                // The Texts tab's `all` row is the scope itself, so it
-                // wears the scope's name.
-                SelectorRow::All => app
-                    .texts_scope()
-                    .map_or(ALL_LANG.to_owned(), |l| short_lang(l).to_owned()),
-                SelectorRow::Lang(l) => short_lang(l).to_owned(),
-                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), LABEL),
-                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
-            };
-            Line::from(vec![
-                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
-                Span::styled(format!("{runs:>4}"), dim),
-            ])
-        })
-        .collect();
+    // The border costs two rows, the strip one; what is left shows the
+    // list through its window.
+    let (first, count) = list_window(rows.len(), height.saturating_sub(3), selected);
+    let mut lines = vec![tab_strip(app)];
+    lines.extend(
+        rows[first..first + count]
+            .iter()
+            .enumerate()
+            .map(|(i, (row, runs))| {
+                let active = first + i == selected;
+                let glyph = if active { "▸" } else { " " };
+                let base = match row {
+                    SelectorRow::All => th.accent(),
+                    SelectorRow::Kind(_) | SelectorRow::Lang(_) => th.table_tag(),
+                    SelectorRow::Text(_) => th.text(),
+                    SelectorRow::Slice(..) => th.table_slice(),
+                };
+                let ink = if active {
+                    base.add_modifier(Modifier::BOLD)
+                } else {
+                    base
+                };
+                let label = match row {
+                    // The `all` row is the scope itself, so it wears
+                    // the scope's name: `all`, the kind, the language.
+                    SelectorRow::All => match app.sidebar_tab {
+                        SidebarTab::Lang => ALL_LANG.to_owned(),
+                        SidebarTab::Type => app.all_label(),
+                    },
+                    SelectorRow::Kind(k) => short_kind(k).to_owned(),
+                    SelectorRow::Lang(l) => short_lang(l).to_owned(),
+                    SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), LABEL),
+                    SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
+                };
+                Line::from(vec![
+                    Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
+                    Span::styled(format!("{runs:>4}"), dim),
+                ])
+            }),
+    );
     Paragraph::new(lines).block(panel(app).title(selector_title(app)))
 }
 
-/// The sidebar panel's title: the tab in view, or the text whose page is
-/// open. The tab label is also the navigation bar's first crumb, which is
-/// what toggles the two tabs.
+/// The sidebar panel's title: where in the list you are — the Lang tab
+/// lists languages, by type names its chain (`types`, then the kind's
+/// languages, then the pair's texts), a page names its text.
 fn selector_title(app: &App) -> String {
     match app.stats_page() {
         Some((id, _)) => format!(" {} · entries ", title_of(id)),
-        None => format!(" {} ", app.sidebar_tab.label()),
+        None => match app.sidebar_tab {
+            SidebarTab::Lang => " languages ".to_owned(),
+            SidebarTab::Type => match (
+                app.stats_type.kind.as_deref(),
+                app.stats_type.lang.as_deref(),
+            ) {
+                (None, _) => " types ".to_owned(),
+                (Some(kind), None) => format!(" {} · languages ", short_kind(kind)),
+                (Some(kind), Some(lang)) => {
+                    format!(" {}·{} · texts ", short_kind(kind), short_lang(lang))
+                }
+            },
+        },
     }
 }
 
@@ -2100,9 +2196,9 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),
         note("chart: dots are runs — up to a year · dates name the edges"),
-        note("top » stats > … says where you are · bottom stack pops on click"),
-        note("alt←/→ sidebar tabs · alt↑/↓ rows · alt-enter opens the row"),
-        note("←/→ steps back · ↑/↓ runs · enter menus a run · o opens the row"),
+        note("strip: by lang · by type — click · alt←/→ · wheel scrolls"),
+        note("steps kinds ▸ languages ▸ texts · alt-enter/o down · ←/→ up"),
+        note("alt↑/↓ rows · ↑/↓ runs · enter menus · crumbs stack pops"),
         note("menu: replay · text info · slice info · show text · show slice"),
         note("text page: text + slice rows — enter shows a slice · esc closes"),
         note("runs table: text fills the width · colours split the columns"),

@@ -70,7 +70,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   `series::texts_by` rollups, short names in table + sidebar
   (`js · py · algo · wiki`), sidebar + run menu wear the table hues,
   replay/view fill headline→navbar, chart plot fixed whatever the WPM
-  digits) —
+  digits; round 6 — clickable tab strip atop the sidebar (`Hit::Tab`
+  closes a page first), the sidebar list windowed and scrolling like the
+  run list incl. the wheel over it (`ui::stats_wheel`), and the Texts
+  tab renamed `by type`, stepping down kinds ▸ languages ▸ texts
+  (`TypeNav` chain with a remembered row per level, crumbs/location
+  over the chain, info jumps fill it from the run's id, entering is
+  unscoped) —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

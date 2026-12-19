@@ -27,16 +27,18 @@ Two bars frame the screen. The one across the **top** is the *location*
 — the path in the menu tree, like an IDE's:
 
 ```text
-» stats > texts > alice > slice 0-11
+» stats > by type > books > en > alice > slice 0-11
 ```
 
 Under it rides the **EWPM** of exactly that scope, with the run count.
 The line at the **bottom**, just above the footer, is the *navigation
 bar*: its first element names the open sidebar tab — `by lang` or
-`texts` — and a second entry appears while a text page is open, e.g.
-`» texts > alice`. Every entry is clickable: clicking the tab entry
-closes the page and steps to the tab's root. `esc` steps back one
-place at a time too — page, then scope, then tab, then the tab itself.
+`by type` — followed by the step-down chain and the open page, e.g.
+`» by type > books > en > alice`. Every entry is clickable and pops the
+stack to that depth: clicking a middle crumb closes the page and steps
+the chain back to it, clicking the tab crumb lands at the tab's root.
+`esc` steps back one place at a time too — page, then one chain level,
+then the tab, then the tab itself.
 
 The whole tab is a **stack**: menus and views push a layer on top of
 the page below, and `esc` pops exactly one layer — back to the previous
@@ -44,17 +46,22 @@ option, never out of everything at once.
 
 ## Reading the screen
 
-- **The sidebar** (left): two tabs switched by `Alt+←/→` (or plain
-  `←/→`, `h`/`l`). The **by lang** tab lists `all` and one row per
-  language (most-run first); the **texts** tab lists `all` and the
-  texts of the scope — the whole log, or the language you opened the
-  tab from. `Alt+↑/↓` moves the highlighted row, `Alt+Enter` (or `o`)
-  opens it: a language hands over to the texts tab scoped to it, a text
-  opens its page, a slice opens the text view. Each tab keeps its own
-  selection. The run count on each row sits flush with the panel's
-  right edge, so the numbers form one column. The rows wear the runs
-  table's hues — languages the tag sage, slices the slice rose, `all`
-  the accent, counts quiet grey.
+- **The sidebar** (left): its first line is a **tab strip**, `▸ by lang
+  │ by type` — click a tab, or `Alt+←/→` (or plain `←/→`, `h`/`l`) to
+  switch. The **by lang** tab lists `all` and one row per language
+  (most-run first). The **by type** tab *steps down* the log: kinds
+  first, `Alt+Enter` (or `o`, or a click) opens a kind and lists its
+  languages, opening a language lists their texts, opening a text opens
+  its page. Each level remembers its own highlighted row, entering by
+  type from the lang tab starts clean at the kinds, and `←`/`esc` steps
+  one level back. The row's scope is the run list's scope at every
+  level. More rows than the panel can show scroll their window, `Alt+↑/↓`
+  walking past the end and the wheel over the sidebar scrolling it — the
+  same way the run list scrolls. The run count on each row sits flush
+  with the panel's right edge, so the numbers form one column. The rows
+  wear the runs table's hues — kinds and languages the tag sage, slices
+  the slice rose, `all` the accent, texts the plain ink, counts quiet
+  grey.
 - **The chart** (top right): one dot per finished run of the scope, at
   its moment and its speed — dots only, nothing drawn through them.
   Two dates under the plot name the window's ends, the left one at the
@@ -96,8 +103,9 @@ against it, colour-coded like the table its run came from (the info
 jumps in the date blue, the views in the tag sage):
 
 - **replay** — see below.
-- **text info** — leaves the menu and moves the sidebar: the texts tab,
-  this text's page.
+- **text info** — leaves the menu and moves the sidebar: the by-type
+  page of this text, its chain (`by type > kind > language`) filled
+  from the text's id so the location reads in full.
 - **slice info** — the same page, focused on that run's slice row.
 - **show text** / **show slice** — the text itself, wrapped to the
   panel, the practiced range in reading ink and the rest dimmed; `↑/↓`
@@ -127,6 +135,8 @@ drawn behind them, and only the navigation bar at the bottom stays lit
 and clickable the whole time.
 
 The mouse is honoured only on this tab: clicks pick navigation-bar
-entries, sidebar rows and runs (a run click opens its menu), the menu's
-items answer clicks too, and the wheel scrolls the list, the viewer or
-the menu; everywhere else clicks pass through to the terminal as usual.
+entries, the sidebar's tab strip, sidebar rows and runs (a run click
+opens its menu), the menu's items answer clicks too; the wheel follows
+the pointer — over the sidebar it scrolls that list, otherwise the run
+list, the viewer or the menu; everywhere else clicks pass through to the
+terminal as usual.

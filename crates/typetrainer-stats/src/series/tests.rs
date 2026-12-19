@@ -156,7 +156,7 @@ fn the_rollups_group_by_id_segments() {
     );
     assert_eq!(category_of("/x"), NO_CATEGORY);
     assert_eq!(
-        texts_by(&log, None),
+        texts_by(&log, None, None),
         vec![
             ("books/en/alice".to_owned(), 1),
             ("mystery".to_owned(), 1),
@@ -166,10 +166,29 @@ fn the_rollups_group_by_id_segments() {
         "every text of the log, sorted by id, with run counts"
     );
     assert_eq!(
-        texts_by(&log, Some("de")),
+        texts_by(&log, None, Some("de")),
         vec![("songs/de/lied".to_owned(), 1)],
         "a language lists only its own texts, whole ids and counts"
     );
-    let german_books = texts_by(&log, Some("cs"));
-    assert!(german_books.is_empty(), "no Czech runs: {german_books:?}");
+    assert_eq!(
+        texts_by(&log, Some("songs"), Some("en")),
+        vec![("songs/en/love".to_owned(), 2)],
+        "kind and language together name the by-type tab's third level"
+    );
+    let czech = texts_by(&log, Some("books"), Some("cs"));
+    assert!(czech.is_empty(), "no Czech runs: {czech:?}");
+    assert_eq!(
+        kinds(&log),
+        vec![
+            ("songs".to_owned(), 3),
+            ("books".to_owned(), 1),
+            ("mystery".to_owned(), 1),
+        ],
+        "kinds most-run first, ties by name"
+    );
+    assert_eq!(
+        languages_in(&log, "songs"),
+        vec![("en".to_owned(), 2), ("de".to_owned(), 1)],
+        "only the kind's languages, most-run first"
+    );
 }

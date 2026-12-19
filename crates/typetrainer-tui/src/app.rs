@@ -22,6 +22,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
+use crate::ui::short::{short_kind, short_lang};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -127,6 +128,9 @@ pub enum Hit {
     Run(usize),
     /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
+    /// One of the sidebar's tab strip tabs (round 6): switch the list it
+    /// shows, closing a text page first.
+    Tab(SidebarTab),
     /// The run menu's item `n` while the menu is up.
     MenuItem(usize),
     /// A press anywhere else while the run menu floats — it pops the menu.
@@ -137,27 +141,48 @@ pub enum Hit {
 
 /// Which of the two sidebar tabs the Stats tab shows (plan round 5, owner:
 /// "the sidebar should have two options, the first one is by language and
-/// the second is by texts"). The tab is an applied scope, not a view
-/// filter: the Lang tab scopes everything to the selected language, the
-/// Texts tab lists the texts of the current scope.
+/// the second is by texts"; round 6 renamed the second to *by type* and
+/// made it step down kinds ▸ languages ▸ texts). The tab is an applied
+/// scope, not a view filter: the Lang tab scopes everything to the
+/// selected language, the by-type tab to its chain plus the highlighted
+/// row.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
     /// The languages of the log, `all` first.
     #[default]
     Lang,
-    /// The texts of the log (or of the language the tab was entered from).
-    Texts,
+    /// The log stepped down: kinds, then a kind's languages, then those
+    /// texts — the round-6 "Texts should be split into text types and
+    /// then languages".
+    Type,
 }
 
 impl SidebarTab {
-    /// The tab's word in the navigation bar.
+    /// The tab's word in the tab strip and the navigation bar (both
+    /// labels are seven columns wide, which the strip's hit-test uses).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Lang => "by lang",
-            Self::Texts => "texts",
+            Self::Type => "by type",
         }
     }
+}
+
+/// Where the by-type tab stands in its step-down chain (plan round 6,
+/// owner: "Texts should be split into text types and then languages").
+/// The level is derived from what is set: no kind lists the log's kinds,
+/// a kind lists that kind's languages, a kind and a language list their
+/// texts; an open text page sits above the whole chain. Each level
+/// remembers its own highlighted row.
+#[derive(Debug, Default, Clone)]
+pub struct TypeNav {
+    /// The descended kind (`None` at the root, listing kinds).
+    pub kind: Option<String>,
+    /// The descended language, always within [`TypeNav::kind`].
+    pub lang: Option<String>,
+    /// Each level's remembered row: kinds, languages, texts.
+    pub sel: [usize; 3],
 }
 
 /// One layer of the Stats navigation stack (`App::nav`). The top layer is
@@ -222,10 +247,12 @@ pub const MENU_ITEMS: [&str; 5] = [
 /// text page offers the text itself beside its practiced slices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectorRow {
-    /// The tab's `all` pseudo-row (on the Texts tab: every text of the
-    /// current scope).
+    /// The tab's `all` pseudo-row (on by type: every run of the chain's
+    /// scope, labelled for how deep the chain goes).
     All,
-    /// A language row (Lang tab only).
+    /// A kind row (by type's first level), the id's first segment.
+    Kind(String),
+    /// A language row (the Lang tab, and by type's second level).
     Lang(String),
     /// A text row, by whole id.
     Text(String),
@@ -539,19 +566,16 @@ pub struct App {
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
     /// Which row of the Lang tab the Stats tab reports: an index into the
-    /// tab's rows, so `0` is the `all` pseudo-row. The Texts tab keeps its
-    /// own highlight in [`App::stats_text`]; a text page overrides both
-    /// with its own row.
+    /// tab's rows, so `0` is the `all` pseudo-row. By type keeps its own
+    /// rows in [`App::stats_type`]; a text page overrides both with its
+    /// own row.
     pub stats_lang: usize,
-    /// The highlighted row of the Texts tab: `0` is the scope's `all`
-    /// row, `k > 0` the `k`th text of the scope.
-    pub stats_text: usize,
+    /// Where the by-type tab stands in its step-down chain (kinds ▸
+    /// languages ▸ texts), each level with its highlighted row.
+    pub stats_type: TypeNav,
     /// Which sidebar tab is open (plan round 5, owner: the sidebar has
-    /// two options, `Alt+←/→` switch between them).
+    /// two options, `Alt+←/→` and the tab strip switch between them).
     pub sidebar_tab: SidebarTab,
-    /// The language the Texts tab lists the texts of (`None` = the whole
-    /// log). Set when the Texts tab is entered from a language row.
-    pub stats_scope_lang: Option<String>,
     /// The highlighted row of the Stats tab's run list, within the current
     /// scope (accessors clamp it to the list length).
     pub stats_selected: usize,
@@ -655,9 +679,8 @@ impl App {
             warning: None,
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
             stats_lang: 0,
-            stats_text: 0,
+            stats_type: TypeNav::default(),
             sidebar_tab: SidebarTab::default(),
-            stats_scope_lang: None,
             stats_selected: 0,
             nav: Vec::new(),
             now: 0,
@@ -898,11 +921,11 @@ impl App {
             })
     }
 
-    /// The sidebar column's rows for the active tab or text page, each
-    /// with its run count: the Lang tab lists the log's languages under
-    /// an `all` row, the Texts tab the scope's texts under a row named
-    /// for the scope, and a text page lists the text itself above its
-    /// practiced slices — the page's focused row scopes the view.
+    /// The sidebar column's rows for the strip's active tab or a text
+    /// page, each with its run count: the Lang tab lists the log's
+    /// languages, by type lists its kinds, then a kind's languages, then
+    /// those texts; a text page lists the text itself above its practiced
+    /// slices — the focused row scopes the view.
     #[must_use]
     pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
         if let Some((id, _)) = self.stats_page() {
@@ -924,20 +947,41 @@ impl App {
                 );
                 rows
             }
-            SidebarTab::Texts => {
-                let scope = self.texts_scope();
+            SidebarTab::Type => {
+                let nav = &self.stats_type;
                 let mut rows: Vec<(SelectorRow, usize)> = vec![(
                     SelectorRow::All,
                     self.attempts
                         .iter()
-                        .filter(|a| scope.is_none_or(|l| series::language_of(&a.text_id) == l))
+                        .filter(|a| {
+                            let id = a.text_id.as_str();
+                            nav.kind
+                                .as_deref()
+                                .is_none_or(|k| series::category_of(id) == k)
+                                && nav
+                                    .lang
+                                    .as_deref()
+                                    .is_none_or(|l| series::language_of(id) == l)
+                        })
                         .count(),
                 )];
-                rows.extend(
-                    series::texts_by(&self.attempts, scope)
-                        .into_iter()
-                        .map(|(id, runs)| (SelectorRow::Text(id), runs)),
-                );
+                match (nav.kind.as_deref(), nav.lang.as_deref()) {
+                    (None, _) => rows.extend(
+                        series::kinds(&self.attempts)
+                            .into_iter()
+                            .map(|(kind, runs)| (SelectorRow::Kind(kind), runs)),
+                    ),
+                    (Some(kind), None) => rows.extend(
+                        series::languages_in(&self.attempts, kind)
+                            .into_iter()
+                            .map(|(lang, runs)| (SelectorRow::Lang(lang), runs)),
+                    ),
+                    (Some(kind), Some(lang)) => rows.extend(
+                        series::texts_by(&self.attempts, Some(kind), Some(lang))
+                            .into_iter()
+                            .map(|(id, runs)| (SelectorRow::Text(id), runs)),
+                    ),
+                }
                 rows
             }
         }
@@ -967,11 +1011,44 @@ impl App {
         })
     }
 
-    /// The language the Texts tab lists its texts of (`None` = the whole
-    /// log). The sidebar's scope as the navigation bar labels it.
+    /// How deep by type has stepped: `0` lists the log's kinds, `1` a
+    /// kind's languages, `2` that pair's texts.
     #[must_use]
-    pub fn texts_scope(&self) -> Option<&str> {
-        self.stats_scope_lang.as_deref()
+    pub fn type_level(&self) -> usize {
+        match (
+            self.stats_type.kind.as_deref(),
+            self.stats_type.lang.as_deref(),
+        ) {
+            (None, _) => 0,
+            (Some(_), None) => 1,
+            (Some(_), Some(_)) => 2,
+        }
+    }
+
+    /// The tab the strip and the crumb strip show: a text page always
+    /// belongs to the by-type chain, so its crumbs read in full.
+    #[must_use]
+    pub fn tab_in_view(&self) -> SidebarTab {
+        if self.stats_page().is_some() {
+            SidebarTab::Type
+        } else {
+            self.sidebar_tab
+        }
+    }
+
+    /// The label of by type's `all` row: the scope it stands for —
+    /// `all` at the root, the kind one level down, the language below
+    /// that.
+    #[must_use]
+    pub fn all_label(&self) -> String {
+        match (
+            self.stats_type.kind.as_deref(),
+            self.stats_type.lang.as_deref(),
+        ) {
+            (None, _) => "all".to_owned(),
+            (Some(kind), None) => short_kind(kind).to_owned(),
+            (Some(_), Some(lang)) => short_lang(lang).to_owned(),
+        }
     }
 
     /// The language the Lang tab's row `row` names (`None` for the `all`
@@ -986,13 +1063,40 @@ impl App {
             .map(|(lang, _)| lang)
     }
 
-    /// The text the Texts tab's row `row` names (`None` for the scope's
-    /// `all` row).
-    fn text_at(&self, row: usize) -> Option<String> {
+    /// The kind by type's row `row` names at its first level (`None` for
+    /// the `all` row), read off the same order the tab lists.
+    fn kind_at(&self, row: usize) -> Option<String> {
         if row == 0 {
             return None;
         }
-        series::texts_by(&self.attempts, self.texts_scope())
+        series::kinds(&self.attempts)
+            .into_iter()
+            .nth(row - 1)
+            .map(|(kind, _)| kind)
+    }
+
+    /// The language by type's row `row` names at a kind's second level,
+    /// within the descended kind.
+    fn kind_lang_at(&self, row: usize) -> Option<String> {
+        let kind = self.stats_type.kind.as_deref()?;
+        if row == 0 {
+            return None;
+        }
+        series::languages_in(&self.attempts, kind)
+            .into_iter()
+            .nth(row - 1)
+            .map(|(lang, _)| lang)
+    }
+
+    /// The text by type's row `row` names at its third level, within the
+    /// descended kind and language.
+    fn type_text_at(&self, row: usize) -> Option<String> {
+        let kind = self.stats_type.kind.as_deref()?;
+        let lang = self.stats_type.lang.as_deref()?;
+        if row == 0 {
+            return None;
+        }
+        series::texts_by(&self.attempts, Some(kind), Some(lang))
             .into_iter()
             .nth(row - 1)
             .map(|(id, _)| id)
@@ -1022,7 +1126,10 @@ impl App {
         self.stats_page().map_or(
             match self.sidebar_tab {
                 SidebarTab::Lang => self.stats_lang,
-                SidebarTab::Texts => self.stats_text,
+                SidebarTab::Type => {
+                    let level = self.type_level();
+                    self.stats_type.sel[level]
+                }
             },
             |(_, entry)| entry,
         )
@@ -1041,38 +1148,44 @@ impl App {
         } else {
             match self.sidebar_tab {
                 SidebarTab::Lang => self.stats_lang = row,
-                SidebarTab::Texts => self.stats_text = row,
+                SidebarTab::Type => {
+                    let level = self.type_level();
+                    self.stats_type.sel[level] = row;
+                }
             }
         }
         self.stats_selected = 0;
     }
 
-    /// The navigation bar at the foot of the Stats tab (round 5, owner:
-    /// "the first element in the navigation bar" toggles the two sidebar
-    /// tabs): the tab in view first, then the open text page's name. It
-    /// is also the escape stack — clicking a crumb pops to it.
+    /// The navigation bar at the foot of the Stats tab: the tab in view
+    /// first, then the by-type chain it has stepped down (kind, then
+    /// language), then the open text page's name. It is also the escape
+    /// stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
-        // A text page is always a Texts-tab page, whatever the tab's
-        // stored state was when the page opened.
-        let tab = if self.stats_page().is_some() {
-            SidebarTab::Texts
-        } else {
-            self.sidebar_tab
-        };
+        let tab = self.tab_in_view();
         let mut out = vec![tab.label().to_owned()];
+        if tab == SidebarTab::Type {
+            if let Some(kind) = &self.stats_type.kind {
+                out.push(short_kind(kind).to_owned());
+            }
+            if let Some(lang) = &self.stats_type.lang {
+                out.push(short_lang(lang).to_owned());
+            }
+        }
         if let Some((id, _)) = self.stats_page() {
             out.push(id.rsplit('/').next().unwrap_or(id).to_owned());
         }
         out
     }
 
-    /// A breadcrumb click: crumb 0 is the tab's root — it closes any text
-    /// page and view above it, resets the Lang tab to `all` and clears
-    /// the Texts tab's scope. The deepest crumb names where you already
-    /// are, so it asks for nothing.
+    /// A breadcrumb click: pop to that crumb's depth — the page first,
+    /// then the by-type chain (crumb 0 its root, crumb 1 the kind), or
+    /// the Lang tab's row at crumb 0. The deepest crumb names where you
+    /// already are, so it asks for nothing.
     pub fn goto_crumb(&mut self, i: usize) {
-        if i >= self.crumbs().len() || i > 0 {
+        let crumbs = self.crumbs();
+        if i >= crumbs.len() || i == crumbs.len() - 1 {
             return;
         }
         // Pop the page and whatever floated above it; at the root, pop
@@ -1085,47 +1198,66 @@ impl App {
             Some(at) => self.nav.truncate(at),
             None => self.nav.clear(),
         }
-        match self.sidebar_tab {
-            SidebarTab::Lang => self.stats_lang = 0,
-            SidebarTab::Texts => {
-                self.stats_scope_lang = None;
-                self.stats_text = 0;
+        if self.sidebar_tab == SidebarTab::Type {
+            match i {
+                0 => self.stats_type = TypeNav::default(),
+                1 => {
+                    self.stats_type.lang = None;
+                    self.stats_type.sel[2] = 0;
+                }
+                _ => {}
             }
+        } else {
+            self.stats_lang = 0;
         }
         self.stats_selected = 0;
     }
 
     /// The *logical location* shown in the headline: `stats > by lang >
-    /// rust`, `stats > texts > javascript > love-song`, `stats > texts >
-    /// love-song > slice 0-11`. The run menu is not a place, so it leaves
-    /// the location at the page below; replay and the text view append
-    /// theirs. A plain label — escaping is the bottom strip's job.
+    /// english`, `stats > by type > poetry > en > tyger`,
+    /// `stats > by type > tyger > slice 0-11` — the tab, the by-type
+    /// chain, then the highlighted row or the open page (and its slice).
+    /// The run menu is not a place, so it leaves the location at the page
+    /// below; replay and the text view append theirs. A plain label —
+    /// escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         let mut parts = vec!["stats".to_owned()];
+        let tab = self.tab_in_view();
+        parts.push(tab.label().to_owned());
+        if tab == SidebarTab::Type {
+            if let Some(kind) = &self.stats_type.kind {
+                parts.push(short_kind(kind).to_owned());
+            }
+            if let Some(lang) = &self.stats_type.lang {
+                parts.push(short_lang(lang).to_owned());
+            }
+        }
         if let Some((id, entry)) = self.stats_page() {
-            parts.push(SidebarTab::Texts.label().to_owned());
             parts.push(id.rsplit('/').next().unwrap_or(id).to_owned());
             if let Some((start, len)) = self.text_slice(id, entry) {
                 parts.push(format!("slice {start}-{}", start + len));
             }
         } else {
-            match self.sidebar_tab {
+            match tab {
                 SidebarTab::Lang => {
-                    parts.push(SidebarTab::Lang.label().to_owned());
                     if let Some(lang) = self.lang_at(self.stats_lang) {
                         parts.push(lang);
                     }
                 }
-                SidebarTab::Texts => {
-                    parts.push(SidebarTab::Texts.label().to_owned());
-                    if let Some(lang) = self.texts_scope() {
-                        parts.push(lang.to_owned());
+                SidebarTab::Type => match self.type_level() {
+                    1 => {
+                        if let Some(lang) = self.kind_lang_at(self.stats_type.sel[1]) {
+                            parts.push(short_lang(&lang).to_owned());
+                        }
                     }
-                    if let Some(id) = self.text_at(self.stats_text) {
-                        parts.push(id.rsplit('/').next().unwrap_or(&id).to_owned());
+                    2 => {
+                        if let Some(id) = self.type_text_at(self.stats_type.sel[2]) {
+                            parts.push(id.rsplit('/').next().unwrap_or(&id).to_owned());
+                        }
                     }
-                }
+                    _ => {}
+                },
             }
         }
         match self.nav.last() {
@@ -1138,28 +1270,31 @@ impl App {
 
     /// The runs the Stats tab shows: the current scope's attempts, newest
     /// first — the highlighted one is what `Enter` puts a menu on. The
-    /// scope is the open text page's focused row, or the sidebar tab's
-    /// selection: a language on the Lang tab, a text (or the Texts tab's
-    /// scope) on the Texts tab. Borrowed so a frame costs a filter and a
-    /// sort, not a copy of every keylog.
+    /// scope is the open text page's focused row, or the highlighted
+    /// sidebar row: a language on the Lang tab, on by type the kind, the
+    /// kind's language, or the pair's text. Borrowed so a frame costs a
+    /// filter and a sort, not a copy of every keylog.
     #[must_use]
     pub fn stats_runs(&self) -> Vec<&Attempt> {
-        let (page, lang) = match self.stats_page() {
-            Some((id, _)) => (Some(id.clone()), None),
-            None => match self.sidebar_tab {
-                SidebarTab::Lang => (None, self.lang_at(self.stats_lang)),
-                SidebarTab::Texts => (None, self.texts_scope().map(str::to_owned)),
+        let page = self.stats_page().map(|(id, _)| id.clone());
+        let (kind, lang, text) = match (page.as_deref(), self.sidebar_tab) {
+            (Some(_), _) => (None, None, None),
+            (None, SidebarTab::Lang) => (None, self.lang_at(self.stats_lang), None),
+            (None, SidebarTab::Type) => match self.type_level() {
+                0 => (self.kind_at(self.stats_type.sel[0]), None, None),
+                1 => (
+                    self.stats_type.kind.clone(),
+                    self.kind_lang_at(self.stats_type.sel[1]),
+                    None,
+                ),
+                _ => (
+                    self.stats_type.kind.clone(),
+                    self.stats_type.lang.clone(),
+                    self.type_text_at(self.stats_type.sel[2]),
+                ),
             },
         };
         let page = page.as_deref();
-        // On the Texts tab a selected text narrows the list to that text;
-        // on a text page the focused slice narrows it further.
-        let text = if page.is_none() && self.sidebar_tab == SidebarTab::Texts && self.stats_text > 0
-        {
-            self.text_at(self.stats_text)
-        } else {
-            None
-        };
         let slice = self
             .stats_page()
             .and_then(|(id, entry)| self.text_slice(id, entry));
@@ -1168,8 +1303,11 @@ impl App {
             .iter()
             .filter(|attempt| {
                 let id = attempt.text_id.as_str();
-                lang.as_deref()
-                    .is_none_or(|lang| series::language_of(id) == lang)
+                kind.as_deref()
+                    .is_none_or(|want| series::category_of(id) == want)
+                    && lang
+                        .as_deref()
+                        .is_none_or(|want| series::language_of(id) == want)
                     && page.or(text.as_deref()).is_none_or(|want| id == want)
                     && slice.is_none_or(|(start, len)| {
                         // "Runs of this text that overlap the focused slice."
@@ -1305,9 +1443,10 @@ impl App {
         self.nav.push(layer);
     }
 
-    /// Text info / slice info: the stack collapses onto the Texts tab's
-    /// page of the run's text — the sidebar pointing at it, slice info
-    /// with the run's slice row focused.
+    /// Text info / slice info: the stack collapses onto a by-type page of
+    /// the run's text — the chain filled from its id so the page reads
+    /// `by type > poetry > en > tyger`, the sidebar pointing at it, slice
+    /// info with the run's slice row focused.
     fn show_info(&mut self, attempt: &Attempt, slice: bool) {
         let entry = if slice {
             self.slices_of(&attempt.text_id)
@@ -1320,12 +1459,35 @@ impl App {
         } else {
             0
         };
-        self.stats_text = series::texts_by(&self.attempts, None)
-            .iter()
-            .position(|(id, _)| *id == attempt.text_id)
-            .map_or(0, |pos| pos + 1);
-        self.sidebar_tab = SidebarTab::Texts;
-        self.stats_scope_lang = None;
+        // The chain and each level's row, computed from the id before
+        // the chain is installed (the row math reads the log, not it).
+        // Each list leads with the `all` row, so a row sits one past
+        // its position.
+        let id = attempt.text_id.as_str();
+        let kind = series::category_of(id).to_owned();
+        let lang = series::language_of(id).to_owned();
+        let row_of = |pos: Option<usize>| pos.map_or(0, |at| at + 1);
+        let kind_row = row_of(
+            series::kinds(&self.attempts)
+                .iter()
+                .position(|(k, _)| *k == kind),
+        );
+        let lang_row = row_of(
+            series::languages_in(&self.attempts, &kind)
+                .iter()
+                .position(|(l, _)| *l == lang),
+        );
+        let text_row = row_of(
+            series::texts_by(&self.attempts, Some(&kind), Some(&lang))
+                .iter()
+                .position(|(t, _)| t == id),
+        );
+        self.stats_type = TypeNav {
+            kind: Some(kind),
+            lang: Some(lang),
+            sel: [kind_row, lang_row, text_row],
+        };
+        self.sidebar_tab = SidebarTab::Type;
         self.stats_selected = 0;
         self.nav.clear();
         self.nav.push(Layer::Text {
@@ -1334,12 +1496,12 @@ impl App {
         });
     }
 
-    /// Open (Enter / `Alt+Enter` / `o` / click) sidebar row `row` (owner:
-    /// "alt+enter opens selected row same as enter"): on the Lang tab a
-    /// language hands over to the Texts tab scoped to it; on the Texts
-    /// tab a text opens its page; on the page a slice row opens the plain
-    /// view of that slice. Selecting is part of opening — the row is
-    /// highlighted before it acts.
+    /// Open (Enter / `Alt+Enter` / `o` / click) sidebar row `row`: on the
+    /// Lang tab a language steps into by type at its root; on by type a
+    /// kind or language row descends one level, a text row opens its
+    /// page; on the page a slice row opens the plain view of that slice.
+    /// Selecting is part of opening — the row is highlighted before it
+    /// acts.
     fn open_selector_row(&mut self, row: usize) {
         self.set_selector_selected(row);
         let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
@@ -1347,7 +1509,23 @@ impl App {
         };
         match kind {
             SelectorRow::All => {}
-            SelectorRow::Lang(lang) => self.enter_texts(&lang),
+            SelectorRow::Kind(kind) => {
+                // Descend: the kind's languages, deeper rows fresh.
+                self.stats_type.kind = Some(kind);
+                self.stats_type.lang = None;
+                self.stats_type.sel[1] = 0;
+                self.stats_type.sel[2] = 0;
+                self.stats_selected = 0;
+            }
+            SelectorRow::Lang(lang) => {
+                if self.sidebar_tab == SidebarTab::Lang {
+                    self.enter_types();
+                } else {
+                    self.stats_type.lang = Some(lang);
+                    self.stats_type.sel[2] = 0;
+                    self.stats_selected = 0;
+                }
+            }
             SelectorRow::Text(id) => {
                 if self.stats_page().is_none() {
                     self.nav.push(Layer::Text { id, entry: 0 });
@@ -1371,28 +1549,31 @@ impl App {
         }
     }
 
-    /// Switch to the Texts tab listing the texts of `lang`.
-    fn enter_texts(&mut self, lang: &str) {
-        self.sidebar_tab = SidebarTab::Texts;
-        self.stats_scope_lang = Some(lang.to_owned());
-        self.stats_text = 0;
+    /// Step into the by-type tab (the Lang tab's `Alt+→`/`l` and opening
+    /// a language row): the tab keeps whatever chain it left behind, and
+    /// the Lang tab's language is *not* carried over as a scope (owner,
+    /// round 6).
+    fn enter_types(&mut self) {
+        self.sidebar_tab = SidebarTab::Type;
         self.stats_selected = 0;
     }
 
-    /// `Alt+←` / `h` / root `Esc`: one step back (owner: `Alt+←/→` switch
-    /// the two sidebar tabs). Closes a text page, steps from the Texts
-    /// tab to the Lang tab — clearing the scope first — or resets the
-    /// Lang tab to `all`. `false` when already home, so `Esc` there can
-    /// leave the tab instead.
+    /// `Alt+←` / `h` / root `Esc`: one step back (owner, round 6: "esc
+    /// should go back"). Closes a text page, steps by type up one level
+    /// of its chain (texts ▸ language ▸ kind), steps from by type to the
+    /// Lang tab, or resets the Lang tab to `all`. `false` when already
+    /// home, so `Esc` there can leave the tab instead.
     fn sidebar_back(&mut self) -> bool {
         if self.stats_page().is_some() {
             self.close_text_page();
             return true;
         }
         match self.sidebar_tab {
-            SidebarTab::Texts => {
-                if self.stats_scope_lang.take().is_some() {
-                    self.stats_text = 0;
+            SidebarTab::Type => {
+                if self.stats_type.lang.take().is_some() {
+                    self.stats_type.sel[2] = 0;
+                } else if self.stats_type.kind.take().is_some() {
+                    self.stats_type.sel[1] = 0;
                 } else {
                     self.sidebar_tab = SidebarTab::Lang;
                 }
@@ -1411,29 +1592,20 @@ impl App {
         }
     }
 
-    /// `Alt+→` / `l`: forward — the Lang tab enters the Texts tab of the
-    /// selected language (or of the whole log on `all`); on the Texts tab
-    /// the scope releases and the tab stands at the log's root.
+    /// `Alt+→` / `l`: forward — the Lang tab enters by type (the language
+    /// row is not carried over as a scope, round 6); inside by type it
+    /// opens the selected row, descending one level like `Alt+Enter`.
     fn sidebar_forward(&mut self) {
         if self.stats_page().is_some() {
             return;
         }
         match self.sidebar_tab {
-            SidebarTab::Lang => {
-                if let Some(lang) = self.lang_at(self.stats_lang) {
-                    self.enter_texts(&lang);
-                } else {
-                    self.sidebar_tab = SidebarTab::Texts;
-                    self.stats_scope_lang = None;
-                    self.stats_text = 0;
-                }
-            }
-            SidebarTab::Texts => {
-                self.stats_scope_lang = None;
-                self.stats_text = 0;
+            SidebarTab::Lang => self.enter_types(),
+            SidebarTab::Type => {
+                let row = self.selector_selected();
+                self.open_selector_row(row);
             }
         }
-        self.stats_selected = 0;
     }
 
     /// Pop the text page and anything floating above it.
@@ -1450,7 +1622,7 @@ impl App {
 
     /// `Alt+↑/↓`: move the sidebar's highlighted row, clamped to the
     /// rows on screen. The run list follows the row, so it restarts.
-    fn move_selector_row(&mut self, steps: usize, forward: bool) {
+    pub(crate) fn move_selector_row(&mut self, steps: usize, forward: bool) {
         let last = self.selector_rows().len().saturating_sub(1);
         let current = self.selector_selected().min(last);
         let next = if forward {
@@ -1496,6 +1668,17 @@ impl App {
         }
         match hit {
             Hit::Crumb(i) => self.goto_crumb(i),
+            Hit::Tab(tab) => {
+                // The strip switches the sidebar's list; a text page
+                // belongs to the old list, so it closes first.
+                if self.sidebar_tab != tab {
+                    if self.stats_page().is_some() {
+                        self.close_text_page();
+                    }
+                    self.sidebar_tab = tab;
+                    self.stats_selected = 0;
+                }
+            }
             Hit::Selector(row) => {
                 // A click highlights the row it lands on before acting,
                 // so the tab switch or page it opens shows the trail.

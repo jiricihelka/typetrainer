@@ -1,13 +1,15 @@
-# typetrainer — the stats sidebar tabs (plan improved-statistics, round 5).
+# typetrainer — the stats sidebar tabs (plan improved-statistics, rounds
+# 5–6).
 #
 # A prose run (a stanza of The Tyger) and a code run (a timed run at the
-# head of a shell script) give the by-lang tab two languages and the runs
-# table a kind that needs its short name (`algorithms` → `algo`). The tape
-# opens the stats tab on the Lang tab, steps to the Texts tab with `l`,
-# menus the prose run, jumps to the text's page via "text info", and ends
-# on the full-screen slice view. The Alt chords that drive the sidebar
-# rows cannot be sent by VHS (see tools/README.md), so every move here is
-# a plain key the app binds literally.
+# head of a shell script) give the by-lang tab two languages and the
+# kinds below `by type` two rows of their own. The tape opens the stats
+# tab on the Lang tab, steps into by type with `l` — its strip on top,
+# the log's kinds below — menus the prose run, jumps to the text's page
+# via "text info" (which fills the chain: by type > poetry > en), and
+# ends on the full-screen slice view. The Alt chords that drive the
+# sidebar rows cannot be sent by VHS (see tools/README.md), so every
+# move here is a plain key the app binds literally.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -51,15 +53,16 @@ Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# The Lang tab: `all` and one row per language, most-run first, the run
-# counts flush in one right column, the rows in the table's hues.
+# The Lang tab: its strip on the sidebar's first line (`▸ by lang │
+# by type`, the active tab marked), `all` and one row per language,
+# most-run first, the run counts flush in one right column.
 Screenshot "target/screenshots/14-lang.png"
 
-# `l` steps to the Texts tab: `all` and the texts of the whole log,
-# each listed by its title.
+# `l` steps into by type — the strip's mark moves, the list shows the
+# log's kinds, and the language row is left behind (entering is clean).
 Type "l"
 Sleep 0.4s
-Screenshot "target/screenshots/14-texts.png"
+Screenshot "target/screenshots/14-types.png"
 
 # `j` highlights the older (Tyger) run — newest first, so it sits below;
 # Enter opens its menu — the one dialog that dims its page, colour-coded
@@ -71,7 +74,8 @@ Sleep 0.4s
 Screenshot "target/screenshots/14-menu.png"
 
 # `j` Enter = "text info": not a view but a jump — the page of this
-# text, its sidebar listing the text and its practiced slices.
+# text with its whole chain filled from the id, `» by type > poetry >
+# en > tyger`, its sidebar listing the text and its practiced slices.
 Type "j"
 Sleep 0.3s
 Enter
@@ -89,8 +93,15 @@ Enter
 Sleep 0.5s
 Screenshot "target/screenshots/14-slice.png"
 
-# Esc pops one layer each: the view, the menu, the page, the tab; `q`
-# then quits from the tab's root.
+# Esc pops one layer each — the view, the menu, the page — then one
+# step back per press: level to the language, to the kinds, out to the
+# lang tab and off the stats tab; `q` then quits from where you type.
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
 Escape
 Sleep 0.3s
 Escape

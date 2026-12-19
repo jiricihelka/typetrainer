@@ -7,7 +7,7 @@
 //! and anything not listed here is shown exactly as it is stored.
 
 /// Display name for a run's language segment, fitting the four-column.
-pub(super) fn short_lang(lang: &str) -> &str {
+pub(crate) fn short_lang(lang: &str) -> &str {
     match lang {
         "javascript" => "js",
         "python" => "py",
@@ -16,7 +16,7 @@ pub(super) fn short_lang(lang: &str) -> &str {
 }
 
 /// Display name for a text's kind segment, fitting the eight-column.
-pub(super) fn short_kind(kind: &str) -> &str {
+pub(crate) fn short_kind(kind: &str) -> &str {
     match kind {
         "algorithms" => "algo",
         // The corpus stores its encyclopedia under the plural id.

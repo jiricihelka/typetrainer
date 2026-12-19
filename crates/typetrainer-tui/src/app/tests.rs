@@ -65,8 +65,9 @@ fn press_alt(app: &mut App, code: KeyCode) {
 }
 
 /// The one-word name of the current scope — the sidebar's selected row
-/// spelled for assertions (`all`, or the Texts tab's language scope, at
-/// the top of a list). The UI carries the same words in the location bar.
+/// spelled for assertions (`all`, a kind, a language, or a text title;
+/// by type's `all` row answers with the chain it stands for). The UI
+/// carries the same words in the location bar.
 pub(crate) fn scope_of(app: &App) -> String {
     // A text page answers with its own focused row, even past the end of
     // the list (the log shifted under it) — that falls back to the text.
@@ -81,12 +82,11 @@ pub(crate) fn scope_of(app: &App) -> String {
     let row = app.selector_selected();
     match app.selector_rows().get(row).map(|(row, _)| row) {
         Some(SelectorRow::Text(id)) => id.rsplit('/').next().unwrap_or(id).to_owned(),
+        Some(SelectorRow::Kind(kind)) => kind.clone(),
         Some(SelectorRow::Lang(lang)) => lang.clone(),
         Some(SelectorRow::All) | None => match app.sidebar_tab {
             SidebarTab::Lang => ALL_LANG.to_owned(),
-            SidebarTab::Texts => app
-                .texts_scope()
-                .map_or_else(|| ALL_LANG.to_owned(), str::to_owned),
+            SidebarTab::Type => app.all_label(),
         },
         Some(SelectorRow::Slice(..)) => unreachable!("slices live on pages"),
     }
@@ -553,7 +553,7 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
         "a fresh user has only the `all` row to stand on"
     );
     press(&mut app, KeyCode::Char('l'));
-    assert_eq!(app.sidebar_tab, SidebarTab::Texts, "`l` opens the tabs");
+    assert_eq!(app.sidebar_tab, SidebarTab::Type, "`l` opens the tabs");
     press(&mut app, KeyCode::Char('h'));
     assert_eq!(app.sidebar_tab, SidebarTab::Lang, "and `h` closes it");
     press(&mut app, KeyCode::Down);
@@ -1452,24 +1452,39 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     app.screen = Screen::Stats;
 
     app.on_hit(Hit::Selector(1));
-    assert_eq!(scope_of(&app), "cs", "the lang row opens its texts tab");
-    assert_eq!(app.stats_runs().len(), 1);
-    app.on_hit(Hit::Crumb(0));
-    assert_eq!(scope_of(&app), ALL_LANG, "the tab crumb releases the scope");
-
-    app.on_hit(Hit::Run(1));
     assert_eq!(
-        app.stats_selected, 1,
-        "the clicked row is the highlighted one"
+        app.sidebar_tab,
+        SidebarTab::Type,
+        "the lang row opens by type"
+    );
+    assert_eq!(
+        scope_of(&app),
+        ALL_LANG,
+        "and the language is not carried over as a scope"
+    );
+    assert_eq!(app.stats_runs().len(), 2, "the view stays the whole log");
+    app.on_hit(Hit::Tab(SidebarTab::Lang));
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "the strip switches back");
+    assert_eq!(scope_of(&app), "cs", "remembering the row it left");
+
+    app.on_hit(Hit::Run(0));
+    assert_eq!(
+        app.stats_selected, 0,
+        "the clicked row is the highlighted one — the cs scope lists only it"
     );
     app.on_hit(Hit::MenuItem(0));
     let replay = replay_of(&app).cloned().expect("a menued run plays");
     assert_eq!(replay.text_id, "books/cs/dva");
     app.on_hit(Hit::Selector(2));
-    assert_eq!(scope_of(&app), ALL_LANG, "with the viewer up, clicks wait");
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Replay(_))),
+        "with the replay up, clicks wait"
+    );
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "esc walks back: replay, menu, root");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(scope_of(&app), ALL_LANG, "esc steps off the lang row");
 
     app.attempts
         .push(stored_attempt("books/en/two", 3_000, 55.0, Vec::new()));
@@ -1499,16 +1514,34 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     app.attempts
         .push(stored_attempt("books/en/alice", 11 * day, 30.0, Vec::new()));
     app.screen = Screen::Stats;
-    // The Lang tab: opening a language row hands over to its Texts tab.
+    // The Lang tab steps forward into by type — at its root: the
+    // language row is *not* carried over as a scope (round 6, owner).
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "en");
+    press(&mut app, KeyCode::Char('l'));
+    assert_eq!(app.sidebar_tab, SidebarTab::Type);
+    assert_eq!(app.crumbs(), ["by type"], "the tab is the first crumb");
+    assert_eq!(scope_of(&app), ALL_LANG, "entered unscoped");
+    assert_eq!(app.stats_runs().len(), 2, "the view stays the whole log");
+    // The kind rows scope the view; `o` descends into the kind, and the
+    // kind's own languages list below it (owner: "text types and then
+    // languages").
+    press_alt(&mut app, KeyCode::Down);
+    assert_eq!(scope_of(&app), "books");
+    assert_eq!(app.stats_runs().len(), 1, "a kind row scopes the kind");
     press(&mut app, KeyCode::Char('o'));
-    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
-    assert_eq!(app.crumbs(), ["texts"], "the tab is the first crumb");
-    assert_eq!(app.stats_runs().len(), 2, "the scope is the language");
-    // Its rows are the language's texts, sorted by id; `Alt+Enter` opens.
+    assert_eq!(app.type_level(), 1, "`o` descends one level");
+    assert_eq!(app.crumbs(), ["by type", "books"]);
+    assert_eq!(scope_of(&app), "books", "the `all` row names its scope");
+    press_alt(&mut app, KeyCode::Down);
+    assert_eq!(scope_of(&app), "en", "the kind's languages");
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(app.type_level(), 2);
+    assert_eq!(app.crumbs(), ["by type", "books", "en"]);
+    assert_eq!(scope_of(&app), "en", "the pair's `all` row again");
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "alice");
+    // The text row opens its page — `Alt+Enter` opens like Enter.
     press_alt(&mut app, KeyCode::Enter);
     assert!(
         matches!(
@@ -1517,19 +1550,26 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
         ),
         "alt+enter opens the selected row like enter"
     );
-    assert_eq!(app.crumbs(), ["texts", "alice"], "the page hangs under it");
+    assert_eq!(
+        app.crumbs(),
+        ["by type", "books", "en", "alice"],
+        "the page hangs under the chain"
+    );
     // The page lists the text, then its slices — switching rows switches
     // the view in place, no layer is pushed.
     let depth = app.nav.len();
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "slice 0-11");
     assert_eq!(app.nav.len(), depth, "switching entries is not drilling");
-    // The tab crumb pops the page and lands at the tab's root.
+    // The kind crumb pops the page first, then stops the chain there.
+    app.goto_crumb(1);
+    assert!(app.nav.is_empty(), "the page pops with its crumb");
+    assert_eq!(app.type_level(), 1, "the chain steps back to the kind");
+    // Crumb 0 is the chain's root.
     app.goto_crumb(0);
-    assert!(app.nav.is_empty());
-    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
+    assert_eq!(app.type_level(), 0, "and clears it");
     assert_eq!(scope_of(&app), ALL_LANG, "its root releases the scope");
-    // Esc steps back through the whole model: scope, tab, lang row, exit.
+    // Esc steps back through the whole model: tab, lang row, exit.
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.sidebar_tab, SidebarTab::Lang, "esc steps tab back");
     press(&mut app, KeyCode::Esc);
@@ -1633,23 +1673,36 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.stats_lang = 1; // the only language row
     assert_eq!(app.location(), ["stats", "by lang", "en"]);
     app.stats_lang = 0;
+    // By type spells its step-down chain into the location (round 6),
+    // the highlighted row naming the scope one level below it.
+    press(&mut app, KeyCode::Char('l'));
+    assert_eq!(app.location(), ["stats", "by type"]);
+    app.stats_type.kind = Some("books".to_owned());
+    assert_eq!(app.location(), ["stats", "by type", "books"]);
+    app.stats_type.lang = Some("en".to_owned());
+    assert_eq!(app.location(), ["stats", "by type", "books", "en"]);
+    app.stats_type.sel[2] = 1; // the pair's only text
+    assert_eq!(app.location(), ["stats", "by type", "books", "en", "one"]);
+    // Its page hangs under the chain, slice focus and all.
     app.nav.push(Layer::Text {
         id: "books/en/one".to_owned(),
         entry: 0,
     });
-    assert_eq!(app.location(), ["stats", "texts", "one"]);
+    assert_eq!(app.location(), ["stats", "by type", "books", "en", "one"]);
     if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
         *entry = 1;
     }
     assert_eq!(
         app.location(),
-        ["stats", "texts", "one", "slice 0-11"],
+        ["stats", "by type", "books", "en", "one", "slice 0-11"],
         "the focused slice belongs to the location"
     );
     // A full-body view appends its own word; the menu leaves the place
     // where it is.
     press(&mut app, KeyCode::Esc);
     app.nav.clear();
+    app.sidebar_tab = SidebarTab::Lang;
+    app.stats_type = TypeNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
     assert_eq!(app.location(), ["stats", "by lang"]);
     for _ in 0..3 {
@@ -1672,11 +1725,12 @@ fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
     // Text info (item 1): not a view over the menu — it moves the sidebar
-    // (round 5): the Texts tab, this text's page.
+    // (round 5): the by-type page of this text, its chain filled from the
+    // run's id (round 6).
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(scope_of(&app), "one");
-    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
+    assert_eq!(app.sidebar_tab, SidebarTab::Type);
     assert!(
         matches!(
             app.top_layer(),
@@ -1684,7 +1738,16 @@ fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
         ),
         "the page is the only layer left — info is a place, not a view"
     );
-    assert_eq!(app.stats_text, 1, "the sidebar points at the text's row");
+    assert_eq!(
+        app.crumbs(),
+        ["by type", "books", "en", "one"],
+        "the info jump fills the chain from the run's id"
+    );
+    assert_eq!(
+        app.stats_type.sel,
+        [1, 1, 1],
+        "each level points at the row the id belongs to"
+    );
     // Slice info (item 2): the same page, its focus on the run's slice.
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Enter);

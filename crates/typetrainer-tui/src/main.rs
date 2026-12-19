@@ -347,7 +347,10 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
                     if matches!(mouse.kind, MouseEventKind::Down(_)) {
                         app.on_hit(ui::stats_hit(app, area, (mouse.column, mouse.row)));
                     } else {
-                        app.on_scroll(matches!(mouse.kind, MouseEventKind::ScrollUp));
+                        let up = matches!(mouse.kind, MouseEventKind::ScrollUp);
+                        // The wheel follows the pointer: over the Stats
+                        // sidebar it scrolls that list, else the usual.
+                        ui::stats_wheel(app, area, (mouse.column, mouse.row), up);
                     }
                 }
                 _ => {}

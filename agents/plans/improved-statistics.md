@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 5 implemented 2026-12-19 (M14); rounds 1–5 await owner review + merge
+Status: round 6 implemented 2026-12-19 (M15–M16); rounds 1–6 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -663,8 +663,15 @@ Owner follow-ups (2026-12-19), answered by the scope conversation:
 
 | # | milestone | status |
 |---|---|---|
-| 15 | sidebar tab strip (clickable, themed) + sidebar viewport scroll + wheel-over-sidebar | planned |
-| 16 | `by type` step-down: kinds ▸ languages ▸ texts, crumbs/location over the chain, info jumps fill it; docs, tape, gate | planned |
+| 15 | sidebar tab strip (clickable, themed) + sidebar viewport scroll + wheel-over-sidebar | implemented 2026-12-19 |
+| 16 | `by type` step-down: kinds ▸ languages ▸ texts, crumbs/location over the chain, info jumps fill it; docs, tape, gate | implemented 2026-12-19 |
+
+**Deviations.** The rows are drawn by *slicing* the `list_window` range
+into the `Paragraph`, not by `Paragraph::scroll` — scrolling a
+paragraph whose lines were already windowed double-scrolls and let the
+hit-test drift from the render (AGENTS.md gotcha). `selector_panel`
+takes the panel `height` and reserves border + strip, so renderer and
+`stats_hit` compute the identical window from the same inputs.
 
 ## M15 — design
 

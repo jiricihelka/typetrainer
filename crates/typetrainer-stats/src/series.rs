@@ -64,24 +64,46 @@ pub fn languages<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
     by_runs(rollup(attempts, |id| language_of(id)))
 }
 
+/// The kinds (first id segments) typed in the log, most-run first —
+/// the by-type tab's kind rows.
+#[must_use]
+pub fn kinds<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
+    by_runs(rollup(attempts, |id| category_of(id)))
+}
+
+/// The languages typed within one kind, most-run first — the by-type
+/// tab's second level.
+#[must_use]
+pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], kind: &str) -> Vec<(String, usize)> {
+    let within: Vec<&Attempt> = attempts
+        .iter()
+        .map(Borrow::borrow)
+        .filter(|a| category_of(&a.text_id) == kind)
+        .collect();
+    languages(&within)
+}
+
 /// Order a rollup most-run first, ties by name.
 fn by_runs(mut rows: Vec<(String, usize)>) -> Vec<(String, usize)> {
     rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     rows
 }
 
-/// The texts typed in the log, sorted by id with run counts — the texts
-/// tab's rows. With a `language` only that language's texts (across all
-/// categories); with `None` every text.
+/// The texts typed in the log, sorted by id with run counts — the
+/// by-type tab's text rows. `kind` and `language` keep only the runs
+/// of that slice of the corpus; both `None` lists every text.
 #[must_use]
 pub fn texts_by<A: Borrow<Attempt>>(
     attempts: &[A],
+    kind: Option<&str>,
     language: Option<&str>,
 ) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for attempt in attempts {
         let id = &attempt.borrow().text_id;
-        if language.is_none_or(|lang| language_of(id) == lang) {
+        if kind.is_none_or(|want| category_of(id) == want)
+            && language.is_none_or(|lang| language_of(id) == lang)
+        {
             *counts.entry(id.as_str()).or_default() += 1;
         }
     }
