@@ -1,8 +1,9 @@
 //! Rendering: one immediate-mode draw per frame, no state kept here.
 //!
 //! A tab shell — bar on top, footer below, one tab in between: `Practice`
-//! (typing), `Config` (the run and its keys), `Stats` (the year of runs
-//! behind the headline EWPM) and `Help` (the manual).
+//! (typing), `Config` (the run and its keys), `Texts` (the corpus explorer,
+//! plan `texts-tab`), `Stats` (the year of runs behind the headline EWPM)
+//! and `Help` (the manual).
 //! Visual language (modern-TUI inspired): rounded panels, dim labels with
 //! bold values, a progress bar and one-line key hints. The practice view
 //! word-wraps the text; typed characters are correct or wrong, the cursor is
@@ -35,9 +36,9 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
-    SidebarTab, SliceMap, YEAR_SECS,
+    SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
-use crate::ui::short::{short_kind, short_lang};
+use crate::ui::short::{kind_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -72,6 +73,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
         Screen::Practice => draw_practice(frame, app, body),
         Screen::Config => draw_config(frame, app, body),
+        Screen::Texts => draw_texts(frame, app, body),
         Screen::Stats => draw_stats(frame, app, body),
         Screen::Help => draw_help(frame, app, body),
     }
@@ -171,7 +173,9 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("enter", "open");
             hint("esc", "back to the list");
         }
-        Some(Layer::Text { .. }) | None => {
+        // A Texts layer on top belongs to the other tab — Stats shows
+        // its root lists under it (plan `texts-tab`).
+        Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
             // Round 12 (owner: "In the bottom bar show always only
             // hotkeys that work with the current selection"): the
             // selection keys appear only where they act — `v` over a
@@ -232,6 +236,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             hint("?", "help");
             hint("q", "quit");
         }
+        (_, Screen::Texts) => texts_hints(app, &mut hint),
         (_, Screen::Stats) => stats_hints(app, &mut hint),
         (_, Screen::Help) => {
             hint("esc", "back to typing");
@@ -1007,6 +1012,208 @@ fn dim_region(buf: &mut Buffer, area: Rect, ink: Color) {
     }
 }
 
+/// The Texts tab (plan `texts-tab`): the corpus as a directory tree on
+/// the left and one text's metadata and preview on the right — where
+/// Stats puts its chart and runs. The same location bar above and
+/// escape strip below; the tab shares its navigation stack with Stats,
+/// so `Esc` walks back along a crosslink.
+fn draw_texts(frame: &mut Frame, app: &App, area: Rect) {
+    let rects = texts_layout(area);
+    frame.render_widget(texts_headline(app), rects.headline);
+    frame.render_widget(texts_tree_panel(app, rects.tree.height), rects.tree);
+    texts_body(frame, app, rects.preview);
+    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
+}
+
+/// The Texts tab's regions: [`stats_layout`]'s geometry — the location
+/// line, the 40-column tree beside the body, the escape strip at the
+/// foot — but the body is one pane where Stats splits chart over runs.
+#[derive(Debug, Clone, Copy)]
+struct TextsRects {
+    /// The location line and the corpus counts, across the top.
+    headline: Rect,
+    /// The clickable escape stack, one line above the footer.
+    crumbs: Rect,
+    /// The corpus tree, left.
+    tree: Rect,
+    /// The preview, right.
+    preview: Rect,
+}
+
+/// The tree column beside one body pane, cut in one place so the M3
+/// click handler will mean exactly what the renderer drew.
+fn texts_layout(area: Rect) -> TextsRects {
+    let [headline, rest] =
+        Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
+    let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
+    let [tree, preview] =
+        Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
+    TextsRects {
+        headline,
+        crumbs,
+        tree,
+        preview,
+    }
+}
+
+/// The Texts location line and its detail row: the path in the corpus,
+/// then the open text's own numbers or the corpus's totals — the shape
+/// of [`headline_panel`], with the corpus where Stats shows the runs.
+fn texts_headline(app: &App) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let parts = app.location();
+    let last = parts.len().saturating_sub(1);
+    let mut trail = vec![Span::styled(" » ", dim)];
+    for (n, part) in parts.iter().enumerate() {
+        if n > 0 {
+            trail.push(Span::styled(" > ", dim));
+        }
+        let style = if n == last {
+            app.theme.value().add_modifier(Modifier::BOLD)
+        } else {
+            app.theme.text()
+        };
+        trail.push(Span::styled(part.clone(), style));
+    }
+    let detail = if let Some((id, _)) = app.texts_page() {
+        let rows = app.texts_page_rows(id);
+        let words = rows.first().map_or(0, |(_, words)| *words);
+        let slices = rows.len().saturating_sub(1);
+        let plural = if slices == 1 { "" } else { "s" };
+        format!(" {words} words · {slices} slice{plural} ")
+    } else {
+        let texts = app.corpus.entries().len();
+        let categories = app.corpus_categories().len();
+        format!(" {texts} texts · {categories} categories ")
+    };
+    Paragraph::new(vec![
+        Line::from(trail),
+        Line::from(Span::styled(detail, dim)),
+    ])
+    .block(panel(app).title(" texts "))
+}
+
+/// The corpus tree: the sources, directories and texts of the explorer
+/// — or the open page's own list, the text then its slice nodes. The
+/// count column reads per kind: texts inside a directory, words for a
+/// text or slice. `▸` marks the highlighted row, as in the Stats
+/// selector.
+fn texts_tree_panel(app: &App, height: u16) -> Paragraph<'static> {
+    // Same geometry as the Stats selector: 38 inner columns — mark,
+    // space, label, four for the count.
+    const LABEL: usize = 32;
+    let rows = app.texts_rows();
+    let selected = app.texts_selected();
+    let th = &app.theme;
+    let dim = th.muted();
+    let (first, count) = list_window(rows.len(), height.saturating_sub(2), selected);
+    let lines: Vec<Line<'static>> = rows[first..first + count]
+        .iter()
+        .enumerate()
+        .map(|(i, (row, n))| {
+            let active = first + i == selected;
+            let glyph = if active { "▸" } else { " " };
+            let base = match row {
+                TextsRow::Source(_) => th.value().fg.unwrap_or(Color::Reset),
+                TextsRow::Category(category) => th.tint(category),
+                TextsRow::Lang(lang) => th.tint(lang),
+                TextsRow::Text(id) => th.tint(id),
+                TextsRow::Slice(..) => th.table_slice().fg.unwrap_or(Color::Reset),
+            };
+            let ink = if active {
+                Style::from(base).add_modifier(Modifier::BOLD)
+            } else {
+                Style::from(base)
+            };
+            let label = match row {
+                TextsRow::Source(source) => source_label(source).to_owned(),
+                TextsRow::Category(category) => kind_name(category).to_owned(),
+                TextsRow::Lang(lang) => short_lang(lang).to_owned(),
+                TextsRow::Text(id) => ellipsize(app.text_title(id), LABEL),
+                TextsRow::Slice(start, len) => {
+                    ellipsize(app.texts_slice_label_at(*start, *len), LABEL)
+                }
+            };
+            Line::from(vec![
+                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
+                Span::styled(format!("{n:>4}"), dim),
+            ])
+        })
+        .collect();
+    Paragraph::new(lines).block(panel(app).title(" tree "))
+}
+
+/// The Texts body pane: the open page shows its preview — the wrapped
+/// text with the slice map over it (plan `named-slices` M7/M8) and the
+/// focused slice marked — while the explorer root shows the way in.
+fn texts_body(frame: &mut Frame, app: &App, area: Rect) {
+    let th = &app.theme;
+    let page = app.top_layer().and_then(|layer| match layer {
+        Layer::TextsPage {
+            id,
+            entry,
+            scroll,
+            map,
+        } => Some((id.clone(), *entry, *scroll, *map)),
+        _ => None,
+    });
+    let Some((id, entry, scroll, map)) = page else {
+        let note = Paragraph::new(Line::from(Span::styled(
+            " the corpus — alt+↑/↓ walks the tree, enter opens a text ",
+            th.muted(),
+        )))
+        .block(panel(app).title(" preview "));
+        frame.render_widget(note, area);
+        return;
+    };
+    let title = format!(" preview · {} ", app.text_title(&id));
+    let Some(found) = app.corpus.find(&id) else {
+        let note = Paragraph::new(Line::from(Span::styled(
+            " this text is not in the corpus any more, so there is nothing to show ",
+            th.warn(),
+        )))
+        .wrap(Wrap { trim: false })
+        .block(panel(app).title(title));
+        frame.render_widget(note, area);
+        return;
+    };
+    let slice = app.texts_slice(&id, entry);
+    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let lines = viewer_lines(&found.text, slice, &found.meta.slices, map, width, th);
+    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
+    frame.render_widget(
+        Paragraph::new(lines)
+            .scroll((u16::try_from(first).unwrap_or(0), 0))
+            .block(panel(app).title(title)),
+        area,
+    );
+}
+
+/// The Texts key language: `Alt` chords steer the tree everywhere;
+/// plain arrows scroll the preview once a page is open (owner,
+/// `texts-tab`: "normal arrows will scroll the text preview").
+fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
+    if let Some(Layer::TextsPage { id, map, .. }) = app.top_layer() {
+        hint("↑/↓", "scroll");
+        if app
+            .corpus
+            .find(id)
+            .is_some_and(|entry| !entry.meta.slices.is_empty())
+        {
+            hint("s", map.next().label());
+        }
+        hint("alt-↑/↓", "slices");
+        hint("enter", "show slice");
+        hint("esc", "close");
+    } else {
+        hint("alt-↑/↓", "browse");
+        hint("enter", "open");
+        hint("alt-←", "back");
+        hint("esc", "leave");
+    }
+}
+
 /// The Stats tab's regions, computed in one place so a mouse press means
 /// exactly the row the renderer drew ([`stats_hit`]).
 #[derive(Debug, Clone, Copy)]
@@ -1387,7 +1594,9 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
             Hit::MenuOutside
         }
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
-        Some(Layer::Text { .. }) | None => {
+        // Foreign (Texts) layers read as the Stats root (plan
+        // `texts-tab`): the lists below answer.
+        Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
             // The panel's top border carries the tabs: a press on its
             // first columns belongs to the tab whose cell it lands on,
             // one anywhere else on the line answers to nothing.

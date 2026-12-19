@@ -26,6 +26,10 @@ use crate::persist;
 use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
 
+mod texts;
+
+pub use texts::{ExplorerNav, TextsRow, source_label};
+
 /// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
@@ -46,6 +50,10 @@ pub enum Screen {
     Practice,
     /// Config: hotkeys for text/mode/restart/configuration, the run's identity.
     Config,
+    /// Texts: the text explorer — the corpus as a directory tree beside a
+    /// page of metadata and a scrollable preview (plan `texts-tab`).
+    /// Shares its escape stack with Stats; `Tab` walks to it.
+    Texts,
     /// Stats: the headline EWPM, the language it was typed in, the year of
     /// runs and a replay of any one of them. `s` from anywhere lands here.
     Stats,
@@ -56,7 +64,13 @@ pub enum Screen {
 
 impl Screen {
     /// The tabs, left to right in the tab bar.
-    pub const TABS: [Self; 4] = [Self::Practice, Self::Config, Self::Stats, Self::Help];
+    pub const TABS: [Self; 5] = [
+        Self::Practice,
+        Self::Config,
+        Self::Texts,
+        Self::Stats,
+        Self::Help,
+    ];
 
     /// The tab's word in the tab bar.
     #[must_use]
@@ -64,6 +78,7 @@ impl Screen {
         match self {
             Self::Practice => "practice",
             Self::Config => "config",
+            Self::Texts => "texts",
             Self::Stats => "stats",
             Self::Help => "help",
         }
@@ -75,8 +90,9 @@ impl Screen {
         match self {
             Self::Practice => 0,
             Self::Config => 1,
-            Self::Stats => 2,
-            Self::Help => 3,
+            Self::Texts => 2,
+            Self::Stats => 3,
+            Self::Help => 4,
         }
     }
 
@@ -204,10 +220,13 @@ pub struct ChainNav {
     pub sel: [usize; 3],
 }
 
-/// One layer of the Stats navigation stack (`App::nav`). The top layer is
-/// what the screen shows; `Esc` pops **exactly one** layer and returns to
-/// the option below (owner: "all the menu navigation should be stack
-/// based and esc should pop one layer").
+/// One layer of the Stats/Texts navigation stack (`App::nav`, shared by
+/// both tabs since plan `texts-tab`). The top layer is what the screen
+/// shows; `Esc` pops **exactly one** layer and returns to the option
+/// below (owner: "all the menu navigation should be stack based and esc
+/// should pop one layer"). A tab treats a top layer belonging to the
+/// *other* tab as its own root: the stack may hold foreign layers
+/// (crosslinks, `Tab` between the pair), they are simply not this tab's.
 #[derive(Debug, Clone)]
 pub enum Layer {
     /// The page of one text (round 5: what the old drill-down tree came
@@ -254,6 +273,20 @@ pub enum Layer {
         map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
+    },
+    /// One text's page on the Texts tab (plan `texts-tab`): the sidebar
+    /// lists the text and its whole named slice tree, the body its
+    /// metadata and a scrollable preview.
+    TextsPage {
+        /// The corpus id.
+        id: String,
+        /// The highlighted sidebar row: `0` the text, `k` the `k`th
+        /// slice node.
+        entry: usize,
+        /// The first visible line of the wrapped preview.
+        scroll: u16,
+        /// Which slice map is drawn over the preview; `s` cycles it.
+        map: SliceMap,
     },
 }
 
@@ -686,6 +719,10 @@ pub struct App {
     /// Which sidebar tab is open (plan round 5, owner: the sidebar has
     /// two options, `Alt+←/→` and the border's tabs switch between them).
     pub sidebar_tab: SidebarTab,
+    /// Where the Texts tab's explorer stands: the descended corpus
+    /// directory and each level's remembered row (plan `texts-tab`) —
+    /// the explorer's mirror of [`App::stats_lang`].
+    pub explore: ExplorerNav,
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
     pub stats_scope: StatsScope,
@@ -812,6 +849,7 @@ impl App {
             stats_scope: StatsScope::default(),
             sort: Order::default(),
             sidebar_tab: SidebarTab::default(),
+            explore: ExplorerNav::default(),
             stats_selected: 0,
             nav: Vec::new(),
             now: 0,
@@ -872,6 +910,7 @@ impl App {
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
+                Screen::Texts => self.on_texts_key(key),
                 Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
@@ -894,10 +933,18 @@ impl App {
 
     /// Move to another tab. Anything but practice is "away from typing", so it
     /// pauses the clock exactly the way `Esc` to config always did. The Stats
-    /// drill-down is the Stats tab's own stack, so it does not travel: the
-    /// tab bar can leave it behind, never carry it along.
+    /// and Texts tabs share one escape stack (plan `texts-tab`), so moving
+    /// **between them** keeps it: crosslinks can be escaped back along.
+    /// Crossing any other tab boundary leaves the stack behind, never
+    /// carries it along.
     fn goto(&mut self, screen: Screen) {
-        self.nav.clear();
+        let shared_pair = matches!(
+            (self.screen, screen),
+            (Screen::Stats | Screen::Texts, Screen::Stats | Screen::Texts)
+        );
+        if !shared_pair {
+            self.nav.clear();
+        }
         if screen == Screen::Practice {
             self.goto_practice();
         } else {
@@ -1458,6 +1505,9 @@ impl App {
     /// escape stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
+        if self.screen == Screen::Texts {
+            return self.texts_crumbs();
+        }
         let mut out = vec!["Statistics".to_owned()];
         let chain = self.chain();
         // The chain's facets read in descent order: by lang leads with
@@ -1546,6 +1596,9 @@ impl App {
     /// label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
+        if self.screen == Screen::Texts {
+            return self.texts_location();
+        }
         let mut parts = vec!["Statistics".to_owned()];
         parts.extend(self.crumbs().into_iter().skip(1));
         if let Some((id, entry)) = self.stats_page() {
@@ -2330,8 +2383,15 @@ impl App {
             Some(Layer::Replay(_)) => self.on_replay_key(key.code),
             Some(Layer::Viewer { .. }) => self.on_viewer_key(key.code),
             Some(Layer::Menu { .. }) => self.on_menu_key(key.code),
-            Some(Layer::Text { .. }) | None if alt => self.on_sidebar_alt(key.code),
-            Some(Layer::Text { .. }) | None => self.on_sidebar_key(key.code),
+            // A Texts layer on top (crosslink stack, `Tab` walked over)
+            // is the Stats root: the other tab's business (plan
+            // `texts-tab`).
+            Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None if alt => {
+                self.on_sidebar_alt(key.code);
+            }
+            Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
+                self.on_sidebar_key(key.code);
+            }
         }
     }
 
@@ -2361,10 +2421,10 @@ impl App {
         }
     }
 
-    /// The Stats shell keys, valid at every layer. `Esc` is deliberately
-    /// *not* one of them — it pops the stack instead of leaving the tab.
-    /// `true` when the code was a shell key.
-    fn stats_shell_key(&mut self, code: KeyCode) -> bool {
+    /// The Stats/Texts shell keys, valid at every layer of either tab.
+    /// `Esc` is deliberately *not* one of them — it pops the stack
+    /// instead of leaving the tab. `true` when the code was a shell key.
+    fn shell_keys(&mut self, code: KeyCode) -> bool {
         match code {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
@@ -2383,7 +2443,7 @@ impl App {
     /// ([`App::on_selection_hotkey`], round 12). `o` / `O` cycle the
     /// row order ([`App::cycle_sort`], round 14).
     fn on_sidebar_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {
@@ -2422,7 +2482,7 @@ impl App {
     /// The floating menu popup (a run's or a sidebar row's): `↑/↓` walk
     /// its items, `Enter` runs one, `Esc`/`←` pop just the menu.
     fn on_menu_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {
@@ -2459,7 +2519,7 @@ impl App {
     /// `Home`/`End` jump (the renderer clamps to the wrapped text), `Esc`
     /// pops back to the menu that opened it.
     fn on_viewer_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {

@@ -191,7 +191,9 @@ fn tab_walks_the_bar_wrapping_and_pauses_the_clock() {
     press(&mut app, KeyCode::Char('h'));
     assert!(!app.session.is_paused(), "typing runs the clock");
     press(&mut app, KeyCode::Tab); // practice -> config
-    press(&mut app, KeyCode::Tab); // config -> stats
+    press(&mut app, KeyCode::Tab); // config -> texts
+    assert_eq!(app.screen, Screen::Texts);
+    press(&mut app, KeyCode::Tab); // texts -> stats
     assert_eq!(app.screen, Screen::Stats);
     assert!(app.session.is_paused(), "any tab but practice pauses");
     press(&mut app, KeyCode::Tab); // stats -> help
@@ -596,10 +598,11 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
     assert_eq!(app.screen, Screen::Practice, "esc is back to typing");
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
     assert_eq!(
         app.screen,
         Screen::Stats,
-        "practice → config → stats in two tabs"
+        "practice → config → texts → stats in three tabs"
     );
     press(&mut app, KeyCode::Char('q'));
     assert!(
@@ -2398,4 +2401,99 @@ fn the_seed_env_pin_parses_and_falls_back() {
     let draws: std::collections::HashSet<u64> =
         (0..8).map(|_| dart_seed(Some("song".to_owned()))).collect();
     assert!(draws.len() > 1, "an unpinned dart repeats: {draws:?}");
+}
+
+#[test]
+fn texts_explorer_walks_the_corpus_tree() {
+    // Plan `texts-tab` M1: corpus ▸ Built in ▸ category ▸ language ▸
+    // text, counted per level, `Esc` stepping back out of each.
+    let mut app = app();
+    app.screen = Screen::Texts;
+    assert_eq!(
+        app.texts_rows(),
+        vec![(TextsRow::Source("built-in".to_owned()), 3)],
+        "the explorer opens on the single corpus, counting its texts"
+    );
+    press_alt(&mut app, KeyCode::Down);
+    assert_eq!(app.texts_selected(), 0, "one row cannot move");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.texts_level(), 1);
+    assert_eq!(
+        app.texts_rows(),
+        vec![(TextsRow::Category("books".to_owned()), 3)]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.texts_rows(),
+        vec![(TextsRow::Lang("en".to_owned()), 3)]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.texts_rows(),
+        vec![
+            (TextsRow::Text("books/en/one".to_owned()), 2),
+            (TextsRow::Text("books/en/three".to_owned()), 7),
+            (TextsRow::Text("books/en/two".to_owned()), 4),
+        ],
+        "texts sort by title and count their words"
+    );
+    press_alt(&mut app, KeyCode::End);
+    assert_eq!(app.texts_selected(), 2);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.texts_page().map(|(id, _)| id.as_str()),
+        Some("books/en/two"),
+        "enter opens the highlighted text's page"
+    );
+    // Plain arrows scroll the preview; they never move the tree.
+    press(&mut app, KeyCode::Down);
+    assert!(
+        matches!(app.nav.last(), Some(Layer::TextsPage { scroll: 1, .. })),
+        "the preview takes the plain arrows"
+    );
+    press_alt(&mut app, KeyCode::Down);
+    assert!(
+        matches!(app.nav.last(), Some(Layer::TextsPage { entry: 0, .. })),
+        "a tree-less page lists only the text itself, so alt stops at row 0"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.nav.len(),
+        1,
+        "enter on the page's own rows never stacks a second page"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.texts_page().is_none(), "esc closes the page");
+    assert_eq!(app.texts_selected(), 2, "the explorer remembers its row");
+    for level in [2, 1, 0] {
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.texts_level(), level, "esc steps one directory out");
+    }
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice, "at home, esc leaves the tab");
+}
+
+#[test]
+fn the_shared_stack_survives_tabbing_between_the_pair() {
+    // Plan `texts-tab`: Stats and Texts share the escape stack, so the
+    // tab bar between them keeps it — crossing any other boundary
+    // still leaves it behind.
+    let mut app = app();
+    app.screen = Screen::Texts;
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ books ▸ en ▸ one
+    }
+    assert!(app.texts_page().is_some());
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Stats);
+    assert!(!app.nav.is_empty(), "tabbing to stats keeps the shared stack");
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(app.screen, Screen::Texts);
+    assert!(app.texts_page().is_some(), "the page waits where it was");
+    press(&mut app, KeyCode::Tab); // texts -> stats
+    press(&mut app, KeyCode::Tab); // stats -> help: leaves the pair
+    assert!(
+        app.nav.is_empty(),
+        "crossing out of the Stats/Texts pair clears the stack"
+    );
 }

@@ -2521,3 +2521,59 @@ fn ink_of(buf: &Buffer, symbol: &str) -> Color {
         .expect("symbol on screen")
         .fg
 }
+
+/// The Texts tab (plan `texts-tab` M1): the tree, the location line and
+/// the preview — a multi-paragraph tree fixture, scrolled to the bottom
+/// at the end (the render fixture rule: single-line content once hid a
+/// range panic).
+#[test]
+fn texts_tab_renders_tree_location_and_preview() {
+    let corpus = crate::app::tests::corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    let screen = render(&app);
+    assert!(screen.contains(" texts "), "the tab bar carries the tab");
+    assert!(screen.contains("Built in"), "the explorer opens at the corpus");
+    assert!(
+        screen.contains("[alt-↑/↓] browse"),
+        "the footer teaches the chords: {screen}"
+    );
+    for _ in 0..3 {
+        app.on_key(KeyEvent::from(KeyCode::Enter)); // Built in ▸ books ▸ en
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("Texts > Built in > Books > English"),
+        "the location line walks the tree: {screen}"
+    );
+    app.on_key(KeyEvent::from(KeyCode::Enter)); // open the text
+    let screen = render(&app);
+    assert!(screen.contains("preview · t"), "the body previews the text");
+    assert!(screen.contains("P1") && screen.contains("P2"), "the tree lists");
+    // Focus the second node and switch the slice map on (`s`): markers
+    // appear over the text, and the location names the slice.
+    app.on_key(alt_key(KeyCode::Down));
+    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    let screen = render(&app);
+    assert!(screen.contains("── P1") || screen.contains("── P2"), "{screen}");
+    assert!(screen.contains("> P1"), "the location names the slice");
+    // Scroll past the end: the render clamps instead of panicking.
+    app.on_key(KeyEvent::from(KeyCode::End));
+    let small = buffer(&app, 60, 12);
+    assert!(
+        small
+            .content()
+            .iter()
+            .any(|c| c.symbol() == "c"),
+        "the scrolled tail still renders on a tiny screen"
+    );
+}
