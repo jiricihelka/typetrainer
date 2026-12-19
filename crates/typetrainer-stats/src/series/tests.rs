@@ -114,7 +114,7 @@ fn languages_roll_up_sorted_with_counts() {
         run("books/en/hamlet", 1, 10, 45.0),
     ];
     assert_eq!(
-        languages(&log),
+        languages(&log, Order::Runs),
         vec![
             ("en".to_owned(), 3),
             // one run each: `(none)` and `cs` tie, so names order them.
@@ -156,29 +156,29 @@ fn the_rollups_group_by_id_segments() {
     );
     assert_eq!(category_of("/x"), NO_CATEGORY);
     assert_eq!(
-        texts_by(&log, None, None),
+        texts_by(&log, None, None, Order::Name),
         vec![
             ("books/en/alice".to_owned(), 1),
             ("mystery".to_owned(), 1),
             ("songs/de/lied".to_owned(), 1),
             ("songs/en/love".to_owned(), 2),
         ],
-        "every text of the log, sorted by id, with run counts"
+        "every text of the log, by name, with run counts"
     );
     assert_eq!(
-        texts_by(&log, None, Some("de")),
+        texts_by(&log, None, Some("de"), Order::Runs),
         vec![("songs/de/lied".to_owned(), 1)],
         "a language lists only its own texts, whole ids and counts"
     );
     assert_eq!(
-        texts_by(&log, Some("songs"), Some("en")),
+        texts_by(&log, Some("songs"), Some("en"), Order::Runs),
         vec![("songs/en/love".to_owned(), 2)],
         "kind and language together name the by-type tab's third level"
     );
-    let czech = texts_by(&log, Some("books"), Some("cs"));
+    let czech = texts_by(&log, Some("books"), Some("cs"), Order::Runs);
     assert!(czech.is_empty(), "no Czech runs: {czech:?}");
     assert_eq!(
-        kinds(&log),
+        kinds(&log, Order::Runs),
         vec![
             ("songs".to_owned(), 3),
             ("books".to_owned(), 1),
@@ -187,7 +187,7 @@ fn the_rollups_group_by_id_segments() {
         "kinds most-run first, ties by name"
     );
     assert_eq!(
-        languages_in(&log, "songs"),
+        languages_in(&log, "songs", Order::Runs),
         vec![("en".to_owned(), 2), ("de".to_owned(), 1)],
         "only the kind's languages, most-run first"
     );
@@ -202,12 +202,12 @@ fn kinds_in_mirrors_languages_in() {
         run("songs/de/lied", 0, 10, 40.0),
     ];
     assert_eq!(
-        kinds_in(&log, "en"),
+        kinds_in(&log, "en", Order::Runs),
         vec![("songs".to_owned(), 2), ("books".to_owned(), 1)],
         "only that language's kinds, most-run first"
     );
     assert!(
-        kinds_in(&log, "sk").is_empty(),
+        kinds_in(&log, "sk", Order::Runs).is_empty(),
         "an unused language lists nothing"
     );
 }
@@ -230,4 +230,48 @@ fn robust_bounds_ignore_the_fluke() {
     );
     let (lo, _) = robust_bounds(&[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 60.0]);
     assert!(lo >= 0.0, "the floor never dips below zero: {lo}");
+}
+
+#[test]
+fn the_order_cycles_and_the_rollups_obey_it() {
+    // Round 14 (owner: "ordered by number of runs. There should be a
+    // 'o' hotkey that cycles the order, 'shift + o' cycles the opposite
+    // way").
+    assert_eq!(Order::default(), Order::Runs, "runs is the default");
+    assert_eq!(Order::Runs.next(false), Order::Name);
+    assert_eq!(Order::Name.next(false), Order::Recent);
+    assert_eq!(Order::Recent.next(false), Order::Runs, "the cycle wraps");
+    assert_eq!(Order::Runs.next(true), Order::Recent, "Shift+O walks back");
+    assert_eq!(Order::Recent.next(true).next(true), Order::Runs);
+
+    let log = [
+        run("books/en/alice", 9, 10, 40.0),
+        run("songs/en/love", 8, 10, 40.0),
+        run("songs/en/love", 7, 10, 40.0),
+        run("letters/en/oxford", 6, 10, 40.0),
+        run("letters/en/oxford", 5, 10, 40.0),
+        run("letters/en/oxford", 4, 10, 40.0),
+    ];
+    // The texts give the three orders room to differ.
+    let texts = |order| {
+        texts_by(&log, None, None, order)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        texts(Order::Runs),
+        vec!["letters/en/oxford", "songs/en/love", "books/en/alice"],
+        "most runs first, ties by name"
+    );
+    assert_eq!(
+        texts(Order::Name),
+        vec!["books/en/alice", "letters/en/oxford", "songs/en/love"],
+        "A to Z"
+    );
+    assert_eq!(
+        texts(Order::Recent),
+        vec!["books/en/alice", "songs/en/love", "letters/en/oxford"],
+        "newest run first — alice at ts 9 leads whatever the counts"
+    );
 }

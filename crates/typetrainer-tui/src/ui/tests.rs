@@ -860,7 +860,7 @@ fn stats_tab_shows_the_headline_and_the_languages() {
     let screen = render(&app);
     assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains("» Statistics > By Lang"),
+        screen.contains("» Statistics"),
         "the location bar starts at the lang tab:\n{screen}"
     );
     assert!(
@@ -1573,12 +1573,56 @@ fn one_step_out_renders_the_single_all_runs_entry() {
         screen.contains(" All runs · 32 runs · year "),
         "the whole log scopes the chart:\n{screen}"
     );
+    assert!(
+        screen.contains("» Statistics > All runs"),
+        "the location names the step out, the strip is the lone `Statistics`:\n{screen}"
+    );
     // `o`-less step back in: Alt+→ on the entry.
     app.on_key(alt_key(KeyCode::Right));
     let screen = render(&app);
     assert!(
         screen.contains("English"),
         "alt+right steps back into the tab:\n{screen}"
+    );
+}
+
+#[test]
+fn the_order_chips_line_the_sidebar_foot_and_o_moves_the_accent() {
+    // Owner, 2026-12-19 (round 14): "The current ordering should be
+    // described at the bottom of the left bar (where now the redundant
+    // location is)." The chips read like the tabs: the current order
+    // bold in the accent, the others quiet.
+    let mut app = stats_app();
+    app.theme = Theme::at(Depth::Truecolour);
+    let buf = buffer(&app, 100, 26);
+    let foot = u16::try_from(
+        lines(&buf)
+            .iter()
+            .position(|l| l.contains("runs ▸ name ▸ recent"))
+            .expect("the sidebar foot names the order"),
+    )
+    .expect("a row index fits a u16");
+    assert_eq!(fg(&buf, 2, foot), app.theme.accent().fg, "`runs` is active");
+    assert!(bold(&buf, 2, foot), "and bold");
+    assert_eq!(
+        fg(&buf, 9, foot),
+        app.theme.muted().fg,
+        "`name` waits quietly"
+    );
+    app.on_key(KeyCode::Char('o').into());
+    let buf = buffer(&app, 100, 26);
+    assert_eq!(
+        fg(&buf, 9, foot),
+        app.theme.accent().fg,
+        "`o` moves the accent to `name`"
+    );
+    assert_eq!(fg(&buf, 2, foot), app.theme.muted().fg, "runs rests");
+    app.on_key(KeyCode::Char('O').into());
+    let buf = buffer(&app, 100, 26);
+    assert_eq!(
+        fg(&buf, 2, foot),
+        app.theme.accent().fg,
+        "shift+O walks it back"
     );
 }
 
@@ -1697,7 +1741,7 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» By Lang"),
+        screen.contains("» Statistics"),
         "the navbar strip stays under it:\n{screen}"
     );
     assert_eq!(
@@ -1982,7 +2026,7 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the metadata line names author, year, licence, kind and tags:\n{screen}"
     );
     assert!(
-        screen.contains("» By Lang"),
+        screen.contains("» Statistics"),
         "the navbar strip stays under the view:\n{screen}"
     );
     // Round 5: the view owns the whole empty part of the screen — head-
@@ -2013,16 +2057,16 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» Statistics > By Type > t"),
+        screen.contains("» Statistics > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» By Type │ t"),
+        screen.contains("» Statistics │ t"),
         "the bottom strip is the escape stack, pipes apart:\n{screen}"
     );
     assert!(
-        screen.contains(" t · entries "),
-        "the sidebar titles the open page (the title clips to the panel):\n\
+        screen.contains(" runs ▸ name ▸ recent"),
+        "the sidebar's foot names the row order, not the place (round 14):\n\
          {screen}"
     );
     assert!(
@@ -2031,12 +2075,15 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (13, 24)),
+        stats_hit(&app, area, (16, 24)),
         Hit::Crumb(1),
         "the tail crumb is its own button"
     );
     app.on_hit(Hit::Crumb(0));
-    assert!(app.nav.is_empty(), "the tab crumb pops the whole stack");
+    assert!(
+        app.nav.is_empty(),
+        "the Statistics crumb pops the whole stack"
+    );
     assert_eq!(scope_of(&app), "books", "and lands at the tab's first row");
 }
 
@@ -2049,8 +2096,8 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
     let buf = buffer(&app, 100, 26);
     let screen = lines(&buf).join("\n");
     assert!(
-        screen.contains(" types "),
-        "the column is titled by its level:\n{screen}"
+        screen.contains(" runs ▸ name ▸ recent"),
+        "the column's foot names the order, the place is the strip's (round 14):\n{screen}"
     );
     assert!(
         bold(&buf, 3, 6) && screen.contains("books") && screen.contains("songs"),
@@ -2060,8 +2107,8 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
     app.stats_type.kind = Some("books".to_owned());
     let screen = render(&app);
     assert!(
-        screen.contains(" books · languages "),
-        "the title carries the chain:\n{screen}"
+        screen.contains(" runs ▸ name ▸ recent"),
+        "the foot stays put while the chain descends:\n{screen}"
     );
     assert!(
         screen.contains("▸ en"),
@@ -2070,7 +2117,6 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
     // And down again: the pair's texts.
     app.stats_type.lang = Some("en".to_owned());
     let screen = render(&app);
-    assert!(screen.contains(" books·en · texts "), "title:\n{screen}");
     assert!(
         screen.contains("▸ t"),
         "the pair's texts are the rows:\n{screen}"

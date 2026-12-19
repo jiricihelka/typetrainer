@@ -31,7 +31,7 @@ use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
 };
 use typetrainer_core::trial::TrialMode;
-use typetrainer_stats::series::{self, DEFAULT_SPAN};
+use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
@@ -1616,36 +1616,33 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
     Paragraph::new(lines).block(
         panel(app)
             .title(tab_strip(app))
-            .title_bottom(selector_title(app)),
+            .title_bottom(order_strip(app)),
     )
 }
 
-/// The sidebar panel's title: where in the list you are — by type names
-/// its chain (`types`, then the kind's languages, then the pair's
-/// texts), by lang the mirror (`languages`, then the language's kinds,
-/// then the pair's texts), a page names its text.
-fn selector_title(app: &App) -> String {
-    match app.stats_page() {
-        Some((id, _)) => format!(" {} · entries ", app.text_title(id)),
-        None => match app.sidebar_tab {
-            SidebarTab::Lang => match (
-                app.stats_lang.lang.as_deref(),
-                app.stats_lang.kind.as_deref(),
-            ) {
-                (None, _) => " languages ".to_owned(),
-                (Some(lang), None) => format!(" {lang} · kinds "),
-                (Some(lang), Some(kind)) => format!(" {lang}·{kind} · texts "),
-            },
-            SidebarTab::Type => match (
-                app.stats_type.kind.as_deref(),
-                app.stats_type.lang.as_deref(),
-            ) {
-                (None, _) => " types ".to_owned(),
-                (Some(kind), None) => format!(" {kind} · languages "),
-                (Some(kind), Some(lang)) => format!(" {kind}·{} · texts ", short_lang(lang)),
-            },
-        },
+/// The sidebar panel's bottom border (round 14, owner: "The current
+/// ordering should be described at the bottom of the left bar (where now
+/// the redundant location is)"): the orders `o` / `Shift+O` cycle
+/// through — ` runs ▸ name ▸ recent `, the current one bold in the
+/// accent and the quiet ones grey, exactly like the tabs on the top
+/// border. The location is the strip at the foot's job; this border
+/// names only how the rows are ordered.
+fn order_strip(app: &App) -> Line<'static> {
+    let th = &app.theme;
+    let mut spans = Vec::new();
+    for (i, order) in Order::CYCLE.into_iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" ▸ ", th.muted()));
+        }
+        let ink = if order == app.sort {
+            th.accent().add_modifier(Modifier::BOLD)
+        } else {
+            th.muted()
+        };
+        let lead = if i == 0 { " " } else { "" };
+        spans.push(Span::styled(format!("{lead}{}", order.label()), ink));
     }
+    Line::from(spans)
 }
 
 /// The menu's geometry: a small popup centred in the chart-and-runs

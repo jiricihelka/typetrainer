@@ -103,14 +103,17 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    a location line (`» Statistics > By Type > …`, dictionary human
+    a location line (`» Statistics > Books > English > …`, dictionary human
     names) over the
     scoped EWPM with a
-    clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
+    clickable navigation bar (`Statistics`, then the descended facets,
+    then the page — no tab names, round 14) at the foot,
     a sidebar whose top border carries the tabs (by lang │ by type,
     the active one bold in the accent, its windowed list scrolling
     like the run list, each row a `▸` mark plus its
-    identifier's own stable hue),
+    identifier's own stable hue) and whose bottom border carries the
+    row-order chips (` runs ▸ name ▸ recent`, round 14, the current
+    one bold in the accent),
     a chart whose window is up to a year
     stretched down to the data's span while young (painted cell-by-cell:
     `·` dots that stack brighter where runs overlap, a caption naming
@@ -218,6 +221,10 @@ text · view slice), `Alt+←` steps one place back and at the root steps
 (round 12): `v` reads the selected sidebar text or slice, `w` replays
 the selected run, `t` and `s` jump to its text · its slice row; the
 footer shows only the hotkeys the current selection answers to;
+`o`/`O` cycles the row order — runs · name · recent (round 14, run
+count first by default), the current one named on the sidebar's bottom
+border; the navigation bar carries `Statistics` and the descended
+facets only — no tab names;
 `space` play/pause, `-`/`+` speed in a replay; clicks and the wheel
 work here only · `esc` pops one layer, at the root steps out to
 `all runs`, then `esc` is back to typing) ·

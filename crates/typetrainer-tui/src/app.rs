@@ -18,11 +18,11 @@ use typetrainer_stats::score::{
     self, Candidate, Prefs, TextHistory, TextSituations, band_chars, dominant_factor,
     selection_weights,
 };
-use typetrainer_stats::series::{self, DEFAULT_SPAN};
+use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
-use crate::ui::short::{kind_name, lang_name, tab_name};
+use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -632,6 +632,11 @@ pub struct App {
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
     pub stats_scope: StatsScope,
+    /// The order the sidebar's rows cycle through with `o` / `Shift+O`
+    /// (round 14, owner: "ordered by number of runs. There should be a
+    /// 'o' hotkey that cycles the order, 'shift + o' cycles the opposite
+    /// way"); named on the sidebar's bottom border.
+    pub sort: Order,
     /// The highlighted row of the Stats tab's run list, within the current
     /// scope (accessors clamp it to the list length).
     pub stats_selected: usize,
@@ -737,6 +742,7 @@ impl App {
             stats_lang: ChainNav::default(),
             stats_type: ChainNav::default(),
             stats_scope: StatsScope::default(),
+            sort: Order::default(),
             sidebar_tab: SidebarTab::default(),
             stats_selected: 0,
             nav: Vec::new(),
@@ -1003,24 +1009,24 @@ impl App {
         }
         let chain = self.chain();
         match (self.sidebar_tab, self.level()) {
-            (SidebarTab::Lang, 0) => series::languages(&self.attempts)
+            (SidebarTab::Lang, 0) => series::languages(&self.attempts, self.sort)
                 .into_iter()
                 .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
                 .collect(),
             (SidebarTab::Lang, 1) => chain
                 .lang
                 .iter()
-                .flat_map(|lang| series::kinds_in(&self.attempts, lang))
+                .flat_map(|lang| series::kinds_in(&self.attempts, lang, self.sort))
                 .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
                 .collect(),
-            (SidebarTab::Type, 0) => series::kinds(&self.attempts)
+            (SidebarTab::Type, 0) => series::kinds(&self.attempts, self.sort)
                 .into_iter()
                 .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
                 .collect(),
             (SidebarTab::Type, 1) => chain
                 .kind
                 .iter()
-                .flat_map(|kind| series::languages_in(&self.attempts, kind))
+                .flat_map(|kind| series::languages_in(&self.attempts, kind, self.sort))
                 .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
                 .collect(),
             _ => self.chain_texts(),
@@ -1032,10 +1038,12 @@ impl App {
     fn chain_texts(&self) -> Vec<(SelectorRow, usize)> {
         let chain = self.chain();
         match (chain.kind.as_deref(), chain.lang.as_deref()) {
-            (Some(kind), Some(lang)) => series::texts_by(&self.attempts, Some(kind), Some(lang))
-                .into_iter()
-                .map(|(id, runs)| (SelectorRow::Text(id), runs))
-                .collect(),
+            (Some(kind), Some(lang)) => {
+                series::texts_by(&self.attempts, Some(kind), Some(lang), self.sort)
+                    .into_iter()
+                    .map(|(id, runs)| (SelectorRow::Text(id), runs))
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -1043,15 +1051,29 @@ impl App {
     /// The distinct practiced slices of one text, oldest start first, with
     /// run counts — the selector under a text.
     fn slices_of(&self, id: &str) -> Vec<(SelectorRow, usize)> {
-        let mut counts: std::collections::BTreeMap<(usize, usize), usize> =
+        let mut counts: std::collections::BTreeMap<(usize, usize), (usize, i64)> =
             std::collections::BTreeMap::new();
         for attempt in self.attempts.iter().filter(|a| a.text_id == id) {
-            *counts.entry((attempt.start, attempt.len)).or_default() += 1;
+            let entry = counts.entry((attempt.start, attempt.len)).or_default();
+            entry.0 += 1;
+            entry.1 = entry.1.max(attempt.finished_at);
         }
-        counts
+        // Ordered like every other sidebar list (round 14); a slice's
+        // "name" is its range, so name order reads numerically.
+        let range = |row: &SelectorRow| match row {
+            SelectorRow::Slice(start, len) => (*start, *len),
+            _ => (0, 0),
+        };
+        let mut rows: Vec<(SelectorRow, usize, i64)> = counts
             .into_iter()
-            .map(|((start, len), runs)| (SelectorRow::Slice(start, len), runs))
-            .collect()
+            .map(|((start, len), (runs, newest))| (SelectorRow::Slice(start, len), runs, newest))
+            .collect();
+        rows.sort_by(|a, b| match self.sort {
+            Order::Runs => b.1.cmp(&a.1).then_with(|| range(&a.0).cmp(&range(&b.0))),
+            Order::Name => range(&a.0).cmp(&range(&b.0)),
+            Order::Recent => b.2.cmp(&a.2).then_with(|| range(&a.0).cmp(&range(&b.0))),
+        });
+        rows.into_iter().map(|(row, runs, _)| (row, runs)).collect()
     }
 
     /// The open text page *with its focused row*, if any (a menu or a
@@ -1119,7 +1141,7 @@ impl App {
     /// The language the log's root lists at row `row`, read off the
     /// same order the lists show it.
     fn row_lang_at(&self, row: usize) -> Option<String> {
-        series::languages(&self.attempts)
+        series::languages(&self.attempts, self.sort)
             .into_iter()
             .nth(row)
             .map(|(lang, _)| lang)
@@ -1127,7 +1149,7 @@ impl App {
 
     /// The kind the log's root lists at row `row`.
     fn row_kind_at(&self, row: usize) -> Option<String> {
-        series::kinds(&self.attempts)
+        series::kinds(&self.attempts, self.sort)
             .into_iter()
             .nth(row)
             .map(|(kind, _)| kind)
@@ -1137,7 +1159,7 @@ impl App {
     /// within the descended language.
     fn lang_kind_at(&self, row: usize) -> Option<String> {
         let lang = self.stats_lang.lang.as_deref()?;
-        series::kinds_in(&self.attempts, lang)
+        series::kinds_in(&self.attempts, lang, self.sort)
             .into_iter()
             .nth(row)
             .map(|(kind, _)| kind)
@@ -1147,7 +1169,7 @@ impl App {
     /// within the descended kind.
     fn kind_lang_at(&self, row: usize) -> Option<String> {
         let kind = self.stats_type.kind.as_deref()?;
-        series::languages_in(&self.attempts, kind)
+        series::languages_in(&self.attempts, kind, self.sort)
             .into_iter()
             .nth(row)
             .map(|(lang, _)| lang)
@@ -1157,10 +1179,15 @@ impl App {
     /// the descended kind-and-language pair (both chains end alike).
     fn chain_text_at(&self, row: usize) -> Option<String> {
         let chain = self.chain();
-        series::texts_by(&self.attempts, chain.kind.as_deref(), chain.lang.as_deref())
-            .into_iter()
-            .nth(row)
-            .map(|(id, _)| id)
+        series::texts_by(
+            &self.attempts,
+            chain.kind.as_deref(),
+            chain.lang.as_deref(),
+            self.sort,
+        )
+        .into_iter()
+        .nth(row)
+        .map(|(id, _)| id)
     }
 
     /// The slice the Text page's `selected` row focuses: row 0 is the
@@ -1208,21 +1235,19 @@ impl App {
         self.stats_scope = StatsScope::Row;
     }
 
-    /// The navigation bar at the foot of the Stats tab: the tab in view
-    /// first, then the chain it has stepped down (kind then language on
-    /// by type, language then kind on by lang), then the open text
-    /// page's name — dictionary human names throughout (owner,
-    /// 2026-12-19: `Statistics`, `By Type`, `Songs`). It is also the
+    /// The navigation bar at the foot of the Stats tab (round 14,
+    /// owner: "The navigator bar should not show the By Types or By
+    /// languages — that is clear from the type of text that follows. For
+    /// all runs it should show just 'Statistics'"): `Statistics` first,
+    /// then only what the chain has actually descended (kind then
+    /// language on by type, language then kind on by lang) and the open
+    /// text page's name — dictionary human names throughout. The tab
+    /// itself is no crumb; a root, inside the tab or one step out at
+    /// `all runs`, reads as the lone `Statistics`. It is also the
     /// escape stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
-        // One step out of the tab, the crumb path leaves the tab too:
-        // the single `all runs` crumb is the whole location (round 11).
-        if self.stats_page().is_none() && self.stats_scope == StatsScope::AllRuns {
-            return vec!["All runs".to_owned()];
-        }
-        let tab = self.tab_in_view();
-        let mut out = vec![tab_name(tab.label()).to_owned()];
+        let mut out = vec!["Statistics".to_owned()];
         let chain = self.chain();
         // The chain's facets read in descent order: by lang leads with
         // the language, by type with the kind.
@@ -1230,7 +1255,7 @@ impl App {
             chain.lang.as_deref().map(|lang| lang_name(lang).to_owned()),
             chain.kind.as_deref().map(|kind| kind_name(kind).to_owned()),
         ];
-        for at in if tab == SidebarTab::Lang {
+        for at in if self.tab_in_view() == SidebarTab::Lang {
             [0, 1]
         } else {
             [1, 0]
@@ -1257,10 +1282,11 @@ impl App {
         )
     }
 
-    /// A breadcrumb click: pop to that crumb's depth — the page first,
-    /// then the by-type chain (crumb 0 its root, crumb 1 the kind), or
-    /// the Lang tab's row at crumb 0. The deepest crumb names where you
-    /// already are, so it asks for nothing.
+    /// A breadcrumb click: pop to that crumb's depth — crumb 0 is
+    /// `Statistics`, the tab's root, crumb 1 its first descended facet,
+    /// crumb 2 the second; the open page is popped by any crumb above
+    /// it. The deepest crumb names where you already are, so it asks
+    /// for nothing.
     pub fn goto_crumb(&mut self, i: usize) {
         let crumbs = self.crumbs();
         if i >= crumbs.len() || i == crumbs.len() - 1 {
@@ -1295,24 +1321,28 @@ impl App {
         self.stats_scope = StatsScope::Row;
     }
 
-    /// The *logical location* shown in the headline: `Statistics > By
-    /// lang > English`, `Statistics > By Type > Poetry > English > The
-    /// Tyger`, `Statistics > By Type > The Tyger > Slice 0-11` — the
-    /// breadcrumb path, then the highlighted row's name (the scope one
-    /// level below the chain) or the open page's slice, all in
-    /// dictionary human names (owner, 2026-12-19). A released scope
-    /// (round 10: the root stepped back) stops at the tab. The run menu
-    /// is not a place, so it leaves the location at the page below;
-    /// replay and the text view append theirs. A plain label — escaping
-    /// is the bottom strip's job.
+    /// The *logical location* shown in the headline: `Statistics > English`,
+    /// `Statistics > Poetry > English > The Tyger`, `Statistics > The
+    /// Tyger > Slice 0-11`, `Statistics > All runs` one step out — the
+    /// crumb path (whose leading `Statistics` is this line's own first
+    /// word), then the highlighted row's name (the scope one level below
+    /// the chain) or the open page's slice, all in dictionary human
+    /// names (owner, 2026-12-19; round 14 dropped the redundant `By
+    /// Type`/`By lang` word — the names below say which tab it is). A
+    /// released scope (round 10: the root stepped back) stops at `All
+    /// runs`. The run menu is not a place, so it leaves the location at
+    /// the page below; replay and the text view append theirs. A plain
+    /// label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         let mut parts = vec!["Statistics".to_owned()];
-        parts.extend(self.crumbs());
+        parts.extend(self.crumbs().into_iter().skip(1));
         if let Some((id, entry)) = self.stats_page() {
             if let Some((start, len)) = self.text_slice(id, entry) {
                 parts.push(format!("Slice {start}-{}", start + len));
             }
+        } else if self.stats_scope == StatsScope::AllRuns {
+            parts.push("All runs".to_owned());
         } else if self.stats_scope == StatsScope::Row {
             let row = self.selector_selected();
             let named = match (self.tab_in_view(), self.level()) {
@@ -1590,24 +1620,24 @@ impl App {
         let lang = series::language_of(id).to_owned();
         let position = |at: Option<usize>| at.unwrap_or(0);
         let kind_row = position(
-            series::kinds(&self.attempts)
+            series::kinds(&self.attempts, self.sort)
                 .iter()
                 .position(|(k, _)| *k == kind),
         );
         let lang_row = position(
-            series::languages(&self.attempts)
+            series::languages(&self.attempts, self.sort)
                 .iter()
                 .position(|(l, _)| *l == lang),
         );
         match self.sidebar_tab {
             SidebarTab::Type => {
                 let lang_in_kind = position(
-                    series::languages_in(&self.attempts, &kind)
+                    series::languages_in(&self.attempts, &kind, self.sort)
                         .iter()
                         .position(|(l, _)| *l == lang),
                 );
                 let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang))
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
                         .iter()
                         .position(|(t, _)| t == id),
                 );
@@ -1619,12 +1649,12 @@ impl App {
             }
             SidebarTab::Lang => {
                 let kind_in_lang = position(
-                    series::kinds_in(&self.attempts, &lang)
+                    series::kinds_in(&self.attempts, &lang, self.sort)
                         .iter()
                         .position(|(k, _)| *k == kind),
                 );
                 let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang))
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
                         .iter()
                         .position(|(t, _)| t == id),
                 );
@@ -1810,6 +1840,42 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// `o` / `Shift+O` (round 14, owner: "All the elements in the left
+    /// bar should be by default ordered by number of runs. There should
+    /// be a 'o' hotkey that cycles the order, 'shift + o' cycles the
+    /// opposite way"): cycle [`App::sort`] and carry the highlighted row
+    /// along — the held row is looked up again in the new order, so the
+    /// same language/kind/text/slice stays selected while it moves;
+    /// a row that left the log lands on the nearest index. The write
+    /// goes straight to the page entry or the chain (not through
+    /// [`App::set_selector_selected`], which would reset the run
+    /// highlight and re-scope the view — neither is cycling's business).
+    fn cycle_sort(&mut self, back: bool) {
+        let held = self
+            .selector_rows()
+            .get(self.selector_selected())
+            .map(|(row, _)| row.clone());
+        self.sort = self.sort.next(back);
+        if let Some(held) = held {
+            let rows = self.selector_rows();
+            let at = rows
+                .iter()
+                .position(|(row, _)| *row == held)
+                .unwrap_or_else(|| self.selector_selected().min(rows.len().saturating_sub(1)));
+            if let Some(Layer::Text { entry, .. }) = self
+                .nav
+                .iter_mut()
+                .rev()
+                .find(|layer| matches!(layer, Layer::Text { .. }))
+            {
+                *entry = at;
+            } else {
+                let level = self.level();
+                self.chain_mut().sel[level] = at;
+            }
+        }
     }
 
     /// The run the selection hotkeys act on: the highlighted row of the
@@ -2072,8 +2138,8 @@ impl App {
     /// the run list, `Enter` on a run opens its menu (on an empty list it
     /// opens the highlighted sidebar row), `Esc` steps back — leaving
     /// the tab once home — and `v`/`w`/`t`/`s` act on the selection
-    /// ([`App::on_selection_hotkey`], round 12; `o` is gone, its job
-    /// moved into the row menu and the Alt chord).
+    /// ([`App::on_selection_hotkey`], round 12). `o` / `O` cycle the
+    /// row order ([`App::cycle_sort`], round 14).
     fn on_sidebar_key(&mut self, code: KeyCode) {
         if self.stats_shell_key(code) {
             return;
@@ -2095,6 +2161,8 @@ impl App {
             KeyCode::Char(c @ ('v' | 'w' | 't' | 's')) => {
                 self.on_selection_hotkey(c);
             }
+            KeyCode::Char('o') => self.cycle_sort(false),
+            KeyCode::Char('O') => self.cycle_sort(true),
             KeyCode::Left | KeyCode::Char('h') => {
                 self.select_tab(SidebarTab::Lang);
             }

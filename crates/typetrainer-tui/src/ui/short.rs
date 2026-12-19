@@ -73,17 +73,6 @@ pub fn kind_name(kind: &str) -> &str {
     }
 }
 
-/// The sidebar tab's name in the navigation bars: `By Lang`, `By Type`
-/// (the panel's border strip keeps the quiet lower-case labels).
-#[must_use]
-pub fn tab_name(label: &str) -> &str {
-    match label {
-        "by lang" => "By Lang",
-        "by type" => "By Type",
-        other => other,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,7 +100,5 @@ mod tests {
             "the plural id reads with a space"
         );
         assert_eq!(kind_name("konraddings"), "konraddings", "unknown as stored");
-        assert_eq!(tab_name("by type"), "By Type");
-        assert_eq!(tab_name("by lang"), "By Lang");
     }
 }

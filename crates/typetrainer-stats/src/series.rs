@@ -50,60 +50,120 @@ pub fn language_of(text_id: &str) -> &str {
         .unwrap_or(NO_LANGUAGE)
 }
 
-/// Every language present in the log with its run count, most-run first
-/// (ties by name) — the vertical selector's rows (an `All` pseudo-row is
-/// the UI's). The root selector, the root-language index math and the
-/// crumbs all read this same order, so the index arithmetic stays
-/// aligned.
+/// Every language present in the log with its run count, ordered as
+/// asked (default [`Order::Runs`] — most-run first) — the vertical
+/// selector's rows (an `All` pseudo-row is the UI's). The root selector,
+/// the root-language index math and the crumbs all read this same
+/// order, so the index arithmetic stays aligned.
 ///
 /// Every entry point here takes `Borrow<Attempt>` so a caller holding
 /// `&[&Attempt]` — the Stats screen filters the log every frame — pays
 /// for the filter, never for cloning keystroke logs.
 #[must_use]
-pub fn languages<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
-    by_runs(rollup(attempts, |id| language_of(id)))
+pub fn languages<A: Borrow<Attempt>>(attempts: &[A], order: Order) -> Vec<(String, usize)> {
+    ordered(rollup(attempts, |id| language_of(id)), order)
 }
 
-/// The kinds (first id segments) typed in the log, most-run first —
+/// The kinds (first id segments) typed in the log in the asked order —
 /// the by-type tab's kind rows.
 #[must_use]
-pub fn kinds<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
-    by_runs(rollup(attempts, |id| category_of(id)))
+pub fn kinds<A: Borrow<Attempt>>(attempts: &[A], order: Order) -> Vec<(String, usize)> {
+    ordered(rollup(attempts, |id| category_of(id)), order)
 }
 
-/// The languages typed within one kind, most-run first — the by-type
+/// The languages typed within one kind in the asked order — the by-type
 /// tab's second level.
 #[must_use]
-pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], kind: &str) -> Vec<(String, usize)> {
+pub fn languages_in<A: Borrow<Attempt>>(
+    attempts: &[A],
+    kind: &str,
+    order: Order,
+) -> Vec<(String, usize)> {
     let within: Vec<&Attempt> = attempts
         .iter()
         .map(Borrow::borrow)
         .filter(|a| category_of(&a.text_id) == kind)
         .collect();
-    languages(&within)
+    languages(&within, order)
 }
 
-/// The kinds typed within one language, most-run first — the by-lang
+/// The kinds typed within one language in the asked order — the by-lang
 /// tab's second level (the mirror of [`languages_in`], owner 2026-12-19:
 /// "the by language tab should be just the same as the by type, but the
 /// type and language are swapped").
 #[must_use]
-pub fn kinds_in<A: Borrow<Attempt>>(attempts: &[A], lang: &str) -> Vec<(String, usize)> {
+pub fn kinds_in<A: Borrow<Attempt>>(
+    attempts: &[A],
+    lang: &str,
+    order: Order,
+) -> Vec<(String, usize)> {
     let within: Vec<&Attempt> = attempts
         .iter()
         .map(Borrow::borrow)
         .filter(|a| language_of(&a.text_id) == lang)
         .collect();
-    kinds(&within)
+    kinds(&within, order)
 }
 
-/// Order a rollup most-run first, ties by name.
-fn by_runs(mut rows: Vec<(String, usize)>) -> Vec<(String, usize)> {
-    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    rows
+/// The row order the Stats sidebar cycles through with `o` / `Shift+O`
+/// (round 14, owner: "All the elements in the left bar should be by
+/// default ordered by number of runs. There should be a 'o' hotkey that
+/// cycles the order, 'shift + o' cycles the opposite way").
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// Most runs first, ties by name — the default.
+    #[default]
+    Runs,
+    /// By name, A to Z.
+    Name,
+    /// Most recent run first, ties by name.
+    Recent,
 }
 
-/// The texts typed in the log, sorted by id with run counts — the
+impl Order {
+    /// The cycle `o` walks; `Shift+O` walks it backwards.
+    pub const CYCLE: [Order; 3] = [Self::Runs, Self::Name, Self::Recent];
+
+    /// The order after this one, `back` walking the cycle in reverse.
+    #[must_use]
+    pub fn next(self, back: bool) -> Self {
+        let at = Self::CYCLE
+            .iter()
+            .position(|o| *o == self)
+            .unwrap_or_default();
+        let step = if back { Self::CYCLE.len() - 1 } else { 1 };
+        Self::CYCLE[(at + step) % Self::CYCLE.len()]
+    }
+
+    /// The word the sidebar's bottom border shows for this order.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Runs => "runs",
+            Self::Name => "name",
+            Self::Recent => "recent",
+        }
+    }
+}
+
+/// Order a rollup (`name`, runs, newest run) as asked, dropping the
+/// recency value the sort consumed.
+fn ordered(
+    rows: impl IntoIterator<Item = (String, usize, i64)>,
+    order: Order,
+) -> Vec<(String, usize)> {
+    let mut rows: Vec<(String, usize, i64)> = rows.into_iter().collect();
+    rows.sort_by(|a, b| match order {
+        Order::Runs => b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)),
+        Order::Name => a.0.cmp(&b.0),
+        Order::Recent => b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)),
+    });
+    rows.into_iter()
+        .map(|(name, runs, _)| (name, runs))
+        .collect()
+}
+
+/// The texts typed in the log in the asked order, with run counts — the
 /// by-type tab's text rows. `kind` and `language` keep only the runs
 /// of that slice of the corpus; both `None` lists every text.
 #[must_use]
@@ -111,31 +171,34 @@ pub fn texts_by<A: Borrow<Attempt>>(
     attempts: &[A],
     kind: Option<&str>,
     language: Option<&str>,
+    order: Order,
 ) -> Vec<(String, usize)> {
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for attempt in attempts {
-        let id = &attempt.borrow().text_id;
-        if kind.is_none_or(|want| category_of(id) == want)
-            && language.is_none_or(|lang| language_of(id) == lang)
-        {
-            *counts.entry(id.as_str()).or_default() += 1;
-        }
-    }
-    counts
-        .into_iter()
-        .map(|(id, runs)| (id.to_owned(), runs))
-        .collect()
+    ordered(
+        rollup(attempts, |id| id).into_iter().filter(|(id, _, _)| {
+            kind.is_none_or(|want| category_of(id) == want)
+                && language.is_none_or(|lang| language_of(id) == lang)
+        }),
+        order,
+    )
 }
 
-/// Group the log by a name extracted from the id, counting runs.
-fn rollup<A: Borrow<Attempt>>(attempts: &[A], key: impl Fn(&str) -> &str) -> Vec<(String, usize)> {
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+/// Group the log by a name extracted from the id, counting runs and
+/// remembering each group's newest run for [`Order::Recent`].
+fn rollup<A: Borrow<Attempt>>(
+    attempts: &[A],
+    key: impl Fn(&str) -> &str,
+) -> Vec<(String, usize, i64)> {
+    let mut counts: std::collections::BTreeMap<&str, (usize, i64)> =
+        std::collections::BTreeMap::new();
     for attempt in attempts {
-        *counts.entry(key(&attempt.borrow().text_id)).or_default() += 1;
+        let attempt = attempt.borrow();
+        let entry = counts.entry(key(&attempt.text_id)).or_default();
+        entry.0 += 1;
+        entry.1 = entry.1.max(attempt.finished_at);
     }
     counts
         .into_iter()
-        .map(|(name, runs)| (name.to_owned(), runs))
+        .map(|(name, (runs, newest))| (name.to_owned(), runs, newest))
         .collect()
 }
 

@@ -58,7 +58,9 @@ Sleep 0.8s
 # The Lang tab: its tabs sit inside the sidebar's top border (`by lang
 # │ by type`, round 10 set them one space apart; the active tab bold in
 # the accent), one row per language with its `▸` mark and the run count
-# flush in one right column — each identifier wearing its own hue.
+# flush in one right column — each identifier wearing its own hue. The
+# bottom border names the row order (` runs ▸ name ▸ recent`, `o`
+# cycles it, round 14).
 Screenshot "target/screenshots/14-lang.png"
 
 # `l` steps into by type — the accent moves with the tab and the list
@@ -75,10 +77,11 @@ Sleep 0.4s
 Screenshot "target/screenshots/14-menu.png"
 
 # Enter = *Go to Text*: no page opens — the chain fills from the run's
-# id (`» By Type │ Algorithms │ Bash` in the foot), the sidebar lists
-# that pair's texts with the run's text highlighted, and the run list
-# follows it. `s` then jumps to the run's own slice row: the text's
-# page opens with the slices listed under the text row (round 12).
+# id (`» Statistics │ Algorithms │ Bash` in the foot, round 14: the bar
+# names only what was descended), the sidebar lists that pair's texts
+# with the run's text highlighted, and the run list follows it. `s`
+# then jumps to the run's own slice row: the text's page opens with the
+# slices listed under the text row (round 12).
 Enter
 Sleep 0.3s
 Type "s"

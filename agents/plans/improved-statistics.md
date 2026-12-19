@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 12 implemented 2026-12-19 (M21); rounds 1–10 await owner review + merge
+Status: round 14 implemented 2026-12-19 (M22); rounds 1–12 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -965,7 +965,7 @@ bounds** with outliers clamped to the top edge and still drawn
 | 21b | selection hotkeys `v`/`w`/`t`/`s` (view row · replay run · jump to text · jump to slice row); `o` removed | done |
 | 21c | footer shows only the hotkeys the current selection answers to; help keys line = `enter — menu · alt — sidebar` | done |
 | 21d | `▸` on every row selector: menu items + runs table join the sidebar (round 10's "columns arrow-less" rule superseded) | done |
-| 21e | tests (app + TestBackend), docs, tapes `13`/`14` reworked for the plain-key flows, screenshots, gate | in progress |
+| 21e | tests (app + TestBackend), docs, tapes `13`/`14` reworked for the plain-key flows, screenshots, gate | done (committed `7598783`) |
 
 **Design.**
 
@@ -979,3 +979,27 @@ bounds** with outliers clamped to the top edge and still drawn
   selected (`entry = 1 + position`).
 - Footer `stats_hints` list branch: `v` only over a readable row;
   `w`/`t`/`s` only when the run list is non-empty; nothing else.
+
+## M22 — Round 14 (owner, 2026-12-19)
+
+| # | milestone | status |
+|---|---|---|
+| 22a | `series::Order {Runs, Name, Recent}` + `ordered()`; every rollup (`languages`/`kinds`/`*_in`/`texts_by`) and `slices_of` take the order; Runs (count desc, ties by name) is the default | done |
+| 22b | `App.sort` + `cycle_sort`: `o` forward, `O` back; the held `SelectorRow` is re-found in the new order (direct sel/entry write — no re-scope, no run-highlight reset) | done |
+| 22c | navigator bar = `Statistics` + descended facets + page; roots and `all runs` read the lone `Statistics`; location = `Statistics > … > All runs` (no double word) | done |
+| 22d | sidebar foot = order chips ` runs ▸ name ▸ recent` (active bold accent, tab-strip style) replacing the location `selector_title`; `tab_name` retired | done |
+| 22e | tests (stats Order cycle + rollups, app cycling + slices, ui chips/accent + crumbs), docs, tapes, screenshots, gate | in progress |
+
+**Design.**
+
+- `Order` lives in the stats crate (the ordering is domain of the
+  rollups); the TUI holds one `App.sort` shared by both tabs and the
+  slice rows. `rollup` now yields `(name, count, newest ts)` so
+  `Order::Recent` has something to sort on; ties everywhere break by
+  name (slices by their `(start, len)` range, numerically).
+- The crumb indices are unchanged from M21 (`0` = tab root), so
+  `goto_crumb` needed no edits — only `crumbs()` lost its tab crumb and
+  its `All runs` special case (the location keeps `All runs`).
+- Cycling re-selects by row *identity*: `cycle_sort` captures the
+  `SelectorRow` before changing `sort`, then writes the new index
+  straight into `Layer::Text.entry` or `chain_mut().sel[level]`.

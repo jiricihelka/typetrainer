@@ -27,18 +27,21 @@ Two bars frame the screen. The one across the **top** is the *location*
 — the path in the menu tree, like an IDE's:
 
 ```text
-» Statistics > By Type > Books > English > alice > Slice 0-11
+» Statistics > Books > English > alice > Slice 0-11
 ```
 
 Under it rides the **EWPM** of exactly that scope, with the run count.
 The line at the **bottom**, just above the footer, is the *navigation
-bar*: its first element names the open sidebar tab — `By Lang` or
-`By Type` — followed by the step-down chain and the open page, e.g.
-`» By Type │ Books │ English │ alice` — capitalized, and separated by
-pipes, so it never reads like the arrowed location above it. Every
-entry is clickable and pops the stack to that depth: clicking a middle
-crumb closes the page and steps the chain back to it, clicking the tab
-crumb lands at the tab's root.
+bar* (round 14, owner: "The navigator bar should not show the By Types
+or By languages — that is clear from the type of text that follows"):
+`Statistics` first, then only what has actually been descended and the
+open page — `» Statistics │ Books │ English │ alice` — capitalized and
+separated by pipes, so it never reads like the arrowed location above
+it. A root, and the one-step-out `all runs`, show the lone
+`» Statistics`: which tab it is reads from its rows. Every entry is
+clickable and pops the stack to that depth: clicking a middle crumb
+closes the page and steps the chain back to it, clicking `Statistics`
+lands at the tab's root.
 `esc` steps back one place at a time too — page, then one chain level
 per press. At a tab's root `esc` (and `Alt+←`) steps **out** of the tab
 (round 11, owner: "Doing alt + left arrow on the root of the menu
@@ -116,6 +119,18 @@ option, never out of everything at once.
   arrows mark selections everywhere (round 12): the sidebar, the runs
   table, the menu's chosen item. The count rides the panel border.
 
+## Row order
+
+Every left-bar list — languages, kinds, texts, and a text page's slice
+rows — is ordered by **number of runs** by default (ties by name). `o`
+cycles the order `runs ▸ name ▸ recent`, `Shift+O` walks it backwards;
+the selected row is carried along, so the same language or text stays
+highlighted while it moves. The sidebar's **bottom border** spells the
+cycle out — `runs ▸ name ▸ recent`, the current one bold in the accent,
+like the tabs on the top border (round 14, owner: "All the elements in
+the left bar should be by default ordered by number of runs… The current
+ordering should be described at the bottom of the left bar").
+
 ## A text's page
 
 Opening a text gives it a *page*, not a folder: its sidebar lists the
@@ -163,8 +178,9 @@ optional:
 The footer names **only the hotkeys that work with the current
 selection**: `v` appears only over a readable row, the run keys only
 while the list holds a run — and the help tab keeps the keys to one
-line: `enter — menu · alt — sidebar`. The old `o` key is removed;
-`Alt+→`, the row menus and these hotkeys carry its jobs.
+line: `enter — menu · alt — sidebar`. The old `o` (open row) is gone —
+`Alt+→` and these hotkeys carry its jobs; round 14 gave `o` a new one,
+cycling the row order ([Row order](#row-order)).
 
 ## Replaying a run
 
