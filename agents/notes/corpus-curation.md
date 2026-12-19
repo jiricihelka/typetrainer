@@ -181,3 +181,17 @@ Gotchas:
 Song section markers (`[Verse 1]`) are now rejected by the gate and stripped
 from the 7 texts that shipped them: see `corpus-scaffolding.md`, which is where
 that rule and its code-shape caveat live.
+
+## 2026-12-19 — aggressive slice re-pass (named-slices M9)
+
+Owner rule for tree parts: a leaf over 50 **words** gets split; never inside
+a sentence; every created part ≥ 20 words (pre-existing short nodes stay);
+verse cuts at whole line ends, preferring stanza breaks and punctuated
+lines. The pass only **adds** children — names, ranges and ordering of
+existing nodes are load-bearing for stored runs. Children of a node named
+`Part 1` are `Part 1a`… (`P1a`…). Sentence split guards `Mr.` style: cut
+after `[.?!]"'` only when the next token starts uppercase/quote/digit. A
+single sentence over 55 words cannot split — its chunk goes over and the
+cut lands right after it. Re-runnable generator rules live in
+`plans/named-slices.md` (M9 section); it rewrites sidecars wholesale, so
+`git diff` must show ONLY slice-node rows changed.

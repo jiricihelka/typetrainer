@@ -100,8 +100,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
 - [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
   offer named nodes (+ contiguous sibling joins), the stats text page splits
   by the named slices with partial (in-slice) wpm/acc, all 108 corpus texts
-  ship authored trees — M1–M5 done on the branch, awaiting owner review +
-  merge; plan: `plans/named-slices.md`
+  ship authored trees — M1–M9 done on the branch (M9 = aggressive
+  re-slice pass: >50-word leaves split into ≥20-word parts), awaiting
+  owner review + merge; plan: `plans/named-slices.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

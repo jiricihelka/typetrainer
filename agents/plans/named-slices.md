@@ -26,6 +26,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
 | M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, every second node banded, the viewed node highlighted | done |
 | M8 | viewer: `s` cycles four map states — off → markings → colours → both; band shading retires for a recursive family palette (children split their parent's hue, the viewed slice reads bold) | done |
+| M9 | corpus: aggressive re-slice pass — every leaf over 50 words split at sentence ends (verse: meaningful line ends) into ≥ 20-word `Part N` children, all 108 texts, no node removed or renamed | done |
 
 ## Context
 
@@ -287,6 +288,33 @@ job is taken by the palette, and three layers at once read as noise.
   children nest inside `Paragraph 2` proves the recursion on screen
   (`16-nested.png`).
 
+### Corpus re-slice pass (M9, owner scope 2026-12-19)
+
+Owner rule: splitting large paragraphs/verses may be **more aggressive** —
+a leaf over 50 words gets parts; **never** split a single sentence; the
+parts created here are **never under 20 words** (pre-existing short
+stanzas/paragraphs are natural units and stay). Thresholds are in words.
+Implemented by a throwaway generator (not committed): it walks every tree
+and only **adds** children — existing nodes are never removed, renamed or
+moved, so stored runs keep resolving. Children of a node already named
+`Part 1` become `Part 1a`, `Part 1b`, … (shorts `P1a`, …).
+
+- **prose** units = sentences (cut after `[.?!]` + optional closing quote
+  only when the next token starts `["'(A-Z0-9]` — guards `Mr.`); boundary
+  score 4 at a paragraph end, else 3.
+- **verse** units (`songs`, `poetry`) = whole lines — never a mid-line
+  cut; scores: stanza break 4, terminal punctuation 3, `,;:"` or `--` 2,
+  bare line 1 (owner: line ends, but "ideally only those that make
+  semantic sense").
+- The planner greedily packs units into chunks of 20–55 words, cutting at
+  the best-scored boundary closest to 40 words; a sub-20-word tail merges
+  back; a unit that alone exceeds 55 words (one long sentence) may push a
+  chunk over 55 and the cut lands right after it — never inside it. If no
+  legal second cut exists the node stays whole.
+- Result: 63 of 108 files gained 496 parts; deepest trees still level
+  three, node caps untouched. All 108 trees re-validated by the loader
+  lint gate.
+
 ## Steps
 
 - [x] M1: `SliceNode` + serde + validation (`corpus`), `named_candidates`
@@ -315,8 +343,9 @@ job is taken by the palette, and three layers at once read as noise.
       idempotent under `--force`, all cuts non-padded.
 - [x] M5: `trial_heading` names the slice in the practice header and the
       results banner (raw span only for unnamed ranges); `TYPETRAINER_SEED`
-      pins the recommender dart for the tape; tape `15-slices` (seed 40 →
-      `Fat Dracula · Verse 1`, timed straddle, Verse 1 row with partial
+      pins the recommender dart for the tape; tape `15-slices` (seed 57 —
+      re-seeded from 40 in the M9 pass, the corpus change moved the dart —
+      → `Fat Dracula · Verse 1`, timed straddle, Verse 1 row with partial
       metrics) rendered and reviewed; docs: `stats-tab.md` named tree +
       partial-metric rules, `architecture.md` `slices` sidecar format,
       `tools/README.md` one-gap-one-keystroke rule.
@@ -357,6 +386,11 @@ job is taken by the palette, and three layers at once read as noise.
       lowercase `a` in `Statistics`; tape 16 reworked with
       `16-marks/-colors` and a Dorian Gray head run whose `Part 1`/
       `Part 2` children prove the recursion (`16-nested.png`).
+- [x] M9: corpus re-slice pass (throwaway generator, rules in the M9
+      section): 63 files, 496 `Part`/`Part Na` children added, only node
+      rows touched in the diff, trees re-validated by the loader gate,
+      tapes 15/16 re-rendered — the pass moved the dart, so the anchor
+      seed became 57 (a throwaway scan test found 57/269, deleted after).
 
 ## Notes / open questions
 
