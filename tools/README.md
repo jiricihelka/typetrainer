@@ -21,8 +21,20 @@ own environment to the shell it runs, so the app writes its attempt log and
 `recommendation.json` there. A recording therefore never reads your real
 history, never appends junk to it, and never sees another tape's runs: every
 PNG is reproducible on its own. Tapes are independent and render
-**concurrently** — one per core by default, `JOBS=n` to throttle; a failing
-tape prints its VHS log and fails the script.
+**concurrently** — one per core by default (`JOBS=n` adapts/throttles;
+the count comes from `nproc`), a failing tape prints its VHS log and
+fails the script. Afterwards the script prints a per-tape wall-time
+table (kept in `target/screenshots/timings.txt`).
+
+**The batch is the slowest tape's wall clock, not CPU.** A tape is a
+real-time recording: its seconds are `Sleep` lines and keystrokes typed
+at `TypingSpeed`, so with every tape running at once the machine still
+looks nearly idle — measured on a 24-core box: 34 s batch wall at ~2.5 %
+total CPU, because `14-drilldown` takes 33.8 s of wall for 6 s of CPU
+(all other tapes finish under 6 s). Nothing serialises it; making
+screenshots faster means shortening that tape's sleeps or its two typed
+runs — and a tape's typed runs are *content*: their tempo is the wpm
+the screenshots display, so `TypingSpeed` is not overhead to trim.
 
 ### The contract a tape obeys
 

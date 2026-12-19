@@ -41,19 +41,33 @@ mkdir -p "$OUT" "$DATA"
 # The tapes are independent, the box has cores, so render them
 # concurrently — one per core by default, override with `JOBS=n`. A failed
 # tape prints its VHS log; any failure fails the script (xargs exits 123).
+#
+# The wall clock here is NOT CPU: a tape is a real-time recording, most of
+# its seconds are `Sleep` and typed keystrokes, so even fully parallel the
+# batch is as long as its slowest tape (13 and 14 today) and the box looks
+# idle. Each tape reports its own wall time to `timings.txt` so the slow
+# one is always named; shaving the batch means shaving that tape, not
+# adding cores.
 JOBS=${JOBS:-$(nproc)}
-export DATA OUT
+TIMINGS=$OUT/timings.txt
+export DATA OUT TIMINGS
+: > "$TIMINGS"
+start=$(date +%s)
 ls tools/tapes/*.tape | xargs -P "$JOBS" -n1 sh -c '
     tape=$1
     name=$(basename "$tape" .tape)
     log=$OUT/log-$name.txt
     mkdir -p "$DATA/$name"
+    t0=$(date +%s%3N)
     if ! XDG_DATA_HOME="$DATA/$name" vhs --quiet "$tape" >"$log" 2>&1; then
         echo "FAILED $tape:" >&2
         cat "$log" >&2
         exit 1
     fi
     rm -f "$log"
+    echo "$(( $(date +%s%3N) - t0 ))ms $name" >> "$TIMINGS"
 ' _
+echo "rendered in $(( $(date +%s) - start ))s wall (${JOBS} jobs):"
+sort -rn "$TIMINGS"
 
 ls -1 "$OUT"/*.png
