@@ -248,6 +248,10 @@ pub enum Layer {
         meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
+        /// Whether the slice map (marker rules + bands, plan
+        /// `named-slices` M7) is drawn over the text. *View Slice*
+        /// opens with it on, *View Text* off; `s` flips it.
+        show_slices: bool,
         /// The first visible line of the wrapped text.
         scroll: u16,
     },
@@ -1773,6 +1777,7 @@ impl App {
                             text_id: id,
                             text,
                             slice: None,
+                            show_slices: false,
                             scroll: 0,
                         });
                     }
@@ -1908,6 +1913,7 @@ impl App {
                     text_id: id.clone(),
                     text: self.text_of(&id),
                     slice: Some((start, len)),
+                    show_slices: true,
                     scroll: 0,
                 });
             }
@@ -2082,6 +2088,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: None,
+                    show_slices: false,
                     scroll: 0,
                 });
             }
@@ -2096,6 +2103,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: Some((start, len)),
+                    show_slices: true,
                     scroll: 0,
                 });
             }
@@ -2405,6 +2413,17 @@ impl App {
         match code {
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
                 self.nav.pop();
+            }
+            // The slice map of plan `named-slices` M7: `s` reveals or
+            // hides the tree's marker rules and bands over the text.
+            KeyCode::Char('s') => {
+                if let Some(Layer::Viewer {
+                    show_slices, meta, ..
+                }) = self.nav.last_mut()
+                    && meta.as_ref().is_some_and(|m| !m.slices.is_empty())
+                {
+                    *show_slices = !*show_slices;
+                }
             }
             _ => {
                 let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() else {

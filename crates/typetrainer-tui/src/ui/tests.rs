@@ -2354,3 +2354,101 @@ fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
         "the long join reads in the sidebar, never in the column:\n{screen}"
     );
 }
+
+#[test]
+fn s_paints_the_slice_map_over_the_text_viewer() {
+    // Plan `named-slices` M7: `s` in the viewer toggles the tree —
+    // marker rules before each node (multi-paragraph text, parent and
+    // child starting at one offset) — and off again; the viewer never
+    // navigates away.
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into()); // View Text — the plain reader
+    let plain = lines(&buffer(&app, 100, 20)).join("\n");
+    assert!(
+        !plain.contains("── C1"),
+        "the reader opens as plain as it ever was:\n{plain}"
+    );
+    app.on_key(KeyCode::Char('s').into());
+    let mapped = lines(&buffer(&app, 100, 20)).join("\n");
+    assert!(
+        mapped.contains("── C1 ") && mapped.contains("· P1 ") && mapped.contains("· P2 "),
+        "the whole tree marks the text, child indented under its parent:\n{mapped}"
+    );
+    app.on_key(KeyCode::Char('s').into());
+    let plain = lines(&buffer(&app, 100, 20)).join("\n");
+    assert!(
+        !plain.contains("── C1"),
+        "`s` again hides the map:\n{plain}"
+    );
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { .. })),
+        "the toggle stays a reader key, never a navigation one"
+    );
+}
+
+#[test]
+fn a_viewed_slice_opens_amid_its_tree_with_its_own_rule_accented() {
+    // View Slice defaults to the map on: the whole tree marks the text,
+    // the viewed node's rule wears the accent ink, and the unattributed
+    // gap between the nodes — and only it — wears the band.
+    let mut app = head_tail_app(); // open on the `Head` row
+    app.on_key(KeyCode::Char('v').into()); // View Slice
+    let buf = buffer(&app, 100, 20);
+    let screen = lines(&buf).join("\n");
+    assert!(
+        screen.contains("── Head ") && screen.contains("── Tail "),
+        "the map greets a slice view without a keypress:\n{screen}"
+    );
+    let accent = app.theme.accent().fg.expect("a concrete accent ink");
+    let band = app.theme.faint().fg.expect("a concrete faint ink");
+    let mut accented = false;
+    let mut banded = 0;
+    for y in 0..buf.area().height {
+        for x in 0..buf.area().width {
+            let cell = &buf[(x, y)];
+            if cell.symbol() == "─" && cell.fg == accent {
+                accented = true;
+            }
+            assert!(
+                !(cell.symbol() == "T" && cell.fg == accent),
+                "an unviewed node must not shine:\n{screen}"
+            );
+            if cell.bg == band {
+                banded += 1;
+            }
+        }
+    }
+    assert!(accented, "the viewed node's rule is the accent:\n{screen}");
+    assert_eq!(
+        banded, 1,
+        "the lone gap between the nodes is the lone band:\n{screen}"
+    );
+}
+
+#[test]
+fn a_treeless_text_ignores_the_slice_key() {
+    let mut app = app_on("hello world"); // no `slices` at all
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/t".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into());
+    let before = lines(&buffer(&app, 100, 20)).join("\n");
+    app.on_key(KeyCode::Char('s').into());
+    let after = lines(&buffer(&app, 100, 20)).join("\n");
+    assert_eq!(before, after, "no tree means `s` is inert");
+    assert!(
+        !after.contains("slices"),
+        "no tree, and no footer promise of a map:\n{after}"
+    );
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { .. })),
+        "`s` on a tree-less text reads right through"
+    );
+}
