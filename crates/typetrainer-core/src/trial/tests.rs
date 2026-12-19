@@ -1,7 +1,7 @@
 //! Unit tests for [`super::trial`].
 
 use super::*;
-use crate::corpus::{Metadata, TextEntry};
+use crate::corpus::{Metadata, SliceNode, TextEntry};
 
 fn entry(text: &str, word_count: usize) -> TextEntry {
     TextEntry {
@@ -15,6 +15,7 @@ fn entry(text: &str, word_count: usize) -> TextEntry {
             source: None,
             license: Some("cc0-1.0".to_owned()),
             tags: Vec::new(),
+            slices: Vec::new(),
         },
         text: text.to_owned(),
         word_count,
@@ -262,4 +263,166 @@ fn build_slice_cuts_text_and_carries_the_offset() {
     assert_eq!(trial.mode, TrialMode::TimeTrial { secs: 60 });
     // Legacy build stays offset-free.
     assert_eq!(build(&e, TrialMode::Whole, 60).start, 0);
+}
+
+fn tree(json: &str) -> Vec<SliceNode> {
+    serde_json::from_str(json).expect("test tree parses")
+}
+
+/// "ab c\n\nde\n\nfgh" (13 chars) with two chapters: `C1` covers
+/// `"ab c\n\nde"` (children `C1P1` = "ab c", `C1P2` = "de"), `C2` = "fgh".
+const NAMED_TEXT: &str = "ab c\n\nde\n\nfgh";
+
+fn named_tree() -> Vec<SliceNode> {
+    tree(
+        r#"[{"name":"C1","start":0,"len":8,"slices":[
+             {"name":"C1P1","start":0,"len":4},{"name":"C1P2","start":6,"len":2}]},
+           {"name":"C2","start":10,"len":3}]"#,
+    )
+}
+
+fn ranges(cands: &[Slice]) -> Vec<(usize, usize)> {
+    cands.iter().map(|s| (s.start, s.len)).collect()
+}
+
+#[test]
+fn named_offers_every_node_and_sibling_join_once() {
+    let cands = named_candidates(NAMED_TEXT, &named_tree(), TrialMode::Whole, usize::MAX, 99);
+    // C1 (0..8) and the C1P1–C1P2 join span the same text: one candidate.
+    assert_eq!(
+        ranges(&cands),
+        [
+            (0, 8),  // C1
+            (0, 13), // C1 – C2, the root join
+            (10, 3), // C2
+            (0, 4),  // C1P1
+            (6, 2),  // C1P2
+        ]
+    );
+}
+
+#[test]
+fn named_joins_never_cross_to_cousins() {
+    let t = tree(
+        r#"[{"name":"C1","start":0,"len":8,"slices":[
+             {"name":"C1P1","start":0,"len":4},{"name":"C1P2","start":6,"len":2}]},
+           {"name":"C2","start":10,"len":3,"slices":[
+             {"name":"C2P1","start":10,"len":3}]}]"#,
+    );
+    let got = ranges(&named_candidates(
+        NAMED_TEXT,
+        &t,
+        TrialMode::Whole,
+        usize::MAX,
+        99,
+    ));
+    assert!(!got.contains(&(6, 7)), "C1P2 – C2P1 spans a chapter edge");
+    assert!(got.contains(&(10, 3)), "C2P1 equals C2: still offered once");
+}
+
+#[test]
+fn named_budget_breaks_joins_and_keeps_lone_oversized_nodes() {
+    // One-word budget: C1 (3 words) and C1P1 (2) stay as lone atoms, but
+    // every join overshoots and breaks (plan `named-slices`).
+    let got = ranges(&named_candidates(
+        NAMED_TEXT,
+        &named_tree(),
+        TrialMode::Whole,
+        usize::MAX,
+        1,
+    ));
+    assert_eq!(got, [(0, 8), (10, 3), (0, 4), (6, 2)]);
+    assert!(
+        !got.contains(&(0, 13)),
+        "the C1 – C2 join must break at the budget"
+    );
+    // Time mode measures the span in chars instead: 6 does not reach the
+    // 8-char child join nor the 13-char root join.
+    let band = ranges(&named_candidates(
+        NAMED_TEXT,
+        &named_tree(),
+        TrialMode::TimeTrial { secs: 30 },
+        6,
+        999,
+    ));
+    assert_eq!(band, [(0, 8), (10, 3), (0, 4), (6, 2)]);
+}
+
+#[test]
+fn named_join_words_count_the_gap_text_too() {
+    // Joined runs cover the gap between the siblings, so its words count.
+    let t = tree(r#"[{"name":"A","start":0,"len":2},{"name":"B","start":10,"len":3}]"#);
+    let cands = named_candidates(NAMED_TEXT, &t, TrialMode::Whole, usize::MAX, 99);
+    let join = cands
+        .iter()
+        .find(|s| s.start == 0 && s.len == 13)
+        .expect("the A – B join");
+    assert_eq!(join.words, 4, "ab | c de | fgh — gap words counted");
+}
+
+#[test]
+fn texts_without_a_tree_offer_the_whole_text_once() {
+    let cands = named_candidates("a b\n\nc d", &[], TrialMode::Whole, usize::MAX, 99);
+    assert_eq!(cands.len(), 1);
+    assert_eq!((cands[0].start, cands[0].len, cands[0].words), (0, 8, 4));
+    let nothing = named_candidates("", &[], TrialMode::Whole, usize::MAX, 99);
+    assert!(
+        nothing.is_empty(),
+        "no characters, no candidates: {nothing:?}"
+    );
+}
+
+#[test]
+fn labels_resolve_from_ranges_against_the_tree() {
+    let t = named_tree();
+    assert_eq!(
+        resolve_slice_label(&t, 0, 8).as_deref(),
+        Some("C1"),
+        "a range equal to a node names the node, not its children's join"
+    );
+    assert_eq!(resolve_slice_label(&t, 6, 2).as_deref(), Some("C1P2"));
+    assert_eq!(
+        resolve_slice_label(&t, 0, 13).as_deref(),
+        Some("C1 – C2"),
+        "a join of contiguous siblings"
+    );
+    assert_eq!(resolve_slice_label(&t, 2, 2), None, "a hand-made range");
+    assert_eq!(resolve_slice_label(&[], 0, 5), None, "no tree, no name");
+}
+
+#[test]
+fn build_slice_labels_named_ranges() {
+    let mut e = entry(NAMED_TEXT, 4);
+    e.meta.slices = named_tree();
+    let named = build_slice(
+        &e,
+        TrialMode::Whole,
+        Slice {
+            start: 10,
+            len: 3,
+            words: 1,
+        },
+    );
+    assert_eq!(named.slice_label.as_deref(), Some("C2"));
+    let joined = build_slice(
+        &e,
+        TrialMode::Whole,
+        Slice {
+            start: 0,
+            len: 13,
+            words: 4,
+        },
+    );
+    assert_eq!(joined.slice_label.as_deref(), Some("C1 – C2"));
+    let odd = build_slice(
+        &e,
+        TrialMode::Whole,
+        Slice {
+            start: 2,
+            len: 2,
+            words: 1,
+        },
+    );
+    assert_eq!(odd.slice_label, None, "legacy ranges stay unnamed");
+    assert_eq!(build(&e, TrialMode::Whole, 60).slice_label, None);
 }

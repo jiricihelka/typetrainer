@@ -171,6 +171,7 @@ fn record_adapts_a_driven_session() {
         text: "abc".to_owned(),
         start: 0,
         mode: TrialMode::TimeTrial { secs: 30 },
+        slice_label: None,
     };
     let mut session = Session::new("abc");
     session.on_char('a');
@@ -203,6 +204,7 @@ fn record_shifts_positions_through_the_slice_start() {
         text: "abc".to_owned(),
         start: 4,
         mode: TrialMode::Whole,
+        slice_label: None,
     };
     let mut session = Session::new("abc");
     session.on_char('a');

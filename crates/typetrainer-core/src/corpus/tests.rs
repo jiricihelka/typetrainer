@@ -34,6 +34,7 @@ fn good_entry_loads_with_metrics() {
     assert_eq!(entry.meta.id, "books/en/hello");
     assert_eq!(entry.word_count, 3);
     assert!((entry.avg_word_len - 3.0).abs() < f64::EPSILON);
+    assert!(entry.meta.slices.is_empty(), "no `slices` key: no tree");
 }
 
 #[test]
@@ -131,6 +132,7 @@ fn meta_of(category: &str, language: &str, tags: &[&str]) -> Metadata {
         source: None,
         license: None,
         tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        slices: Vec::new(),
     }
 }
 
@@ -196,4 +198,85 @@ fn value_tallies_are_busiest_first_then_alphabetical() {
     );
     let none: [(&str, usize); 0] = [];
     assert_eq!(Corpus::default().languages(), none);
+}
+
+/// Text of the slice-tree tests: "one two" (0..7), gap, "six seven" (9..18).
+const SLICE_TEXT: &str = "one two\n\nsix seven";
+
+fn slices_meta(slices: &str) -> String {
+    format!(
+        r#"{{"id":"books/en/x","title":"T","language":"en","category":"books",
+            "license":"cc0-1.0","slices":{slices}}}"#
+    )
+}
+
+fn slice_errors(slices: &str) -> Vec<String> {
+    build_entry(&raw("books", "en", "x", &slices_meta(slices), SLICE_TEXT))
+        .expect_err("the tree must be rejected")
+}
+
+#[test]
+fn a_valid_slice_tree_loads() {
+    let entry = build_entry(&raw(
+        "books",
+        "en",
+        "x",
+        &slices_meta(
+            r#"[{"name":"P1","start":0,"len":7},
+                {"name":"P2","start":9,"len":9,"slices":[{"name":"Lead","start":9,"len":3}]}]"#,
+        ),
+        SLICE_TEXT,
+    ))
+    .expect("valid entry");
+    assert_eq!(entry.meta.slices.len(), 2);
+    assert_eq!(entry.meta.slices[1].subs[0].name, "Lead");
+}
+
+#[test]
+fn bad_slice_trees_are_reported_not_panicked() {
+    let cases: &[(&str, &str)] = &[
+        (r#"[{"name":"  ","start":0,"len":3}]"#, "name is empty"),
+        (r#"[{"name":"A","start":0,"len":0}]"#, "zero length"),
+        (r#"[{"name":"A","start":0,"len":19}]"#, "exceeds the text"),
+        (
+            r#"[{"name":"A","start":10,"len":3},{"name":"B","start":9,"len":2}]"#,
+            "overlaps or precedes",
+        ),
+        (
+            r#"[{"name":"A","start":0,"len":9,"slices":[{"name":"Kid","start":5,"len":6}]}]"#,
+            "escapes parent",
+        ),
+    ];
+    for (slices, want) in cases {
+        let errors = slice_errors(slices);
+        assert!(
+            errors.iter().any(|e| e.contains(want)),
+            "`{slices}` must report {want:?}, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn slice_tree_depth_and_size_are_capped() {
+    // A → B → C → D each nest one level; D's child E crosses level 4.
+    let mut deep = r#"{"name":"E","start":0,"len":18}"#.to_owned();
+    for name in ["D", "C", "B", "A"] {
+        deep = format!(r#"{{"name":"{name}","start":0,"len":18,"slices":[{deep}]}}"#);
+    }
+    assert!(
+        slice_errors(&format!("[{deep}]"))
+            .iter()
+            .any(|e| e.contains("deeper than 4")),
+        "five nesting levels must fail"
+    );
+    let big = (0..257)
+        .map(|i| format!(r#"{{"name":"N{i}","start":0,"len":1}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(
+        slice_errors(&format!("[{big}]"))
+            .iter()
+            .any(|e| e.contains("more than 256 nodes")),
+        "a pathological tree must fail"
+    );
 }

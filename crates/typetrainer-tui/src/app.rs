@@ -2335,7 +2335,7 @@ impl App {
         self.config.for_kind(kind).slice_budget(self.window_words)
     }
 
-    /// The recommender's pick: paragraph-aligned slice candidates of
+    /// The recommender's pick: named slice candidates of
     /// every surviving text, scored through the live model
     /// (`selection_weights`), sampled with the shared dart sampler.
     /// The dart flies at the metrics in candidate (corpus) order, so the
@@ -2358,7 +2358,9 @@ impl App {
             let kind = entry.meta.kind();
             let rows = self.config.for_kind(kind);
             let budget = rows.slice_budget(self.window_words);
-            for s in trial::slice_candidates(&entry.text, self.mode, band, budget) {
+            for s in
+                trial::named_candidates(&entry.text, &entry.meta.slices, self.mode, band, budget)
+            {
                 // The criteria score the RUN, not the text it came from: in
                 // whole mode a 5 000-word text is a source of short runs like
                 // any other. Word count is the slice's own; average word

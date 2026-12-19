@@ -31,6 +31,37 @@ pub struct Metadata {
     /// Free-form tags.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Named slice tree offered to the autoslicer (plan `named-slices`).
+    /// Empty means "no tree": the whole text is one implicit slice.
+    #[serde(default)]
+    pub slices: Vec<SliceNode>,
+}
+
+/// One named node of a text's slice tree (the sidecar's `slices`): the
+/// char range `start..start+len` of the trimmed text, a display name
+/// ("Verse 1", "Chapter 2") and optional child slices. Ranges are the
+/// identity — history records plain `(start, len)` and names are
+/// resolved back through the tree for display.
+///
+/// ```
+/// # use typetrainer_core::corpus::SliceNode;
+/// let nodes: Vec<SliceNode> = serde_json::from_str(
+///     r#"[{"name":"Part 1","start":0,"len":5,"slices":[{"name":"A","start":0,"len":2}]}]"#,
+/// )
+/// .expect("a valid node list");
+/// assert_eq!(nodes[0].subs[0].name, "A");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SliceNode {
+    /// Display name; non-empty after validation.
+    pub name: String,
+    /// First char of the node (offset into the trimmed text).
+    pub start: usize,
+    /// Length in chars; non-zero after validation.
+    pub len: usize,
+    /// Child nodes, each nested inside this one (JSON key `slices`).
+    #[serde(default, rename = "slices")]
+    pub subs: Vec<SliceNode>,
 }
 
 /// The two kinds a recommendation profile exists for: prose and code fail
@@ -93,6 +124,7 @@ impl Metadata {
     ///     source: None,
     ///     license: None,
     ///     tags: vec![],
+    ///     slices: vec![],
     /// };
     /// assert_eq!(meta("en", "books").kind(), Kind::Prose);
     /// assert_eq!(meta("rust", "algorithms").kind(), Kind::Code);
@@ -156,7 +188,8 @@ pub struct RawSource<'a> {
 ///
 /// Returns every problem found in the entry (bad JSON, empty or mismatched
 /// metadata fields, non-slug path components, empty content, missing
-/// `source` on non-CC0 texts) as one message per issue — never a panic.
+/// `source` on non-CC0 texts, invalid slice trees) as one message per
+/// issue — never a panic.
 pub fn build_entry(raw: &RawSource<'_>) -> Result<TextEntry, Vec<String>> {
     let mut errors = Vec::new();
     let meta: Metadata = match serde_json::from_str(raw.metadata_json) {
@@ -226,11 +259,17 @@ pub fn build_entry(raw: &RawSource<'_>) -> Result<TextEntry, Vec<String>> {
         ));
     }
 
+    let text = raw.content.trim().to_owned();
+    validate_slices(
+        &meta.slices,
+        text.chars().count(),
+        &raw.location,
+        &mut errors,
+    );
     if !errors.is_empty() {
         return Err(errors);
     }
 
-    let text = raw.content.trim().to_owned();
     let words: Vec<&str> = text.split_whitespace().collect();
     let word_count = words.len();
     let chars: usize = words.iter().map(|w| w.chars().count()).sum();
@@ -332,6 +371,83 @@ fn tally<'a>(values: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
 #[must_use]
 pub fn count_words(text: &str) -> usize {
     text.split_whitespace().count()
+}
+
+/// Deepest slice-tree level accepted (root nodes are level 1).
+const MAX_SLICE_DEPTH: usize = 4;
+/// Largest slice tree accepted (pathological sidecars).
+const MAX_SLICE_NODES: usize = 256;
+
+/// Validate a sidecar's slice tree against the trimmed text: names set,
+/// ranges non-empty and in bounds, siblings ascending and non-overlapping,
+/// children inside their parent, depth and node count capped. Gaps between
+/// siblings are allowed (unattributed text belongs to the ancestors only).
+/// Appends one message per problem — never panics.
+fn validate_slices(
+    tree: &[SliceNode],
+    text_chars: usize,
+    location: &str,
+    errors: &mut Vec<String>,
+) {
+    if count_nodes(tree) > MAX_SLICE_NODES {
+        errors.push(format!(
+            "{location}: slice tree has more than {MAX_SLICE_NODES} nodes"
+        ));
+    }
+    check_slice_level(tree, text_chars, location, 1, errors);
+}
+
+fn count_nodes(tree: &[SliceNode]) -> usize {
+    tree.iter().map(|n| 1 + count_nodes(&n.subs)).sum()
+}
+
+fn check_slice_level(
+    list: &[SliceNode],
+    text_chars: usize,
+    location: &str,
+    depth: usize,
+    errors: &mut Vec<String>,
+) {
+    let mut prev: Option<&SliceNode> = None;
+    for node in list {
+        let here = format!("{location}: slice `{}`", node.name);
+        if node.name.trim().is_empty() {
+            errors.push(format!("{location}: slice name is empty"));
+        }
+        if node.len == 0 {
+            errors.push(format!("{here} has zero length"));
+        }
+        let end = node.start.saturating_add(node.len);
+        if end > text_chars {
+            errors.push(format!(
+                "{here} range {}..{end} exceeds the text ({text_chars} chars)",
+                node.start
+            ));
+        }
+        if let Some(p) = prev
+            && node.start < p.start.saturating_add(p.len)
+        {
+            errors.push(format!("{here} overlaps or precedes sibling `{}`", p.name));
+        }
+        prev = Some(node);
+        if node.subs.is_empty() {
+            continue;
+        }
+        if depth >= MAX_SLICE_DEPTH {
+            errors.push(format!("{here} nests deeper than {MAX_SLICE_DEPTH} levels"));
+            continue;
+        }
+        for child in &node.subs {
+            let child_end = child.start.saturating_add(child.len);
+            if child.start < node.start || child_end > end {
+                errors.push(format!(
+                    "{location}: slice `{}` escapes parent `{}`",
+                    child.name, node.name
+                ));
+            }
+        }
+        check_slice_level(&node.subs, text_chars, location, depth + 1, errors);
+    }
 }
 
 #[cfg(test)]

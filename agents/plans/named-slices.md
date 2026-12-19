@@ -18,7 +18,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | planned |
+| M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | done |
 | M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | planned |
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | planned |
 | M4 | corpus: seed tool + hand-named slice trees for all 103 texts, per-category commits, corpus validation test | planned |
@@ -83,9 +83,10 @@ under M4) rather than a new dependency.
 
 ### Candidate generation (M1, `core::trial`)
 
-- New `named_candidates(entry: &TextEntry, mode, band_chars,
-  budget_words) -> Vec<RunSlice>` with
-  `RunSlice { start, len, words, label: Option<String> }`.
+- New `named_candidates(text, tree: &[SliceNode], mode, band_chars,
+  budget_words) -> Vec<Slice>` — plain `Slice` ranges; labels are
+  resolved from the range later (ranges are the identity), so no new
+  candidate type was needed.
 - Candidate set: for **every sibling list** (the root list and each
   node's children), every **contiguous run of siblings** whose span fits
   the mode's budget (Whole → words, `TimeTrial` → chars, both including
@@ -102,12 +103,14 @@ under M4) rather than a new dependency.
 - Budget rules keep today's behaviour: a lone oversized node is still
   offered (never cut mid-node); longer joins break at the limit.
   Trailing whitespace is trimmed off the span as today.
-- **No tree** (user corpora, future texts): one implicit `RunSlice` over
-  the whole text, `label: None` — still offered, never weird.
-- `pick_candidate` switches to `named_candidates`; the old
-  `slice_candidates` loses its recommender role (kept only under
-  `build`/`paragraph_window` for the CLI `--id` path; benches updated).
-  `Trial` gains `slice_label: Option<String>` (set from the winner).
+- **No tree** (user corpora, future texts): one implicit whole-text
+  slice — still offered, never weird.
+- `pick_candidate` switched to `named_candidates`; the old
+  `slice_candidates` loses its recommender role (kept for
+  `build`/`paragraph_window` and the benches). `Trial` gained
+  `slice_label: Option<String>`, resolved by `build_slice` through
+  `resolve_slice_label(tree, start, len)`: exact node range → its name,
+  exact sibling join → `"{first} – {last}"`, anything else → `None`.
 
 ### Partial metrics (M2, `stats::slice_metrics`)
 
@@ -179,9 +182,11 @@ under M4) rather than a new dependency.
 
 ## Steps
 
-- [ ] M1: `SliceNode` + serde + validation (`corpus`), `named_candidates`
-      (`trial`), `Trial.slice_label`, `pick_candidate` switch; bench fix.
-      Verify: `cargo test -p typetrainer-core`, doc examples.
+- [x] M1: `SliceNode` + serde + validation (`corpus`), `named_candidates`
+      + `resolve_slice_label` (`trial`), `Trial.slice_label`,
+      `pick_candidate` switch. Verified: `cargo test --workspace` green
+      (92 core incl. 8 new tree tests, 202 tui incl. named-pick test),
+      clippy `-D warnings` clean, doc examples pass.
 - [ ] M2: `stats::slice_metrics` + series metric variants; verify:
       `cargo test -p typetrainer-stats` incl. synthetic-keylog cases.
 - [ ] M3: `page_rows`, partial-metric scopes, runs-table names; verify:

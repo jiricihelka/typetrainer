@@ -36,6 +36,30 @@ pub(crate) fn corpus_with(pairs: &[(&str, &str)]) -> Corpus {
     corpus
 }
 
+/// One-entry corpus with a caller-written sidecar tail (slice trees,
+/// extra fields) on top of the standard fixture metadata.
+pub(crate) fn corpus_meta(name: &str, content: &str, meta_tail: &str) -> Corpus {
+    let json = format!(
+        r#"{{"id":"books/en/{name}","title":"{name}","language":"en",
+              "category":"books","license":"cc0-1.0",{meta_tail}}}"#
+    );
+    let (corpus, errors) = Corpus::from_sources([RawSource {
+        location: format!("books/en/{name}"),
+        category: "books",
+        language: "en",
+        name,
+        metadata_json: &json,
+        content,
+    }]);
+    assert!(errors.is_empty(), "fixture rejected: {errors:?}");
+    corpus
+}
+
+/// The fixture text "aa bb\n\ncc dd" cut into two paragraph nodes — the
+/// tree the picker may offer: `P1`, `P2` and their sibling join.
+pub(crate) const TWO_SLICES: &str = r#""slices":[
+    {"name":"P1","start":0,"len":5},{"name":"P2","start":7,"len":5}]"#;
+
 fn app() -> App {
     let corpus = corpus_with(&[
         ("one", "hello world"),
@@ -727,9 +751,11 @@ fn end_screen_offers_stats_but_typing_still_types() {
 
 #[test]
 fn cold_pick_repeats_from_the_same_seed() {
-    // The dart flies at the candidate list — every paragraph run of every
+    // The dart flies at the candidate list — the slice candidates of every
     // surviving text, in corpus order — so the same seed must land on the
-    // same slice of the same text, and explain the pick by that pool.
+    // same slice of the same text, and explain the pick by that pool. This
+    // fixture has no trees: each text offers its whole self exactly once
+    // (plan `named-slices`).
     let pairs = [
         ("one", "hello world"),
         ("two", "aa bb\n\ncc dd"),
@@ -761,29 +787,58 @@ fn cold_pick_repeats_from_the_same_seed() {
         );
         assert!(
             [
-                "aa bb",
-                "cc dd",
-                "aa bb\n\ncc dd",
                 "hello world",
+                "aa bb\n\ncc dd",
                 "a few more words in this one"
             ]
             .contains(&app.trial.text.as_str()),
-            "a paragraph-edge cut, got {:?}",
+            "a tree-less text is offered whole, got {:?}",
             app.trial.text
         );
         let why = app.why.clone().expect("a recommender pick explains itself");
-        assert_eq!(why.of, 5, "one candidate per paragraph run");
-        assert!((1..=5).contains(&why.rank), "rank within the pool");
+        assert_eq!(why.of, 3, "one implicit candidate per tree-less text");
+        assert!((1..=3).contains(&why.rank), "rank within the pool");
+    }
+}
+
+#[test]
+fn named_pick_offers_only_nodes_and_joins() {
+    // With a slice tree the dart can only land on a named node or a join
+    // of contiguous siblings (plan `named-slices`) — and the trial carries
+    // the slice's name for the header.
+    for seed in [1u64, 5, 99] {
+        let mut app = App::with_rng(
+            corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
+            Filter::default(),
+            RecoConfig::default(),
+            TrialMode::Whole,
+            60,
+            Some("books/en/two"),
+            SmallRng::seed_from_u64(seed),
+        )
+        .expect("fixture");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(app.trial.text_id, "books/en/two");
+        let why = app.why.clone().expect("a recommender pick explains itself");
+        assert_eq!(why.of, 3, "P1, P1 – P2, P2 are the whole pool");
+        let label = match (app.trial.start, app.trial.text.as_str()) {
+            (0, "aa bb") => "P1",
+            (0, "aa bb\n\ncc dd") => "P1 – P2",
+            (7, "cc dd") => "P2",
+            other => panic!("the dart left the tree: {other:?}"),
+        };
+        assert_eq!(app.trial.slice_label.as_deref(), Some(label));
     }
 }
 
 #[test]
 fn time_mode_pick_lands_on_paragraph_slices() {
     // 30 s at the default reference speed bands 150 chars — bigger than
-    // the fixture text, so every paragraph run is a candidate; whatever
-    // the dart picks must be one of them, cut at blank-line edges.
+    // the fixture text, so every node and join is a candidate; whatever
+    // the dart picks must be one of them.
     let mut app = App::with_rng(
-        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
         Filter::default(),
         RecoConfig::default(),
         TrialMode::TimeTrial { secs: 30 },
@@ -817,7 +872,7 @@ fn time_mode_pick_lands_on_paragraph_slices() {
 fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     use typetrainer_stats::history::KeyRecord;
     let mut app = App::with_rng(
-        corpus_with(&[("two", "aa bb\n\ncc dd")]),
+        corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
         Filter::default(),
         RecoConfig::default(),
         TrialMode::TimeTrial { secs: 30 },
