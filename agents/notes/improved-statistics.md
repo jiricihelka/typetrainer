@@ -1,6 +1,7 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 14 implemented 2026-12-19 (M22); rounds 1–12 await owner review + merge
+Status: **merged** 2026-12-19 (PR #4) — plan + log, kept as history
+(Rounds 1–14 on `feat/improved-statistics`, M1–M22, from `feat/profiles`)
 Created: 2026-12-18
 
 ## Goal

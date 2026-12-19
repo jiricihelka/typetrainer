@@ -44,8 +44,7 @@ Format: `- [ ] item` — check off when done, add date when finished.
   confirmation and `-f`, create-prompt for missing `-p` profiles (TTY-only,
   non-TTY creates), `-p` + file override refused at exit 2, panels name a
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
-  awaits review + merge; rebase onto `main` after the
-  history-binary merge lands. `plans/improved-statistics.md` implemented
+  merged 2026-12-18 (PR #3). `plans/improved-statistics.md` implemented
   2026-12-19 on `feat/improved-statistics`, stacked on profiles (14/14:
   round 1 — Stats main tab, length-weighted EWPM headline, language
   selector, year chart of dots + EWPM line, run list, keystroke replay
@@ -91,14 +90,17 @@ Format: `- [ ] item` — check off when done, add date when finished.
   plain `←/→`/`h`/`l` only switch tabs while the Alt arrows navigate
   inside the menu with `Alt+Enter`, and both bars print capitalized
   names (`Statistics`, `By Type`, `Songs`) —
-  awaits review + merge; merge order history-binary →
-  profiles → this. The
+  merged 2026-12-19 (PR #4). The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
   a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
   prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
   type-the-name).
+- [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
+  offer named nodes (+ contiguous sibling joins), the stats text page splits
+  by the named slices with partial (in-slice) wpm/acc, all 103 corpus texts
+  get authored trees — planning 2026-12-19; plan: `plans/named-slices.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

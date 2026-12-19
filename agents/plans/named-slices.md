@@ -1,0 +1,208 @@
+# Plan: Named slices — metadata-authored slice trees, tree-bound autoslicer, slice-split stats
+
+Status: planning 2026-12-19 (branch `feat/named-slices`)
+Created: 2026-12-19
+
+## Goal
+
+The autoslicer stops inventing odd paragraph runs: every offered run is a
+slice **named in the text's metadata slice tree** (or a join of contiguous
+siblings). The stats text page splits by those named slices — a run joins
+every slice it touches, showing only the in-slice part of its wpm/acc.
+History stays readable as-is (arbitrary stored ranges, no schema change).
+
+## Milestones
+
+Agreed in the scope phase 2026-12-19; keep statuses current
+(`planned` | `active` | `done`).
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | planned |
+| M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | planned |
+| M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | planned |
+| M4 | corpus: seed tool + hand-named slice trees for all 103 texts, per-category commits, corpus validation test | planned |
+| M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | planned |
+
+## Context
+
+- The current autoslicer (`core::trial::slice_candidates`) offers **every
+  paragraph-aligned contiguous run** inside the budget — the source of the
+  weird slices (e.g. `P2–P4`). One caller matters: `App::pick_candidate`
+  (`app.rs`, ~2345); `build`/`paragraph_window` serve only the `--id` CLI
+  first-run path and stay.
+- History (`stats::history::Attempt`) logs the full keylog
+  `(at_secs, pos in whole text, ok[, typed])`, so **any char range can be
+  re-metriced after the fact**; `attribution::events` already walks
+  "inside the slice, skip whitespace" — the same shape the partial metric
+  needs. No history/binary-store schema change is planned anywhere here.
+- `App::stats_runs` **already filters by overlap** (`start < a.start +
+  a.len && a.start < start + len`) for the current page slice rows — the
+  overlap-attribution rule is existing behaviour, only the row source
+  changes.
+- Corpus: `resources/texts/<cat>/<lang>/<name>.txt|.json`, embedded with
+  `include_dir` (`tui/src/loader.rs`) plus on-disk override. 103 texts
+  (62 songs, 13 books, 6+6+4+4+4+4 prose/code). Metadata sidecars parse
+  into `corpus::Metadata` via serde; a new `#[serde(default)]` field
+  keeps every existing sidecar valid.
+- Slice rows on a text page today come from history `(start,len)`
+  grouping (`App::slices_of`, ordered by `App.sort` from round 14).
+
+## Dependencies
+
+**None.** serde/serde_json already in `[workspace.dependencies]`; the tree
+is plain serde; the seed tool is a committed cargo example (justified
+under M4) rather than a new dependency.
+
+## Design
+
+### Slice tree (M1, `core::corpus`)
+
+```json
+"slices": [
+  { "name": "Chapter 1", "start": 0, "len": 1820, "slices": [
+      { "name": "Paragraph 1", "start": 0, "len": 410 },
+      { "name": "Paragraph 2", "start": 410, "len": 380 } ] },
+  { "name": "Chapter 2", "start": 1820, "len": 1602 }
+]
+```
+
+- `SliceNode { name, start, len, subs }` in `corpus.rs`; char offsets,
+  same unit as `Attempt.start/len`. `Metadata.slices: Vec<SliceNode>`,
+  `#[serde(default)]` — absent means "no tree".
+- `build_entry` validates (one error line per problem, never a panic):
+  name non-empty; `len > 0` and `start + len ≤` trimmed text char count;
+  siblings sorted by `start` and non-overlapping; every child fully
+  inside its parent; depth ≤ 4; total nodes ≤ 256 (pathological trees).
+  Gaps between siblings are **allowed** (unattributed text); children
+  need not tile the parent.
+- Owner ruling (scope phase): a long paragraph with semantically separate
+  sentences **may be split mid-paragraph** — ranges are char offsets, so
+  nothing forces paragraph edges; the seed script only proposes
+  paragraph-aligned leaves.
+
+### Candidate generation (M1, `core::trial`)
+
+- New `named_candidates(entry: &TextEntry, mode, band_chars,
+  budget_words) -> Vec<RunSlice>` with
+  `RunSlice { start, len, words, label: Option<String> }`.
+- Candidate set: for **every sibling list** (the root list and each
+  node's children), every **contiguous run of siblings** whose span fits
+  the mode's budget (Whole → words, `TimeTrial` → chars, both including
+  the gaps between joined siblings, exactly like today's paragraph runs).
+  A one-item run of a list is the named node itself. This yields the
+  owner's examples: `C1P1`, `C1P2`, `C1P1–C1P2` (children list), `C2…`,
+  and `C1–C2` (root list). Joins are **siblings only** — never cousins
+  (`C1P2 + C2P1` spans a chapter edge and is not offered).
+- Deduplicate identical ranges, preferring the named-node label
+  (`C1P1–C1P2` usually equals `C1` → label `C1`).
+- Labels: single node → its `name`; a join → `"{first} – {last}"`;
+  implicit whole text → `None`. Labels are display-only; **ranges are the
+  identity** everywhere else (stats resolve names by range lookup).
+- Budget rules keep today's behaviour: a lone oversized node is still
+  offered (never cut mid-node); longer joins break at the limit.
+  Trailing whitespace is trimmed off the span as today.
+- **No tree** (user corpora, future texts): one implicit `RunSlice` over
+  the whole text, `label: None` — still offered, never weird.
+- `pick_candidate` switches to `named_candidates`; the old
+  `slice_candidates` loses its recommender role (kept only under
+  `build`/`paragraph_window` for the CLI `--id` path; benches updated).
+  `Trial` gains `slice_label: Option<String>` (set from the winner).
+
+### Partial metrics (M2, `stats::slice_metrics`)
+
+- `overlaps((start, len), (start, len)) -> bool` — the shared overlap test.
+- `partial(attempt, range) -> Option<Partial>` with
+  `Partial { wpm, acc, keys, correct, in_chars }`:
+  walk the keylog keeping keystrokes whose `pos` lies in `range`;
+  `acc = correct / keys`; time in range = `at(last in) − at(first in)`
+  (single keystroke → the run's average pace);
+  `wpm = correct / 5 / minutes` — the **net-wpm definition already used
+  by the engine**, restricted to the range.
+- Fallback: keylog empty (old/trimmed logs) → `wpm/acc` = the attempt's
+  stored values; non-empty log but zero keys in range (touching only
+  trimmed/never-acked chars) → `None` (the run lists under the slice,
+  its metrics show `—`, it is excluded from EWPM/chart).
+- Attribution rule (owner): a run belongs to **every** slice it overlaps,
+  at every tree depth; each slice's page shows only this partial
+  metric. EWPM over a slice scope weights runs by **in-slice chars**;
+  chart dots plot the partial wpm. `series::ewpm`/`dots` grow a variant
+  taking `(attempt, wpm, weight)` pairs so whole-text scopes keep passing
+  the stored values.
+
+### Stats page (M3, tui)
+
+- A text **with a tree**: page rows = text row 0, then the tree flattened
+  in document order, indent 2 per depth (`▸ Verse 1`, `  ▸ Refrain`); the
+  count is the number of runs overlapping that node (ancestors count
+  their own overlaps too — a run in `C1P1` also counts for `C1`).
+  Selecting a row scopes chart + EWPM + runs table to the overlap set
+  with partial metrics; `v` reads the node range in the viewer; the
+  location/caption name the node.
+- A text **without a tree**: the page keeps today's history-derived
+  `(start,len)` rows — full compat for user corpora.
+- Runs table under a slice scope: `wpm`/`acc` columns show the partial
+  values; the slice column shows the run's own range resolved against
+  the tree — exact node match → name, exact sibling-join match →
+  `first – last`, otherwise the raw `s-e` (legacy runs keep raw ranges).
+- `Layer::Text.entry` indexes the flattened row list — same shape as the
+  round-14 sort (`slices_of` replaced by a `page_rows` that reads
+  `meta.slices` first, falling back to history; it keeps honouring
+  `App.sort`: runs/name/recent map onto nodes naturally).
+
+### Corpus trees (M4)
+
+- Seed tool: `cargo run -p typetrainer-core --example seed-slices --
+  resources/texts` rewrites each sidecar's `slices` from paragraph
+  ranges with category-heuristic names (`Verse N` for stanzas with
+  repeated-stanza chorus detection, `Paragraph N`, `Part N`, code split
+  on comment banners). Justification: 103 texts make hand-drawing ranges
+  error-prone; ranges stay mechanical, **names get the hand pass**.
+- Hand-naming per category, one commit each: songs/poetry (Verse/Chorus/
+  Bridge/Stanza), books (Chapters → Paragraphs, split long paragraphs
+  into parts where the owner ruling applies), algorithms (function and
+  banner-comment sections), the prose kinds (Section/Paragraph).
+- Guard test (loads the embedded corpus): every entry has a non-empty,
+  valid tree; every node's cut is non-whitespace-padded; song choruses
+  share one name family. The test is the CI gate — a bad tree fails
+  `nix flake check`.
+
+### Practice surface (M5)
+
+- Header/end-screen title: `{title} · {slice_label}` when present.
+- The why-line and `--id` CLI path unchanged.
+- Docs: `doc/stats-tab.md` (named slices), a data-format note in
+  `doc/text-corpus.md`, `doc/architecture.md` keys/log untouched except
+  the slice wording. Tape `15-slices.tape`: a song with Verse/Chorus,
+  practice shot with the named slice in the title, stats page split by
+  named slices with partial wpm. Screenshots + full gate.
+
+## Steps
+
+- [ ] M1: `SliceNode` + serde + validation (`corpus`), `named_candidates`
+      (`trial`), `Trial.slice_label`, `pick_candidate` switch; bench fix.
+      Verify: `cargo test -p typetrainer-core`, doc examples.
+- [ ] M2: `stats::slice_metrics` + series metric variants; verify:
+      `cargo test -p typetrainer-stats` incl. synthetic-keylog cases.
+- [ ] M3: `page_rows`, partial-metric scopes, runs-table names; verify:
+      tui tests + `TestBackend` fixtures (multi-paragraph + scrolled,
+      per the repo rule).
+- [ ] M4: seed example, per-category hand-naming, guard test; verify:
+      `cargo test` corpus test over all 103 texts.
+- [ ] M5: title, docs, tape + PNG review, `nix flake check` + backlog
+      note; leave branch for review.
+
+## Notes / open questions
+
+- Joins restricted to siblings (scope examples are all sibling joins);
+  same-depth-across-parents joins would cross chapter edges — revisit
+  only if a real text demands it.
+- Partial-wpm denominator is first→last in-slice keystroke (pauses inside
+  the slice count, pauses outside do not). Sanity-check on real replays
+  during M3; alternatives (sum of in-slice `dt`) rejected for splitting
+  boundary dt across ranges.
+- Replay always replays the whole run (a run is a unit); starting a
+  replay at the slice offset is a possible follow-up, not in scope.
+- Whether a parent's own text outside its children ("Chapter 1" with a
+  lead-in line before "Paragraph 1") counts for the parent's partial
+  metric: yes — the parent is just a range like any node.
