@@ -640,3 +640,90 @@ Owner follow-ups (2026-12-19):
   second logged run is a *bash* script head, not python: a VHS `Type`
   string that *starts* with a `\"` escape fails to parse, and
   `#!/bin/sh` needs no quotes.
+
+---
+
+# Round 6: tab strip, sidebar scroll, by-type step-down
+
+Owner follow-ups (2026-12-19), answered by the scope conversation:
+
+1. The available tabs show at the top of the left bar — a **clickable
+   tab strip** as the sidebar's first inner line, active tab bold,
+   list starts one row below; Alt+←/→ keep working.
+2. Walking the sidebar selection past the panel's end **scrolls the
+   list's window** exactly like the run list (same `list_window`), and
+   the wheel over the sidebar scrolls it too.
+3. The Texts tab is **renamed to `by type`** and steps down: kinds →
+   languages → texts → page. `Alt+Enter`/`o`/click opens the selected
+   row (descend); `Alt+←`/esc step back one level.
+4. Entering `by type` **ignores** the Lang tab's selection — no scope
+   carry-over from the language row.
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 15 | sidebar tab strip (clickable, themed) + sidebar viewport scroll + wheel-over-sidebar | planned |
+| 16 | `by type` step-down: kinds ▸ languages ▸ texts, crumbs/location over the chain, info jumps fill it; docs, tape, gate | planned |
+
+## M15 — design
+
+- `selector_panel(app, rows)` gains the panel height: line 0 is the
+  strip — `▸ by lang │ by type`, active in `text()` bold (the top tab
+  bar's pattern: a mark, not colour alone), inactive `muted()`, the
+  separator dim. The rows below run through `list_window(len,
+  inner.height − 1, selected)` like the run list, rendered with
+  `Paragraph::scroll((first, 0))`.
+- `stats_hit` subtracts the strip line, adds the same window offset, so
+  a click lands on the drawn row; a strip press is a new
+  `Hit::Tab(SidebarTab)` — it closes a text page and switches tabs.
+- The wheel follows the mouse: `main.rs` routes Stats scroll events
+  through `ui::stats_wheel(app, area, at, up)`, which moves the
+  sidebar row when the pointer is over the sidebar list, else does
+  what the wheel did before (menu, viewer, run list).
+
+## M16 — design
+
+- **Chain state.** `stats_scope_lang` and `stats_text` die. The ByType
+  tab (renamed from `Texts`) owns `stats_type: TypeNav { kind:
+  Option<String>, lang: Option<String>, sel: [usize; 3] }` — one
+  remembered row per level; the level is derived (`kind`/`lang` set).
+  `selector_selected`/`set_selector_selected` dispatch to the level's
+  slot; the page's `entry` wins over all of them, as before.
+- **Rows.** `SelectorRow` gains `Kind(String)` (table-sage, alias in
+  the label). By type lists at level 0 `all` + `series::kinds` (the
+  old `categories` rollup, reborn), at level 1 `all` + the kind's
+  `languages_in(kind)`, at level 2 `all` + `texts_by(kind, lang)` —
+  series gains `kinds` and `languages_in`, and `texts_by` takes both
+  filters. The `all` row names its scope: `all` → the kind → the
+  language.
+- **Scope.** The run list follows the highlighted row at every level:
+  level 0 a kind row scopes the kind, level 1 a language row scopes
+  kind+language, level 2 a text row scopes the text (the page then
+  narrows to the focused slice, unchanged).
+- **Keys.** `Alt+Enter`/`o`/click open the row: Kind ▸ descend keeping
+  the kind (deeper selections reset), language ▸ descend keeping both,
+  text ▸ push its page, `all` ▸ stay. `Alt+←`/esc step back: page →
+  language → kind → tab → lang-row → out. `Alt+→`/`l`: from the Lang
+  tab enter by type at level 0 (no carry-over), inside by type it
+  descends like opening.
+- **Crumbs & location.** by type's crumbs are `by type > kind > lang >
+  title` — a crumb click pops the chain to that depth (crumb 0 clears
+  chain, selections and page). The location line grows the same chain.
+  `show_info` (text/slice info) fills the chain from the run's id so
+  the page it jumps to reads `by type > poetry > en > tyger`.
+
+## M15–M16 — tests
+
+- `app/tests.rs`: tab-switch via `Hit::Tab` (closes the page); the
+  step-down walk kinds ▸ langs ▸ texts ▸ page and its step-back order;
+  crumbs/location over the chain; `show_info` fills the chain; the
+  Lang tab's row opens by type unscoped.
+- `ui/tests.rs`: the strip renders both tabs with the active bold, and
+  clicks map to `Hit::Tab`; a sidebar taller than the panel scrolls —
+  the last row shows at `End` and the first scrolled away (fixture:
+  many kinds); the wheel over the sidebar moves the sidebar row.
+- `series/tests.rs`: `kinds`, `languages_in`, `texts_by(kind, lang)`.
+- Docs (`doc/stats-tab.md`, `doc/architecture.md`), tape 14 (the
+  `14-texts` shot becomes `14-types`: the strip plus the kind rows),
+  PNGs re-recorded and reviewed, full gate.
