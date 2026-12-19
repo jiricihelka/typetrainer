@@ -10,6 +10,6 @@
   "slices": [
     {"name":"Module docs","short":"docs","start":0,"len":59},
     {"name":"quicksort","short":"quicksort","start":61,"len":334},
-    {"name":"partition","short":"partition","start":397,"len":460}
+    {"name":"partition","short":"partition","start":397,"len":460,"slices":[{"name":"Part 1","short":"P1","start":397,"len":254},{"name":"Part 2","short":"P2","start":656,"len":201}]}
   ]
 }

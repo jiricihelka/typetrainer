@@ -10,11 +10,11 @@
   "slices": [
     {"name":"Verse 1","short":"V1","start":0,"len":61},
     {"name":"Chorus","short":"C","start":63,"len":137},
-    {"name":"Chorus 2","short":"C2","start":202,"len":239},
+    {"name":"Chorus 2","short":"C2","start":202,"len":239,"slices":[{"name":"Part 1","short":"P1","start":202,"len":161},{"name":"Part 2","short":"P2","start":364,"len":77}]},
     {"name":"Verse 2","short":"V2","start":443,"len":59},
     {"name":"Chorus","short":"C","start":504,"len":137},
-    {"name":"Chorus 2","short":"C2","start":643,"len":239},
+    {"name":"Chorus 2","short":"C2","start":643,"len":239,"slices":[{"name":"Part 1","short":"P1","start":643,"len":161},{"name":"Part 2","short":"P2","start":805,"len":77}]},
     {"name":"Verse 3","short":"V3","start":884,"len":121},
-    {"name":"Chorus 2","short":"C2","start":1007,"len":239}
+    {"name":"Chorus 2","short":"C2","start":1007,"len":239,"slices":[{"name":"Part 1","short":"P1","start":1007,"len":161},{"name":"Part 2","short":"P2","start":1169,"len":77}]}
   ]
 }

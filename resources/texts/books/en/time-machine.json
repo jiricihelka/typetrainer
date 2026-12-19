@@ -9,7 +9,7 @@
   "category": "books",
   "tags": ["novel", "excerpt", "science fiction"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":744,"slices":[{"name":"Part 1","short":"P1","start":0,"len":349},{"name":"Part 2","short":"P2","start":350,"len":394}]},
+    {"name":"Paragraph 1","short":"P1","start":0,"len":744,"slices":[{"name":"Part 1","short":"P1","start":0,"len":349,"slices":[{"name":"Part 1a","short":"P1a","start":0,"len":192},{"name":"Part 1b","short":"P1b","start":193,"len":156}]},{"name":"Part 2","short":"P2","start":350,"len":394,"slices":[{"name":"Part 2a","short":"P2a","start":350,"len":211},{"name":"Part 2b","short":"P2b","start":562,"len":182}]}]},
     {"name":"Paragraph 2","short":"P2","start":746,"len":198},
     {"name":"Paragraph 3","short":"P3","start":946,"len":113},
     {"name":"Paragraph 4","short":"P4","start":1061,"len":312},
@@ -19,7 +19,7 @@
     {"name":"Paragraph 8","short":"P8","start":1592,"len":75},
     {"name":"Paragraph 9","short":"P9","start":1669,"len":31},
     {"name":"Paragraph 10","short":"P10","start":1702,"len":75},
-    {"name":"Paragraph 11","short":"P11","start":1779,"len":650},
+    {"name":"Paragraph 11","short":"P11","start":1779,"len":650,"slices":[{"name":"Part 1","short":"P1","start":1779,"len":295},{"name":"Part 2","short":"P2","start":2075,"len":354}]},
     {"name":"Paragraph 12","short":"P12","start":2431,"len":120}
   ]
 }

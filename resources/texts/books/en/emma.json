@@ -10,10 +10,10 @@
   "tags": ["novel", "excerpt", "comedy of manners"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":239},
-    {"name":"Paragraph 2","short":"P2","start":241,"len":410},
-    {"name":"Paragraph 3","short":"P3","start":653,"len":593},
-    {"name":"Paragraph 4","short":"P4","start":1248,"len":343},
-    {"name":"Paragraph 5","short":"P5","start":1593,"len":550},
-    {"name":"Paragraph 6","short":"P6","start":2145,"len":1306,"slices":[{"name":"Part 1","short":"P1","start":2145,"len":400},{"name":"Part 2","short":"P2","start":2546,"len":534},{"name":"Part 3","short":"P3","start":3081,"len":370}]}
+    {"name":"Paragraph 2","short":"P2","start":241,"len":410,"slices":[{"name":"Part 1","short":"P1","start":241,"len":186},{"name":"Part 2","short":"P2","start":428,"len":223}]},
+    {"name":"Paragraph 3","short":"P3","start":653,"len":593,"slices":[{"name":"Part 1","short":"P1","start":653,"len":201},{"name":"Part 2","short":"P2","start":855,"len":391}]},
+    {"name":"Paragraph 4","short":"P4","start":1248,"len":343,"slices":[{"name":"Part 1","short":"P1","start":1248,"len":230},{"name":"Part 2","short":"P2","start":1479,"len":112}]},
+    {"name":"Paragraph 5","short":"P5","start":1593,"len":550,"slices":[{"name":"Part 1","short":"P1","start":1593,"len":279},{"name":"Part 2","short":"P2","start":1873,"len":148},{"name":"Part 3","short":"P3","start":2022,"len":121}]},
+    {"name":"Paragraph 6","short":"P6","start":2145,"len":1306,"slices":[{"name":"Part 1","short":"P1","start":2145,"len":400},{"name":"Part 2","short":"P2","start":2546,"len":534,"slices":[{"name":"Part 2a","short":"P2a","start":2546,"len":286},{"name":"Part 2b","short":"P2b","start":2833,"len":247}]},{"name":"Part 3","short":"P3","start":3081,"len":370}]}
   ]
 }

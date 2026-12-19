@@ -14,7 +14,7 @@
     {"name":"List type","short":"list","start":190,"len":56},
     {"name":"list_init","short":"list_init","start":248,"len":70},
     {"name":"list_push","short":"list_push","start":320,"len":216},
-    {"name":"list_remove","short":"list_remove","start":538,"len":484},
+    {"name":"list_remove","short":"list_remove","start":538,"len":484,"slices":[{"name":"Part 1","short":"P1","start":538,"len":272},{"name":"Part 2","short":"P2","start":819,"len":203}]},
     {"name":"list_free","short":"list_free","start":1024,"len":188},
     {"name":"main: init","short":"init","start":1214,"len":47},
     {"name":"main: push five","short":"push five","start":1267,"len":104},

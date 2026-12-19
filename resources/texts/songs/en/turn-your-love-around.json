@@ -17,6 +17,6 @@
     {"name":"Chorus","short":"C","start":596,"len":109},
     {"name":"Verse 7","short":"V7","start":707,"len":143},
     {"name":"Chorus","short":"C","start":852,"len":109},
-    {"name":"Verse 8","short":"V8","start":963,"len":391}
+    {"name":"Verse 8","short":"V8","start":963,"len":391,"slices":[{"name":"Part 1","short":"P1","start":963,"len":183},{"name":"Part 2","short":"P2","start":1147,"len":207}]}
   ]
 }

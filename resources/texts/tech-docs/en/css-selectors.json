@@ -9,10 +9,10 @@
   "tags": ["css", "styling", "web"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":268},
-    {"name":"Paragraph 2","short":"P2","start":270,"len":510},
-    {"name":"Paragraph 3","short":"P3","start":782,"len":462},
-    {"name":"Paragraph 4","short":"P4","start":1246,"len":535},
-    {"name":"Paragraph 5","short":"P5","start":1783,"len":578},
+    {"name":"Paragraph 2","short":"P2","start":270,"len":510,"slices":[{"name":"Part 1","short":"P1","start":270,"len":156},{"name":"Part 2","short":"P2","start":427,"len":353}]},
+    {"name":"Paragraph 3","short":"P3","start":782,"len":462,"slices":[{"name":"Part 1","short":"P1","start":782,"len":237},{"name":"Part 2","short":"P2","start":1020,"len":224}]},
+    {"name":"Paragraph 4","short":"P4","start":1246,"len":535,"slices":[{"name":"Part 1","short":"P1","start":1246,"len":315},{"name":"Part 2","short":"P2","start":1562,"len":219}]},
+    {"name":"Paragraph 5","short":"P5","start":1783,"len":578,"slices":[{"name":"Part 1","short":"P1","start":1783,"len":315},{"name":"Part 2","short":"P2","start":2099,"len":262}]},
     {"name":"Paragraph 6","short":"P6","start":2363,"len":299}
   ]
 }

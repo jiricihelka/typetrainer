@@ -8,9 +8,9 @@
   "category": "recipes",
   "tags": ["cooking", "eggs", "breakfast"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":357},
-    {"name":"Paragraph 2","short":"P2","start":359,"len":516},
-    {"name":"Paragraph 3","short":"P3","start":877,"len":511},
+    {"name":"Paragraph 1","short":"P1","start":0,"len":357,"slices":[{"name":"Part 1","short":"P1","start":0,"len":192},{"name":"Part 2","short":"P2","start":193,"len":164}]},
+    {"name":"Paragraph 2","short":"P2","start":359,"len":516,"slices":[{"name":"Part 1","short":"P1","start":359,"len":186},{"name":"Part 2","short":"P2","start":546,"len":329}]},
+    {"name":"Paragraph 3","short":"P3","start":877,"len":511,"slices":[{"name":"Part 1","short":"P1","start":877,"len":193},{"name":"Part 2","short":"P2","start":1071,"len":317}]},
     {"name":"Paragraph 4","short":"P4","start":1390,"len":174}
   ]
 }

@@ -9,11 +9,11 @@
   "tags": ["song", "hip-hop", "explicit"],
   "slices": [
     {"name":"Verse 1","short":"V1","start":0,"len":7},
-    {"name":"Verse 2","short":"V2","start":9,"len":685},
-    {"name":"Verse 3","short":"V3","start":696,"len":335},
+    {"name":"Verse 2","short":"V2","start":9,"len":685,"slices":[{"name":"Part 1","short":"P1","start":9,"len":249},{"name":"Part 2","short":"P2","start":259,"len":214},{"name":"Part 3","short":"P3","start":474,"len":220}]},
+    {"name":"Verse 3","short":"V3","start":696,"len":335,"slices":[{"name":"Part 1","short":"P1","start":696,"len":150},{"name":"Part 2","short":"P2","start":847,"len":184}]},
     {"name":"Verse 4","short":"V4","start":1033,"len":24},
-    {"name":"Verse 5","short":"V5","start":1059,"len":716},
-    {"name":"Verse 6","short":"V6","start":1777,"len":434},
-    {"name":"Verse 7","short":"V7","start":2213,"len":338}
+    {"name":"Verse 5","short":"V5","start":1059,"len":716,"slices":[{"name":"Part 1","short":"P1","start":1059,"len":173},{"name":"Part 2","short":"P2","start":1233,"len":159},{"name":"Part 3","short":"P3","start":1393,"len":166},{"name":"Part 4","short":"P4","start":1560,"len":215}]},
+    {"name":"Verse 6","short":"V6","start":1777,"len":434,"slices":[{"name":"Part 1","short":"P1","start":1777,"len":215},{"name":"Part 2","short":"P2","start":1993,"len":218}]},
+    {"name":"Verse 7","short":"V7","start":2213,"len":338,"slices":[{"name":"Part 1","short":"P1","start":2213,"len":153},{"name":"Part 2","short":"P2","start":2367,"len":184}]}
   ]
 }

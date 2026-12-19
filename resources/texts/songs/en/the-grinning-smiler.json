@@ -12,7 +12,7 @@
     {"name":"Verse 2","short":"V2","start":221,"len":254},
     {"name":"Verse 3","short":"V3","start":477,"len":204},
     {"name":"Verse 4","short":"V4","start":683,"len":114},
-    {"name":"Verse 5","short":"V5","start":799,"len":309},
+    {"name":"Verse 5","short":"V5","start":799,"len":309,"slices":[{"name":"Part 1","short":"P1","start":799,"len":191},{"name":"Part 2","short":"P2","start":991,"len":117}]},
     {"name":"Verse 6","short":"V6","start":1110,"len":202},
     {"name":"Verse 7","short":"V7","start":1314,"len":58},
     {"name":"Verse 8","short":"V8","start":1374,"len":8}

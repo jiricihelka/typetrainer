@@ -8,10 +8,10 @@
   "category": "encyclopedic-entries",
   "tags": ["astronomy", "overview"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":419},
-    {"name":"Paragraph 2","short":"P2","start":421,"len":553},
-    {"name":"Paragraph 3","short":"P3","start":976,"len":338},
-    {"name":"Paragraph 4","short":"P4","start":1316,"len":422},
-    {"name":"Paragraph 5","short":"P5","start":1740,"len":529}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":419,"slices":[{"name":"Part 1","short":"P1","start":0,"len":283},{"name":"Part 2","short":"P2","start":284,"len":135}]},
+    {"name":"Paragraph 2","short":"P2","start":421,"len":553,"slices":[{"name":"Part 1","short":"P1","start":421,"len":252},{"name":"Part 2","short":"P2","start":674,"len":181},{"name":"Part 3","short":"P3","start":856,"len":118}]},
+    {"name":"Paragraph 3","short":"P3","start":976,"len":338,"slices":[{"name":"Part 1","short":"P1","start":976,"len":210},{"name":"Part 2","short":"P2","start":1187,"len":127}]},
+    {"name":"Paragraph 4","short":"P4","start":1316,"len":422,"slices":[{"name":"Part 1","short":"P1","start":1316,"len":235},{"name":"Part 2","short":"P2","start":1552,"len":186}]},
+    {"name":"Paragraph 5","short":"P5","start":1740,"len":529,"slices":[{"name":"Part 1","short":"P1","start":1740,"len":164},{"name":"Part 2","short":"P2","start":1905,"len":200},{"name":"Part 3","short":"P3","start":2106,"len":163}]}
   ]
 }

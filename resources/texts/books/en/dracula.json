@@ -9,9 +9,9 @@
   "category": "books",
   "tags": ["novel", "excerpt", "gothic", "epistolary"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":624},
-    {"name":"Paragraph 2","short":"P2","start":626,"len":535},
-    {"name":"Paragraph 3","short":"P3","start":1163,"len":934,"slices":[{"name":"Part 1","short":"P1","start":1163,"len":551},{"name":"Part 2","short":"P2","start":1715,"len":382}]},
-    {"name":"Paragraph 4","short":"P4","start":2099,"len":672}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":624,"slices":[{"name":"Part 1","short":"P1","start":0,"len":152},{"name":"Part 2","short":"P2","start":153,"len":253},{"name":"Part 3","short":"P3","start":407,"len":217}]},
+    {"name":"Paragraph 2","short":"P2","start":626,"len":535,"slices":[{"name":"Part 1","short":"P1","start":626,"len":233},{"name":"Part 2","short":"P2","start":860,"len":187},{"name":"Part 3","short":"P3","start":1048,"len":113}]},
+    {"name":"Paragraph 3","short":"P3","start":1163,"len":934,"slices":[{"name":"Part 1","short":"P1","start":1163,"len":551,"slices":[{"name":"Part 1a","short":"P1a","start":1163,"len":307},{"name":"Part 1b","short":"P1b","start":1471,"len":243}]},{"name":"Part 2","short":"P2","start":1715,"len":382,"slices":[{"name":"Part 2a","short":"P2a","start":1715,"len":276},{"name":"Part 2b","short":"P2b","start":1992,"len":105}]}]},
+    {"name":"Paragraph 4","short":"P4","start":2099,"len":672,"slices":[{"name":"Part 1","short":"P1","start":2099,"len":224},{"name":"Part 2","short":"P2","start":2324,"len":198},{"name":"Part 3","short":"P3","start":2523,"len":248}]}
   ]
 }

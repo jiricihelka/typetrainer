@@ -10,11 +10,11 @@
   "tags": ["song", "hip-hop", "conscious"],
   "slices": [
     {"name":"Chorus","short":"C","start":0,"len":182},
-    {"name":"Verse 1","short":"V1","start":184,"len":733},
+    {"name":"Verse 1","short":"V1","start":184,"len":733,"slices":[{"name":"Part 1","short":"P1","start":184,"len":238},{"name":"Part 2","short":"P2","start":423,"len":195},{"name":"Part 3","short":"P3","start":619,"len":298}]},
     {"name":"Chorus","short":"C","start":919,"len":182},
-    {"name":"Verse 2","short":"V2","start":1103,"len":566},
+    {"name":"Verse 2","short":"V2","start":1103,"len":566,"slices":[{"name":"Part 1","short":"P1","start":1103,"len":177},{"name":"Part 2","short":"P2","start":1281,"len":201},{"name":"Part 3","short":"P3","start":1483,"len":186}]},
     {"name":"Chorus","short":"C","start":1671,"len":182},
-    {"name":"Verse 3","short":"V3","start":1855,"len":584},
+    {"name":"Verse 3","short":"V3","start":1855,"len":584,"slices":[{"name":"Part 1","short":"P1","start":1855,"len":213},{"name":"Part 2","short":"P2","start":2069,"len":186},{"name":"Part 3","short":"P3","start":2256,"len":183}]},
     {"name":"Chorus","short":"C","start":2441,"len":182}
   ]
 }

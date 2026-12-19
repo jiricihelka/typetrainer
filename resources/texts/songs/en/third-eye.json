@@ -9,11 +9,11 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "conscious", "explicit"],
   "slices": [
-    {"name":"Verse 1","short":"V1","start":0,"len":819},
+    {"name":"Verse 1","short":"V1","start":0,"len":819,"slices":[{"name":"Part 1","short":"P1","start":0,"len":153},{"name":"Part 2","short":"P2","start":154,"len":208},{"name":"Part 3","short":"P3","start":363,"len":184},{"name":"Part 4","short":"P4","start":548,"len":271}]},
     {"name":"Chorus","short":"C","start":821,"len":124},
-    {"name":"Verse 2","short":"V2","start":947,"len":595},
+    {"name":"Verse 2","short":"V2","start":947,"len":595,"slices":[{"name":"Part 1","short":"P1","start":947,"len":154},{"name":"Part 2","short":"P2","start":1102,"len":203},{"name":"Part 3","short":"P3","start":1306,"len":236}]},
     {"name":"Chorus","short":"C","start":1544,"len":124},
-    {"name":"Verse 3","short":"V3","start":1670,"len":747},
+    {"name":"Verse 3","short":"V3","start":1670,"len":747,"slices":[{"name":"Part 1","short":"P1","start":1670,"len":139},{"name":"Part 2","short":"P2","start":1810,"len":201},{"name":"Part 3","short":"P3","start":2012,"len":239},{"name":"Part 4","short":"P4","start":2252,"len":165}]},
     {"name":"Verse 4","short":"V4","start":2419,"len":169},
     {"name":"Chorus","short":"C","start":2590,"len":124}
   ]

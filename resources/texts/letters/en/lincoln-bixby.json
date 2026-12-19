@@ -12,7 +12,7 @@
     {"name":"Paragraph 1","short":"P1","start":0,"len":14},
     {"name":"Paragraph 2","short":"P2","start":16,"len":49},
     {"name":"Paragraph 3","short":"P3","start":67,"len":34},
-    {"name":"Paragraph 4","short":"P4","start":103,"len":707},
+    {"name":"Paragraph 4","short":"P4","start":103,"len":707,"slices":[{"name":"Part 1","short":"P1","start":103,"len":205},{"name":"Part 2","short":"P2","start":309,"len":259},{"name":"Part 3","short":"P3","start":569,"len":241}]},
     {"name":"Paragraph 5","short":"P5","start":812,"len":38},
     {"name":"Paragraph 6","short":"P6","start":852,"len":11}
   ]

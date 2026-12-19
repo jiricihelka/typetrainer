@@ -9,9 +9,9 @@
   "tags": ["http", "networking", "web"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":366},
-    {"name":"Paragraph 2","short":"P2","start":368,"len":576},
-    {"name":"Paragraph 3","short":"P3","start":946,"len":783},
-    {"name":"Paragraph 4","short":"P4","start":1731,"len":535},
+    {"name":"Paragraph 2","short":"P2","start":368,"len":576,"slices":[{"name":"Part 1","short":"P1","start":368,"len":226},{"name":"Part 2","short":"P2","start":595,"len":349}]},
+    {"name":"Paragraph 3","short":"P3","start":946,"len":783,"slices":[{"name":"Part 1","short":"P1","start":946,"len":211},{"name":"Part 2","short":"P2","start":1158,"len":257},{"name":"Part 3","short":"P3","start":1416,"len":151},{"name":"Part 4","short":"P4","start":1568,"len":161}]},
+    {"name":"Paragraph 4","short":"P4","start":1731,"len":535,"slices":[{"name":"Part 1","short":"P1","start":1731,"len":260},{"name":"Part 2","short":"P2","start":1992,"len":274}]},
     {"name":"Paragraph 5","short":"P5","start":2268,"len":220}
   ]
 }

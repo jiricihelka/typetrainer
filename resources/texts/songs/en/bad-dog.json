@@ -8,9 +8,9 @@
   "category": "songs",
   "tags": ["song", "punk", "explicit"],
   "slices": [
-    {"name":"Verse 1","short":"V1","start":0,"len":389},
-    {"name":"Chorus","short":"C","start":391,"len":468},
-    {"name":"Verse 2","short":"V2","start":861,"len":383},
-    {"name":"Chorus","short":"C","start":1246,"len":468}
+    {"name":"Verse 1","short":"V1","start":0,"len":389,"slices":[{"name":"Part 1","short":"P1","start":0,"len":180},{"name":"Part 2","short":"P2","start":181,"len":208}]},
+    {"name":"Chorus","short":"C","start":391,"len":468,"slices":[{"name":"Part 1","short":"P1","start":391,"len":214},{"name":"Part 2","short":"P2","start":606,"len":253}]},
+    {"name":"Verse 2","short":"V2","start":861,"len":383,"slices":[{"name":"Part 1","short":"P1","start":861,"len":226},{"name":"Part 2","short":"P2","start":1088,"len":156}]},
+    {"name":"Chorus","short":"C","start":1246,"len":468,"slices":[{"name":"Part 1","short":"P1","start":1246,"len":214},{"name":"Part 2","short":"P2","start":1461,"len":253}]}
   ]
 }

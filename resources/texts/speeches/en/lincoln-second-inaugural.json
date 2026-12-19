@@ -9,11 +9,11 @@
   "category": "speeches",
   "tags": ["speech", "civil war", "oratory"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":772},
-    {"name":"Paragraph 2","short":"P2","start":774,"len":586},
-    {"name":"Paragraph 3","short":"P3","start":1362,"len":490},
-    {"name":"Paragraph 4","short":"P4","start":1854,"len":658},
-    {"name":"Paragraph 5","short":"P5","start":2514,"len":1063},
+    {"name":"Paragraph 1","short":"P1","start":0,"len":772,"slices":[{"name":"Part 1","short":"P1","start":0,"len":256},{"name":"Part 2","short":"P2","start":257,"len":265},{"name":"Part 3","short":"P3","start":523,"len":249}]},
+    {"name":"Paragraph 2","short":"P2","start":774,"len":586,"slices":[{"name":"Part 1","short":"P1","start":774,"len":159},{"name":"Part 2","short":"P2","start":934,"len":254},{"name":"Part 3","short":"P3","start":1189,"len":171}]},
+    {"name":"Paragraph 3","short":"P3","start":1362,"len":490,"slices":[{"name":"Part 1","short":"P1","start":1362,"len":262},{"name":"Part 2","short":"P2","start":1625,"len":227}]},
+    {"name":"Paragraph 4","short":"P4","start":1854,"len":658,"slices":[{"name":"Part 1","short":"P1","start":1854,"len":214},{"name":"Part 2","short":"P2","start":2069,"len":176},{"name":"Part 3","short":"P3","start":2246,"len":266}]},
+    {"name":"Paragraph 5","short":"P5","start":2514,"len":1063,"slices":[{"name":"Part 1","short":"P1","start":2514,"len":165},{"name":"Part 2","short":"P2","start":2680,"len":434},{"name":"Part 3","short":"P3","start":3115,"len":462}]},
     {"name":"Paragraph 6","short":"P6","start":3579,"len":376}
   ]
 }

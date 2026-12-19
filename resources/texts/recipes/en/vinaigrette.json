@@ -9,8 +9,8 @@
   "tags": ["cooking", "dressing", "salad"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":350},
-    {"name":"Paragraph 2","short":"P2","start":352,"len":535},
-    {"name":"Paragraph 3","short":"P3","start":889,"len":370},
-    {"name":"Paragraph 4","short":"P4","start":1261,"len":527}
+    {"name":"Paragraph 2","short":"P2","start":352,"len":535,"slices":[{"name":"Part 1","short":"P1","start":352,"len":163},{"name":"Part 2","short":"P2","start":516,"len":185},{"name":"Part 3","short":"P3","start":702,"len":185}]},
+    {"name":"Paragraph 3","short":"P3","start":889,"len":370,"slices":[{"name":"Part 1","short":"P1","start":889,"len":199},{"name":"Part 2","short":"P2","start":1089,"len":170}]},
+    {"name":"Paragraph 4","short":"P4","start":1261,"len":527,"slices":[{"name":"Part 1","short":"P1","start":1261,"len":203},{"name":"Part 2","short":"P2","start":1465,"len":123},{"name":"Part 3","short":"P3","start":1589,"len":199}]}
   ]
 }

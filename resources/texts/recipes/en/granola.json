@@ -9,8 +9,8 @@
   "tags": ["cooking", "breakfast", "baking"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":268},
-    {"name":"Paragraph 2","short":"P2","start":270,"len":428},
-    {"name":"Paragraph 3","short":"P3","start":700,"len":511},
+    {"name":"Paragraph 2","short":"P2","start":270,"len":428,"slices":[{"name":"Part 1","short":"P1","start":270,"len":218},{"name":"Part 2","short":"P2","start":489,"len":209}]},
+    {"name":"Paragraph 3","short":"P3","start":700,"len":511,"slices":[{"name":"Part 1","short":"P1","start":700,"len":195},{"name":"Part 2","short":"P2","start":896,"len":180},{"name":"Part 3","short":"P3","start":1077,"len":134}]},
     {"name":"Paragraph 4","short":"P4","start":1213,"len":230}
   ]
 }

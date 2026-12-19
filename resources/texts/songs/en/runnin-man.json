@@ -8,9 +8,9 @@
   "category": "songs",
   "tags": ["song", "post-punk", "explicit"],
   "slices": [
-    {"name":"Verse 1","short":"V1","start":0,"len":802},
-    {"name":"Chorus","short":"C","start":804,"len":286},
-    {"name":"Verse 2","short":"V2","start":1092,"len":929},
-    {"name":"Chorus","short":"C","start":2023,"len":286}
+    {"name":"Verse 1","short":"V1","start":0,"len":802,"slices":[{"name":"Part 1","short":"P1","start":0,"len":208},{"name":"Part 2","short":"P2","start":209,"len":282},{"name":"Part 3","short":"P3","start":492,"len":210},{"name":"Part 4","short":"P4","start":703,"len":99}]},
+    {"name":"Chorus","short":"C","start":804,"len":286,"slices":[{"name":"Part 1","short":"P1","start":804,"len":188},{"name":"Part 2","short":"P2","start":993,"len":97}]},
+    {"name":"Verse 2","short":"V2","start":1092,"len":929,"slices":[{"name":"Part 1","short":"P1","start":1092,"len":268},{"name":"Part 2","short":"P2","start":1361,"len":223},{"name":"Part 3","short":"P3","start":1585,"len":222},{"name":"Part 4","short":"P4","start":1808,"len":213}]},
+    {"name":"Chorus","short":"C","start":2023,"len":286,"slices":[{"name":"Part 1","short":"P1","start":2023,"len":188},{"name":"Part 2","short":"P2","start":2212,"len":97}]}
   ]
 }

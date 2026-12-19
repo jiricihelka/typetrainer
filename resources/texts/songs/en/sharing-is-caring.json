@@ -9,11 +9,11 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "internet-culture", "explicit"],
   "slices": [
-    {"name":"Verse 1","short":"V1","start":0,"len":871},
+    {"name":"Verse 1","short":"V1","start":0,"len":871,"slices":[{"name":"Part 1","short":"P1","start":0,"len":192},{"name":"Part 2","short":"P2","start":193,"len":169},{"name":"Part 3","short":"P3","start":363,"len":211},{"name":"Part 4","short":"P4","start":575,"len":296}]},
     {"name":"Chorus","short":"C","start":873,"len":158},
-    {"name":"Verse 2","short":"V2","start":1033,"len":1391},
+    {"name":"Verse 2","short":"V2","start":1033,"len":1391,"slices":[{"name":"Part 1","short":"P1","start":1033,"len":267},{"name":"Part 2","short":"P2","start":1301,"len":225},{"name":"Part 3","short":"P3","start":1527,"len":147},{"name":"Part 4","short":"P4","start":1675,"len":162},{"name":"Part 5","short":"P5","start":1838,"len":201},{"name":"Part 6","short":"P6","start":2040,"len":211},{"name":"Part 7","short":"P7","start":2252,"len":172}]},
     {"name":"Chorus","short":"C","start":2426,"len":158},
-    {"name":"Verse 3","short":"V3","start":2586,"len":951},
+    {"name":"Verse 3","short":"V3","start":2586,"len":951,"slices":[{"name":"Part 1","short":"P1","start":2586,"len":256},{"name":"Part 2","short":"P2","start":2843,"len":156},{"name":"Part 3","short":"P3","start":3000,"len":291},{"name":"Part 4","short":"P4","start":3292,"len":245}]},
     {"name":"Verse 4","short":"V4","start":3539,"len":255}
   ]
 }
