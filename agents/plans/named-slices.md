@@ -296,9 +296,17 @@ parts created here are **never under 20 words** (pre-existing short
 stanzas/paragraphs are natural units and stay). Thresholds are in words.
 Implemented by a throwaway generator (not committed): it walks every tree
 and only **adds** children — existing nodes are never removed, renamed or
-moved, so stored runs keep resolving. Children of a node already named
-`Part 1` become `Part 1a`, `Part 1b`, … (shorts `P1a`, …).
+moved, so stored runs keep resolving.
 
+- **Parts never nest inside parts** (owner revision 2026-12-19): the
+  third tree level is reserved for chapter-like structure (`Chapter >
+  Paragraph > Part`), not for sub-parts of a short excerpt. The generator
+  first split oversized `Part N` nodes into `Part Na` children — a
+  follow-up flattening dissolved all 27 such containers: the leaves are
+  promoted and the paragraph's whole part series is renumbered `Part 1…N`
+  / `P1…N` (frankenstein `Paragraph 2` → ten flat parts). Renumbering
+  renames some pre-existing leaf parts too — unavoidable for a dense
+  series, and harmless pre-release.
 - **prose** units = sentences (cut after `[.?!]` + optional closing quote
   only when the next token starts `["'(A-Z0-9]` — guards `Mr.`); boundary
   score 4 at a paragraph end, else 3.
@@ -311,9 +319,11 @@ moved, so stored runs keep resolving. Children of a node already named
   back; a unit that alone exceeds 55 words (one long sentence) may push a
   chunk over 55 and the cut lands right after it — never inside it. If no
   legal second cut exists the node stays whole.
-- Result: 63 of 108 files gained 496 parts; deepest trees still level
-  three, node caps untouched. All 108 trees re-validated by the loader
-  lint gate.
+- Result: 63 of 108 files gained 496 parts, then the flattening pass
+  dissolved 27 `Part`-inside-`Part` containers across 11 files — every
+  part now sits at exactly one level under its paragraph/verse. All 108
+  trees re-validated by the loader lint gate. The dart's candidate pool
+  went 1050 → 1577 → 1555; tape seed 57 still anchors `Verse 1`.
 
 ## Steps
 
@@ -387,10 +397,13 @@ moved, so stored runs keep resolving. Children of a node already named
       `16-marks/-colors` and a Dorian Gray head run whose `Part 1`/
       `Part 2` children prove the recursion (`16-nested.png`).
 - [x] M9: corpus re-slice pass (throwaway generator, rules in the M9
-      section): 63 files, 496 `Part`/`Part Na` children added, only node
-      rows touched in the diff, trees re-validated by the loader gate,
-      tapes 15/16 re-rendered — the pass moved the dart, so the anchor
-      seed became 57 (a throwaway scan test found 57/269, deleted after).
+      section): 63 files, 496 `Part` children added, then all 27
+      `Part`-inside-`Part` containers flattened into their paragraph's
+      renumbered `Part 1…N` series (owner: level three is for chapters);
+      only node rows touched in the diff, trees re-validated by the
+      loader gate, tapes 15/16 re-rendered — the pass moved the dart, so
+      the anchor seed became 57 (a throwaway scan test found 57/269,
+      deleted after).
 
 ## Notes / open questions
 

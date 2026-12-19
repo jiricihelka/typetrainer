@@ -188,8 +188,12 @@ Owner rule for tree parts: a leaf over 50 **words** gets split; never inside
 a sentence; every created part ≥ 20 words (pre-existing short nodes stay);
 verse cuts at whole line ends, preferring stanza breaks and punctuated
 lines. The pass only **adds** children — names, ranges and ordering of
-existing nodes are load-bearing for stored runs. Children of a node named
-`Part 1` are `Part 1a`… (`P1a`…). Sentence split guards `Mr.` style: cut
+existing nodes are load-bearing for stored runs. **Parts never nest inside
+parts** (owner 2026-12-19): the 3rd tree level is reserved for a
+`Chapter > Paragraph > Part` shape, so a split `Part N` is flattened into
+its paragraph's flat, sequentially-numbered `Part 1…N` (`P1…N`) series —
+never a `Part Na` sub-part. Renumbering the series renames pre-existing
+leaf parts too. Sentence split guards `Mr.` style: cut
 after `[.?!]"'` only when the next token starts uppercase/quote/digit. A
 single sentence over 55 words cannot split — its chunk goes over and the
 cut lands right after it. Re-runnable generator rules live in
