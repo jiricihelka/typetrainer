@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 6 implemented 2026-12-19 (M15–M16); rounds 1–6 await owner review + merge
+Status: round 7 in progress 2026-12-19 (M17); rounds 1–6 implemented, await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -734,3 +734,56 @@ takes the panel `height` and reserves border + strip, so renderer and
 - Docs (`doc/stats-tab.md`, `doc/architecture.md`), tape 14 (the
   `14-texts` shot becomes `14-types`: the strip plus the kind rows),
   PNGs re-recorded and reviewed, full gate.
+
+---
+
+# Round 7: browser tabs above the sidebar frame
+
+Owner (2026-12-19): "The by language and by text tabs should be in the
+middle border of the window - like browser tabs." Scope answer: **true
+browser tabs above the border** — a one-row tab strip drawn *above* the
+sidebar panel, the active tab merging into the border line below it.
+Round 7 (M17) on this branch; keys, clicks, the wheel and the step-down
+keep their round-6 behaviour — only the strip's home moves.
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 17 | browser tabs above the sidebar panel: tab row + border notch + right-aligned title, hit + wheel move; tests, docs, tape, gate | planned |
+
+**Design.**
+
+- **Layout.** `stats_layout` splits the left column vertically:
+  a `tabs` row (`Length(1)`) above the `languages` panel (`Min(3)`).
+  The right column keeps the full body height — the sidebar panel
+  becomes one row shorter, a toolbar under its tab strip.
+- **Tab row.** `tab_strip` renders at the `tabs` rect flush with the
+  panel's outer edge: `▸ by lang` (9 cols) + a one-column gap +
+  `  by type` (9). Active = bold `text()` on a new **`Theme::rule_fill()`**
+  background (the rule grey); inactive = `muted()`; the `▸` mark stays
+  for monochrome terminals. No `│` separator — browser tabs do not
+  have one.
+- **Border notch.** After the panel draws, a run of `rule_fill()`
+  spaces is painted over the border row *under the active tab* — the
+  notch that joins tab to pane. The panel title (`selector_title`)
+  moves right-aligned on the border row so the notch can never clip it.
+- **Hit-test.** `stats_hit` (Text/None layers, as before) maps the
+  `tabs.y` row by column from its left edge: `0..=8` Lang, `9` and the
+  empty tail Nothing, `10..=18` Type. The in-panel `strip_tab_at`
+  geometry dies with the strip.
+- **Wheel + list.** `stats_wheel` needs no strip special case any
+  more: over the panel's inner rows it steps the sidebar row (the
+  `row > 0` hack dies). `selector_panel`'s window = `list_window(len,
+  height − 2, sel)` — borders only.
+- **App.** Zero changes: `Hit::Tab`, the keys and the chain are
+  round-6's.
+
+**Tests** (`ui/tests.rs`, 100×26 — tab row y5, panel border y6, list
+rows unchanged at y7): the strip renders both tabs, the active cell
+carries the fill background; the notch replaces the border cells under
+the active tab (space + rule fill) and leaves the border whole under
+the inactive one; the title sits right-aligned; clicks map at (5,5)
+Lang / (14,5) Type with the gap Nothing; the scroll + wheel tests carry
+over. Docs (`doc/stats-tab.md`, `doc/architecture.md`), tape 14's
+comments, PNGs re-recorded and reviewed, full gate.
