@@ -82,6 +82,63 @@ impl Ink {
     }
 }
 
+/// `rgb` with its hue rotated by `deg` degrees, saturation and
+/// brightness kept — the classic HSL round-trip, hue only. Together
+/// with [`hue_raw`] and [`toward`] this hand-rolled HSL trio serves
+/// only [`Theme::slice_ink`]: rotating a hue a known number of degrees
+/// is what makes two variants of one family read apart without leaving
+/// it, and a full colour-space crate would be far more than three
+/// small functions asking for the hue and a blend target.
+fn shift_hue(rgb: (u8, u8, u8), deg: f64) -> (u8, u8, u8) {
+    let (max, min) = (rgb.0.max(rgb.1).max(rgb.2), rgb.0.min(rgb.1).min(rgb.2));
+    if max == min {
+        return rgb;
+    }
+    let chroma = f64::from(max - min);
+    // Rebuild the colour from hue + chroma + min: the rotated hue
+    // picks the sector, the sector picks where the full chroma and
+    // its partial `part` land, and `min` lifts every channel back.
+    let hue = (hue_raw(rgb) * 60.0 + deg).rem_euclid(360.0);
+    let sector = hue / 60.0;
+    let part = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+    let (r, g, b) = match sector.floor() as u8 {
+        0 => (chroma, part, 0.0),
+        1 => (part, chroma, 0.0),
+        2 => (0.0, chroma, part),
+        3 => (0.0, part, chroma),
+        4 => (part, 0.0, chroma),
+        _ => (chroma, 0.0, part),
+    };
+    let base = f64::from(min);
+    let at = |v: f64| ((v + base).round().clamp(0.0, 255.0)) as u8;
+    (at(r), at(g), at(b))
+}
+
+/// The unnormalised hue sector `0.0..6.0` of an RGB colour (greys: 0),
+/// the value [`shift_hue`] rotates.
+fn hue_raw(rgb: (u8, u8, u8)) -> f64 {
+    let (r, g, b) = (rgb.0, rgb.1, rgb.2);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let chroma = f64::from(max - min);
+    if max == min {
+        return 0.0;
+    }
+    if max == r {
+        (f64::from(g) - f64::from(b)) / chroma
+    } else if max == g {
+        (f64::from(b) - f64::from(r)) / chroma + 2.0
+    } else {
+        (f64::from(r) - f64::from(g)) / chroma + 4.0
+    }
+}
+
+/// `rgb` blended `f` of the way toward `to`, both channels of it.
+fn toward(rgb: (u8, u8, u8), to: (u8, u8, u8), f: f64) -> (u8, u8, u8) {
+    let at = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * f) as u8;
+    (at(rgb.0, to.0), at(rgb.1, to.1), at(rgb.2, to.2))
+}
+
 /// The resolved palette: one [`Style`] getter per role, all of them plain
 /// foreground colours unless the role says otherwise.
 ///
@@ -304,12 +361,13 @@ impl Theme {
     /// M8) — the recursive *family* palette. A top-level node takes its
     /// hue from the [`Theme::TINTS`] ring (successive hues per sibling);
     /// each node's children then split **their** parent's hue into two
-    /// variants of it, one lighter and one darker, alternating by child
-    /// index so neighbours never share a colour while the split parts
-    /// still read as the parent's one colour. The variant splits the
-    /// same way one level further (level three) — and no further: level
-    /// four and below keep their level-three colour. `path` is the
-    /// node's index trail from the root (`[sibling]` alone is a
+    /// variants of it — one lighter and nudged a few degrees toward
+    /// blue, one darker and nudged toward yellow, alternating by child
+    /// index — so neighbours never share a colour while the split
+    /// parts still read as the parent's one colour. The variant splits
+    /// the same way one level further (level three) — and no further:
+    /// level four and below keep their level-three colour. `path` is
+    /// the node's index trail from the root (`[sibling]` alone is a
     /// top-level node). The ANSI palette cannot express families, so
     /// the fallback walks the ring two steps per level and swaps twins
     /// for their opposites.
@@ -333,16 +391,21 @@ impl Theme {
         let tint = Self::TINTS[root].rgb;
         let white = (242, 243, 248);
         let faint = Self::FAINT.rgb;
-        // The blend stays inside the family: at most 35 % toward the
-        // lightest variant, 50 % toward the darkest — clearly apart,
-        // never another colour.
+        // A variant is *two* small steps, so pastels still read apart:
+        // the hue rotates a few degrees toward blue for the lighter
+        // twin and toward yellow for the darker one (at most 12°/14°,
+        // a nudge that keeps the family one colour), then the colour
+        // blends toward white (at most 35 %) or the faint ink (at most
+        // 50 %), which also softens it like a real shade does.
+        let bend = if split >= 0.0 { -12.0 } else { 14.0 };
+        let rotated = shift_hue(tint, split * (bend / 1.5));
         let (back, f) = if split >= 0.0 {
             (white, split * (0.35 / 1.5))
         } else {
             (faint, -split * (0.5 / 1.5))
         };
-        let at = |hue: u8, to: u8| (f64::from(hue) + (f64::from(to) - f64::from(hue)) * f) as u8;
-        Color::Rgb(at(tint.0, back.0), at(tint.1, back.1), at(tint.2, back.2))
+        let (r, g, b) = toward(rotated, back, f);
+        Color::Rgb(r, g, b)
     }
 
     /// The grade ink for a run's wpm or accuracy: `t` in `0.0..=1.0`
@@ -542,6 +605,44 @@ mod tests {
                     "level-three twins share a colour at {depth:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_zero_rotation_keeps_the_colour() {
+        // The round-trip must change nothing when nothing is rotated
+        // (and nothing across a full turn): every mis-derived
+        // `shift_hue` in this palette's history failed here first.
+        for rgb in [
+            (148, 226, 213),
+            (203, 166, 247),
+            (250, 179, 135),
+            (90, 90, 90),
+        ] {
+            assert_eq!(shift_hue(rgb, 0.0), rgb, "{rgb:?} at zero");
+            assert_eq!(shift_hue(rgb, 360.0), rgb, "{rgb:?} at a full turn");
+        }
+    }
+
+    #[test]
+    fn the_variants_separate_in_hue_as_well_as_lightness() {
+        // Brightness alone barely reads apart on pastels (owner note on
+        // the first family palette), so the twins rotate a little hue
+        // too — enough to tell apart, never enough to leave the
+        // family. Measured as plain channel distance, truecolour only:
+        // the fallback has no families to split.
+        let th = Theme::at(Depth::Truecolour);
+        for root in 0..8 {
+            let Color::Rgb(d0, d1, d2) = th.slice_ink(&[root, 0]) else {
+                panic!("truecolour inks are rgb");
+            };
+            let Color::Rgb(l0, l1, l2) = th.slice_ink(&[root, 1]) else {
+                panic!("truecolour inks are rgb");
+            };
+            let apart = (i32::from(d0) - i32::from(l0)).abs()
+                + (i32::from(d1) - i32::from(l1)).abs()
+                + (i32::from(d2) - i32::from(l2)).abs();
+            assert!(apart >= 50, "twins barely differ at root {root}: {apart}");
         }
     }
 

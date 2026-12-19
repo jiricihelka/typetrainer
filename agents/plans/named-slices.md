@@ -257,13 +257,16 @@ job is taken by the palette, and three layers at once read as noise.
 - **colours** — a recursive *family* palette: `Theme::slice_ink(path)`.
   Top-level nodes take successive hues from the existing `TINTS` ring
   (eight hues, eight distinct ANSI names). Each node's children then
-  split **their parent's** hue into two variants — one blended toward
-  white, one toward the faint ink — alternating by child index, so the
-  two split parts still read as the parent's one colour while never
-  wearing it themselves. The same split recurses at level three; level
-  four and below keep their level-three colour (owner scope). The ANSI
-  fallback cannot express families: it shifts the ring two steps per
-  level and swaps twins for their ring opposites.
+  split **their parent's** hue into two variants — one rotated a few
+  degrees toward blue and blended toward white, one toward yellow and
+  blended toward the faint ink (hand-rolled HSL trio: `hue_raw`,
+  `shift_hue`, `toward`) — alternating by child index, so the two split
+  parts still read as the parent's one colour while never wearing it
+  themselves. Brightness alone barely reads apart on pastels, hence
+  the hue nudge (owner note). The same split recurses at level three;
+  level four and below keep their level-three colour (owner scope). The
+  ANSI fallback cannot express families: it shifts the ring two steps
+  per level and swaps twins for their ring opposites.
 - Attribution: the **deepest node containing a char** wears its hue
   (children inside a parent override it); gap text keeps the reader's
   own ink (plain, or muted outside a viewed slice). The viewed slice's

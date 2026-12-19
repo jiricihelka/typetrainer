@@ -187,10 +187,10 @@ text with a named tree, `s` cycles the **slice map** through four
 states — off, **marks** (a `──── Verse 1 ────` rule before every node,
 children indented under their parent), **colours** (every node's text
 in its own hue: top-level siblings walk a colour ring, and each node's
-children split their parent's hue into a lighter and a darker variant —
-so a subtree reads as one family inside its parent's colour, and the
-tree itself reads from the colours; the viewed slice reads
-**bold**), and **both**. *View Slice* opens on *both* — the slice seen
+children split their parent's hue into a lighter, cooler and a darker,
+warmer variant — a subtree reads as one family inside its parent's
+colour, so the tree itself reads from the colours and the viewed slice
+reads **bold**), and **both**. *View Slice* opens on *both* — the slice seen
 in its tree; *View Text* opens plain. Under
 the title, a metadata line names what the text carries — author, year,
 licence, kind, `#tags` — skipping whatever the entry lacks. A text that
