@@ -248,13 +248,65 @@ pub enum Layer {
         meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
-        /// Whether the slice map (marker rules + bands, plan
-        /// `named-slices` M7) is drawn over the text. *View Slice*
-        /// opens with it on, *View Text* off; `s` flips it.
-        show_slices: bool,
+        /// Which slice map (plan `named-slices` M7/M8) is drawn over
+        /// the text. *View Slice* opens `Both`, *View Text* `Off`;
+        /// `s` cycles the states.
+        map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
     },
+}
+
+/// How the text viewer overlays the slice tree (plan `named-slices`
+/// M8): what `s` cycles through, off → markings → colours → both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliceMap {
+    /// The plain reader.
+    Off,
+    /// Only the `──── Verse 1 ────` marker rules over each node.
+    Markings,
+    /// Only the recursive palette: every node's text in its hue —
+    /// successive hues per sibling, darker per level of nesting
+    /// (`Theme::slice_ink`).
+    Colours,
+    /// Marker rules and palette together.
+    Both,
+}
+
+impl SliceMap {
+    /// The next state of the `s` cycle.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Markings,
+            Self::Markings => Self::Colours,
+            Self::Colours => Self::Both,
+            Self::Both => Self::Off,
+        }
+    }
+
+    /// Whether the marker rules show in this state.
+    #[must_use]
+    pub const fn marks(self) -> bool {
+        matches!(self, Self::Markings | Self::Both)
+    }
+
+    /// Whether the palette colours show in this state.
+    #[must_use]
+    pub const fn colours(self) -> bool {
+        matches!(self, Self::Colours | Self::Both)
+    }
+
+    /// The footer's word for this state — what `s` switches *to*.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Markings => "marks",
+            Self::Colours => "colours",
+            Self::Both => "both",
+        }
+    }
 }
 
 /// The run menu's actions (round 10, owner: "The row interaction menu
@@ -1777,7 +1829,7 @@ impl App {
                             text_id: id,
                             text,
                             slice: None,
-                            show_slices: false,
+                            map: SliceMap::Off,
                             scroll: 0,
                         });
                     }
@@ -1913,7 +1965,7 @@ impl App {
                     text_id: id.clone(),
                     text: self.text_of(&id),
                     slice: Some((start, len)),
-                    show_slices: true,
+                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -2088,7 +2140,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: None,
-                    show_slices: false,
+                    map: SliceMap::Off,
                     scroll: 0,
                 });
             }
@@ -2103,7 +2155,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: Some((start, len)),
-                    show_slices: true,
+                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -2414,15 +2466,13 @@ impl App {
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
                 self.nav.pop();
             }
-            // The slice map of plan `named-slices` M7: `s` reveals or
-            // hides the tree's marker rules and bands over the text.
+            // The slice map of plan `named-slices` M7/M8: `s` cycles
+            // the map states over the text.
             KeyCode::Char('s') => {
-                if let Some(Layer::Viewer {
-                    show_slices, meta, ..
-                }) = self.nav.last_mut()
+                if let Some(Layer::Viewer { map, meta, .. }) = self.nav.last_mut()
                     && meta.as_ref().is_some_and(|m| !m.slices.is_empty())
                 {
-                    *show_slices = !*show_slices;
+                    *map = map.next();
                 }
             }
             _ => {

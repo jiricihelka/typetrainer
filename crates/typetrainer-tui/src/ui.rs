@@ -35,7 +35,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
-    SidebarTab, YEAR_SECS,
+    SidebarTab, SliceMap, YEAR_SECS,
 };
 use crate::ui::short::{short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -157,14 +157,12 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("end", "to the end");
             hint("esc", "back to the menu");
         }
-        Some(Layer::Viewer {
-            meta, show_slices, ..
-        }) => {
+        Some(Layer::Viewer { meta, map, .. }) => {
             hint("↑/↓", "scroll");
             hint("pgup/pgdn", "page");
             hint("end", "to the end");
             if meta.as_ref().is_some_and(|m| !m.slices.is_empty()) {
-                hint("s", if *show_slices { "plain" } else { "slices" });
+                hint("s", map.next().label());
             }
             hint("esc", "back");
         }
@@ -953,7 +951,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             text,
             meta,
             slice,
-            show_slices,
+            map,
             scroll,
         }) => {
             frame.render_widget(Clear, view);
@@ -964,7 +962,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
                 text.as_ref(),
                 meta.as_ref(),
                 *slice,
-                *show_slices,
+                *map,
                 *scroll,
                 view,
             );
@@ -1794,7 +1792,7 @@ fn draw_viewer(
     text: Option<&String>,
     meta: Option<&typetrainer_core::corpus::Metadata>,
     slice: Option<(usize, usize)>,
-    show_slices: bool,
+    map: SliceMap,
     scroll: u16,
     area: Rect,
 ) {
@@ -1828,7 +1826,7 @@ fn draw_viewer(
     }
     let width = usize::from(text_area.width.saturating_sub(2)).max(1);
     let tree = meta.map_or(&[][..], |m| m.slices.as_slice());
-    let lines = viewer_lines(text, slice, tree, show_slices, width, th);
+    let lines = viewer_lines(text, slice, tree, map, width, th);
     let visible = usize::from(text_area.height.saturating_sub(2)).max(1);
     let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
     frame.render_widget(
@@ -1873,41 +1871,42 @@ fn metadata_line(meta: &typetrainer_core::corpus::Metadata, th: &Theme) -> Parag
 /// view; inside the slice the ink is the reading colour, outside it dims,
 /// and with no slice everything reads normally.
 ///
-/// With `show_slices` (plan `named-slices` M7) the tree is drawn over
-/// the text: a `── Verse 1 ──…` marker rule before each node (children
-/// indented two columns per level, the viewed node's marker accented)
-/// and a background band over every second top-level node — a node
+/// The [`SliceMap`] (plan `named-slices` M7/M8) draws the tree over
+/// that: `marks()` adds a `── Verse 1 ──…` rule before each node
+/// (children indented two columns per level, the viewed node's marker
+/// accented); `colours()` dresses each node's text in the recursive
+/// palette (a hue per sibling, darker per level of nesting,
+/// [`Theme::slice_ink`]) with the viewed slice's chars **bold**. A node
 /// starting mid-line breaks the line.
 fn viewer_lines(
     text: &str,
     slice: Option<(usize, usize)>,
     tree: &[typetrainer_core::corpus::SliceNode],
-    show_slices: bool,
+    map: SliceMap,
     width: usize,
     th: &Theme,
 ) -> Vec<Line<'static>> {
     let range = slice.map(|(s, l)| s..s + l);
-    let marks = if show_slices {
+    let marks = if map.marks() {
         marker_rules(tree, 0, slice, width, th)
     } else {
         Vec::new()
     };
-    let bands = if show_slices {
-        band_regions(tree, text.chars().count())
+    // The palette lookup: the deepest node containing a char wins, so
+    // a child repaints its parent's text. Document order (a parent
+    // before its children, containment nested) lets one running stack
+    // answer it per char.
+    let ranges = if map.colours() {
+        colour_ranges(tree, 0)
     } else {
         Vec::new()
     };
-    let band_ink = th.faint().fg.unwrap_or(Color::DarkGray);
+    let mut open: Vec<&NodeSpan> = Vec::new();
+    let mut ri = 0;
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
-    let mut row_banded = false;
     let mut mi = 0;
-    let mut bi = 0;
     for (i, c) in text.chars().enumerate() {
         while mi < marks.len() && marks[mi].0 == i {
-            if row_banded {
-                pad_band(&mut rows, width, band_ink);
-                row_banded = false;
-            }
             let spans = marks[mi].1.spans.clone();
             if rows.len() == 1 && rows[0].is_empty() {
                 rows[0] = spans;
@@ -1917,14 +1916,14 @@ fn viewer_lines(
             rows.push(Vec::new());
             mi += 1;
         }
-        while bands.get(bi).is_some_and(|(_, end, _)| *end <= i) {
-            bi += 1;
+        while ri < ranges.len() && ranges[ri].start <= i {
+            open.push(&ranges[ri]);
+            ri += 1;
+        }
+        while open.last().is_some_and(|span| span.end <= i) {
+            open.pop();
         }
         if c == '\n' {
-            if row_banded {
-                pad_band(&mut rows, width, band_ink);
-                row_banded = false;
-            }
             rows.push(Vec::new());
             continue;
         }
@@ -1939,44 +1938,61 @@ fn viewer_lines(
             rows.push(tail);
         }
         // "Inside" only ever means *inside the viewed slice* — with no
-        // slice nothing is inside, so the bands apply to the whole
+        // slice nothing is inside, so the map applies to the whole
         // plain reader too (`is_none_or` would say the opposite and
-        // quietly kill every band outside a slice view).
+        // quietly kill every hue outside a slice view).
         let inside = range.as_ref().is_some_and(|r| r.contains(&i));
-        let style = match range.is_some() {
-            false => th.text(),
-            true if inside => th.value(),
-            true => th.muted(),
+        let style = match open.last() {
+            // The deepest containing node sits on top of the stack.
+            Some(span) => {
+                let ink = Style::new().fg(th.slice_ink(span.depth, span.sibling));
+                if inside {
+                    ink.add_modifier(Modifier::BOLD)
+                } else {
+                    ink
+                }
+            }
+            None => match range.is_some() {
+                false => th.text(),
+                true if inside => th.value(),
+                true => th.muted(),
+            },
         };
-        // Every second node wears the band so neighbouring nodes
-        // contrast; the viewed slice keeps the plain page — its reading
-        // ink already carries it.
-        let banded = !inside && bands.get(bi).is_some_and(|(_, _, odd)| *odd);
-        let style = if banded { style.bg(band_ink) } else { style };
         rows.last_mut()
             .expect("one open row")
             .push(Span::styled(c.to_string(), style));
-        row_banded = banded;
     }
-    if row_banded {
-        pad_band(&mut rows, width, band_ink);
-    } else if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
         rows.pop();
     }
     rows.into_iter().map(Line::from).collect()
 }
 
-/// Extend the open row to the reading `width` with banded blanks, so a
-/// banded line reads as a block rather than a few tinted glyphs.
-fn pad_band(rows: &mut [Vec<Span<'static>>], width: usize, band_ink: Color) {
-    let row = rows.last_mut().expect("one open row");
-    if row.is_empty() {
-        return;
+/// One node's span with its palette address (plan `named-slices` M8):
+/// the `[start, end)` range plus the `(depth, sibling)` pair the
+/// recursive palette reads — the sibling walks the hue ring, the depth
+/// darkens it, so the tree reads from the colours.
+struct NodeSpan {
+    start: usize,
+    end: usize,
+    depth: usize,
+    sibling: usize,
+}
+
+/// Every node's span in document order — parents before children,
+/// siblings ascending, the tree's own order.
+fn colour_ranges(list: &[typetrainer_core::corpus::SliceNode], depth: usize) -> Vec<NodeSpan> {
+    let mut out = Vec::new();
+    for (sibling, node) in list.iter().enumerate() {
+        out.push(NodeSpan {
+            start: node.start,
+            end: node.start.saturating_add(node.len).max(node.start),
+            depth,
+            sibling,
+        });
+        out.extend(colour_ranges(&node.subs, depth + 1));
     }
-    let missing = width.saturating_sub(row.len());
-    if missing > 0 {
-        row.push(Span::styled(" ".repeat(missing), Style::new().bg(band_ink)));
-    }
+    out
 }
 
 /// One marker rule per node, in document order (parents before their
@@ -2005,30 +2021,6 @@ fn marker_rules(
             ]),
         ));
         out.extend(marker_rules(&node.subs, depth + 1, view, width, th));
-    }
-    out
-}
-
-/// The background regions: every top-level node and every gap around
-/// and after it is a region; the `odd` flag marks every **second node**
-/// so neighbouring nodes contrast, while gaps always keep the plain
-/// page.
-fn band_regions(
-    list: &[typetrainer_core::corpus::SliceNode],
-    text_chars: usize,
-) -> Vec<(usize, usize, bool)> {
-    let mut out = Vec::new();
-    let mut cursor = 0;
-    for (k, node) in list.iter().enumerate() {
-        if node.start > cursor {
-            out.push((cursor, node.start, false));
-        }
-        let end = node.start.saturating_add(node.len);
-        out.push((node.start, end.max(node.start), k % 2 == 1));
-        cursor = cursor.max(end);
-    }
-    if cursor < text_chars {
-        out.push((cursor, text_chars, false));
     }
     out
 }
@@ -2505,7 +2497,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         // just write enter - menu, alt - sidebar"): the keys are the
         // footer's job now — it names only what works.
         note("enter — menu · alt — sidebar"),
-        note("viewer: s — slice map on and off"),
+        note("viewer: s — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
         head("texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),

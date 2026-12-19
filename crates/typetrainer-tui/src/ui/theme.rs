@@ -300,6 +300,31 @@ impl Theme {
         Self::TINTS[(hash % Self::TINTS.len() as u64) as usize].at(self.depth)
     }
 
+    /// One section's ink in the viewer's slice map (plan `named-slices`
+    /// M8) — the recursive palette. Siblings walk the [`Theme::TINTS`]
+    /// ring, so neighbours never share a hue, and nesting recurses on
+    /// it: at truecolour the hue blends toward the faint ink, each
+    /// level keeping 78 % of the one before, and at the fallback depth
+    /// the ring simply starts one step further on per level. A child
+    /// therefore never wears its parent's colour, while a whole subtree
+    /// sits one shade deeper than its parent's level.
+    #[must_use]
+    pub fn slice_ink(&self, depth: usize, sibling: usize) -> Color {
+        let ring = Self::TINTS.len();
+        if self.depth == Depth::Ansi16 {
+            return Self::TINTS[(sibling + depth) % ring].at(self.depth);
+        }
+        let tint = Self::TINTS[sibling % ring];
+        let keep = 0.78_f64.powf(f64::from(depth.min(255) as u8));
+        let faint = Self::FAINT.rgb;
+        let at = |hue: u8, back: u8| (f64::from(hue) * keep + f64::from(back) * (1.0 - keep)) as u8;
+        Color::Rgb(
+            at(tint.rgb.0, faint.0),
+            at(tint.rgb.1, faint.1),
+            at(tint.rgb.2, faint.2),
+        )
+    }
+
     /// The grade ink for a run's wpm or accuracy: `t` in `0.0..=1.0`
     /// walks the theme's red ▸ peach ▸ green ramp (round 10, owner: "the
     /// WPM and accuracy stats in the rows should be colorcoded (green to
@@ -459,6 +484,40 @@ mod tests {
             Some("truecolor24"),
         ] {
             assert_eq!(Depth::parse(unclaimed), Depth::Ansi16, "{unclaimed:?}");
+        }
+    }
+
+    #[test]
+    fn slice_hues_keep_siblings_apart_at_both_depths() {
+        // The palette is the slice map's separator (plan `named-slices`
+        // M8): no two siblings of one level may share a colour.
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            for level in 0..4_usize {
+                let hues: std::collections::HashSet<Color> =
+                    (0..8).map(|s| th.slice_ink(level, s)).collect();
+                assert_eq!(
+                    hues.len(),
+                    8,
+                    "siblings share a hue at {depth:?} level {level}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn nesting_recolours_a_child_away_from_its_parent() {
+        // …and the recursion must be visible: a child never wears its
+        // parent's colour, at either depth.
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            for sibling in 0..8 {
+                assert_ne!(
+                    th.slice_ink(0, sibling),
+                    th.slice_ink(1, sibling),
+                    "level 1 repeats level 0's hue at {depth:?}"
+                );
+            }
         }
     }
 }

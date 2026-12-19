@@ -2354,48 +2354,68 @@ fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
         "the long join reads in the sidebar, never in the column:\n{screen}"
     );
 }
-
 #[test]
-fn s_paints_the_slice_map_over_the_text_viewer() {
-    // Plan `named-slices` M7: `s` in the viewer toggles the tree —
-    // marker rules before each node (multi-paragraph text, parent and
-    // child starting at one offset) — and off again; the viewer never
-    // navigates away.
-    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+fn the_viewer_cycles_the_map_through_four_states() {
+    // Plan `named-slices` M8: `s` walks the viewer off → markings →
+    // colours → both → off — rules, hues, both, neither — and every
+    // state is still just a reader, never a navigation.
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
     app.screen = Screen::Stats;
     app.nav.push(Layer::Text {
         id: "books/en/one".to_owned(),
         entry: 0,
     });
     app.on_key(KeyCode::Char('v').into()); // View Text — the plain reader
-    let plain = lines(&buffer(&app, 100, 20)).join("\n");
+    let th = app.theme;
+    let aa = th.slice_ink(0, 0);
+    let cc = th.slice_ink(0, 1);
     assert!(
-        !plain.contains("── C1"),
-        "the reader opens as plain as it ever was:\n{plain}"
+        !lines(&buffer(&app, 100, 20)).join("\n").contains("── P1"),
+        "the reader opens as plain as it ever was"
     );
-    app.on_key(KeyCode::Char('s').into());
-    let mapped = lines(&buffer(&app, 100, 20)).join("\n");
+    app.on_key(KeyCode::Char('s').into()); // markings
+    let buf = buffer(&app, 100, 20);
+    let marked = lines(&buf).join("\n");
     assert!(
-        mapped.contains("── C1 ") && mapped.contains("· P1 ") && mapped.contains("· P2 "),
-        "the whole tree marks the text, child indented under its parent:\n{mapped}"
+        marked.contains("── P1 ") && marked.contains("── P2 "),
+        "markings show the rules:\n{marked}"
     );
-    app.on_key(KeyCode::Char('s').into());
-    let plain = lines(&buffer(&app, 100, 20)).join("\n");
+    assert_eq!(ink_of(&buf, "a"), Color::Reset, "markings paint nothing");
+    app.on_key(KeyCode::Char('s').into()); // colours
+    let buf = buffer(&app, 100, 20);
+    let hued = lines(&buf).join("\n");
+    assert!(!hued.contains("── P1"), "colours show no rules:\n{hued}");
+    assert_eq!(
+        ink_of(&buf, "a"),
+        aa,
+        "the first node wears the ring's first hue"
+    );
+    assert_eq!(ink_of(&buf, "d"), cc, "its sibling the next");
+    app.on_key(KeyCode::Char('s').into()); // both
+    let buf = buffer(&app, 100, 20);
+    let full = lines(&buf).join("\n");
     assert!(
-        !plain.contains("── C1"),
-        "`s` again hides the map:\n{plain}"
+        full.contains("── P1 ") && ink_of(&buf, "a") == aa,
+        "both at once:\n{full}"
+    );
+    app.on_key(KeyCode::Char('s').into()); // off again
+    let buf = buffer(&app, 100, 20);
+    assert!(
+        !lines(&buf).join("\n").contains("── P1") && ink_of(&buf, "a") == Color::Reset,
+        "the cycle comes home to plain"
     );
     assert!(
         matches!(app.top_layer(), Some(Layer::Viewer { .. })),
-        "the toggle stays a reader key, never a navigation one"
+        "every state stays a reader key"
     );
 }
 
 #[test]
-fn a_viewed_slice_opens_amid_its_tree_with_its_own_rule_accented() {
-    // View Slice defaults to the map on: the whole tree marks the text,
-    // the viewed node's rule wears the accent ink, and the unattributed
-    // gap between the nodes — and only it — wears the band.
+fn a_viewed_slice_opens_in_both_wearing_hue_and_bold() {
+    // View Slice opens on *both*: the whole tree's rules mark the text,
+    // the viewed node's rule wears the accent — and its chars read
+    // bold in their own hue while the sibling next door reads in the
+    // next one, unbold (M8).
     let mut app = head_tail_app(); // open on the `Head` row
     app.on_key(KeyCode::Char('v').into()); // View Slice
     let buf = buffer(&app, 100, 20);
@@ -2404,45 +2424,61 @@ fn a_viewed_slice_opens_amid_its_tree_with_its_own_rule_accented() {
         screen.contains("── Head ") && screen.contains("── Tail "),
         "the map greets a slice view without a keypress:\n{screen}"
     );
-    let accent = app.theme.accent().fg.expect("a concrete accent ink");
-    let band = app.theme.faint().fg.expect("a concrete faint ink");
-    let mut accented = false;
-    let mut band_rows: Vec<(usize, usize)> = Vec::new();
+    let th = app.theme;
+    let accent = th.accent().fg.expect("a concrete accent ink");
+    let (mut accented, mut head_hued, mut head_bold, mut tail_hued, mut tail_bold) =
+        (false, false, false, false, false);
     for y in 0..buf.area().height {
-        let cells = (0..buf.area().width)
-            .filter(|&x| {
-                let cell = &buf[(x, y)];
-                if cell.symbol() == "─" && cell.fg == accent {
-                    accented = true;
-                }
-                assert!(
-                    !(cell.symbol() == "T" && cell.fg == accent),
-                    "an unviewed node must not shine:\n{screen}"
-                );
-                cell.bg == band
-            })
-            .count();
-        if cells > 0 {
-            band_rows.push((y as usize, cells));
+        for x in 0..buf.area().width {
+            let cell = &buf[(x, y)];
+            accented |= cell.symbol() == "─" && cell.fg == accent;
+            if cell.symbol() == "h" && cell.fg == th.slice_ink(0, 0) {
+                head_hued = true;
+                head_bold |= cell.modifier.contains(Modifier::BOLD);
+            }
+            if cell.symbol() == "w" && cell.fg == th.slice_ink(0, 1) {
+                tail_hued = true;
+                tail_bold |= cell.modifier.contains(Modifier::BOLD);
+            }
         }
     }
     assert!(accented, "the viewed node's rule is the accent:\n{screen}");
-    let wanted = screen
-        .lines()
-        .position(|row| row.contains("world"))
-        .expect("the Tail row is on screen");
-    assert_eq!(
-        band_rows
-            .iter()
-            .map(|(y, _)| *y)
-            .collect::<Vec<_>>()
-            .as_slice(),
-        [wanted],
-        "exactly one row wears the band — every second node, the `Tail`:\n{screen}"
+    assert!(
+        head_hued && head_bold,
+        "the viewed slice reads bold in its hue:\n{screen}"
     );
     assert!(
-        band_rows[0].1 > 20,
-        "the band stretches full width, a block not a few glyphs:\n{screen}"
+        tail_hued && !tail_bold,
+        "the sibling keeps its own hue, unbold:\n{screen}"
+    );
+}
+
+#[test]
+fn nested_nodes_overpaint_their_parent_deeper() {
+    // The recursion the palette promises (M8): a child repaints its
+    // parent's span one ring-step deeper, so the tree reads from the
+    // colours alone.
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into());
+    app.on_key(KeyCode::Char('s').into()); // markings
+    app.on_key(KeyCode::Char('s').into()); // colours
+    let th = app.theme;
+    let buf = buffer(&app, 100, 20);
+    assert_ne!(
+        ink_of(&buf, "a"),
+        th.slice_ink(0, 0),
+        "`P1` overpaints the `C1` span it lives in"
+    );
+    assert_eq!(ink_of(&buf, "a"), th.slice_ink(1, 0), "`P1` nests deeper");
+    assert_eq!(
+        ink_of(&buf, "d"),
+        th.slice_ink(1, 1),
+        "`P2` one step further on"
     );
 }
 
@@ -2457,10 +2493,11 @@ fn a_treeless_text_ignores_the_slice_key() {
     app.on_key(KeyCode::Char('v').into());
     let before = lines(&buffer(&app, 100, 20)).join("\n");
     app.on_key(KeyCode::Char('s').into());
+    app.on_key(KeyCode::Char('s').into());
     let after = lines(&buffer(&app, 100, 20)).join("\n");
     assert_eq!(before, after, "no tree means `s` is inert");
     assert!(
-        !after.contains("slices"),
+        !after.contains("marks") && !after.contains("colours"),
         "no tree, and no footer promise of a map:\n{after}"
     );
     assert!(
@@ -2469,34 +2506,14 @@ fn a_treeless_text_ignores_the_slice_key() {
     );
 }
 
-#[test]
-fn the_plain_reader_bands_its_nodes_too() {
-    // The M7 band bug: with *View Text* there is no viewed slice, and
-    // an `inside` written `is_none_or` called every char inside it —
-    // the reader showed the marker rules but never a band. The map
-    // must band with no slice just as it does with one.
-    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
-    app.screen = Screen::Stats;
-    app.nav.push(Layer::Text {
-        id: "books/en/one".to_owned(),
-        entry: 0,
-    });
-    app.on_key(KeyCode::Char('v').into()); // View Text — no slice
-    let band = app.theme.faint().fg.expect("a concrete faint ink");
-    let banded = |buf: &Buffer| {
-        (0..buf.area().height)
-            .flat_map(|y| (0..buf.area().width).map(move |x| &buf[(x, y)]))
-            .filter(|cell| cell.bg == band)
-            .count()
-    };
-    assert_eq!(
-        banded(&buffer(&app, 100, 20)),
-        0,
-        "the plain page wears no band before `s`"
-    );
-    app.on_key(KeyCode::Char('s').into());
-    assert!(
-        banded(&buffer(&app, 100, 20)) > 80,
-        "`P2` — every second node — is banded full width in the plain reader too"
-    );
+/// The ink of the first cell showing `symbol`, top row first — below
+/// row 0, which the breadcrumb owns over a layer and whose muted
+/// letters (`Statistics`…) would answer first. Inside the viewer the
+/// text always precedes its footer, whose letters wear other inks.
+fn ink_of(buf: &Buffer, symbol: &str) -> Color {
+    (1..buf.area().height)
+        .flat_map(|y| (0..buf.area().width).map(move |x| &buf[(x, y)]))
+        .find(|cell| cell.symbol() == symbol)
+        .expect("symbol on screen")
+        .fg
 }
