@@ -603,7 +603,7 @@ fn help_tab_is_the_manual_and_opens_from_config() {
         "the replay keys are in the manual:\n{screen}"
     );
     assert!(
-        screen.contains("strip: by lang · by type"),
+        screen.contains("tabs in the panel's border"),
         "the sidebar-tab keys are in the manual:\n{screen}"
     );
     assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
@@ -854,7 +854,7 @@ fn stats_tab_shows_the_headline_and_the_languages() {
     let screen = render(&app);
     assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains("» stats > by lang"),
+        screen.contains("» statistics > by lang"),
         "the location bar starts at the lang tab:\n{screen}"
     );
     assert!(
@@ -1367,7 +1367,7 @@ fn the_runs_columns_wear_quiet_colour_accents() {
     let buf = buffer(&app, 140, 26);
     // The panel starts at x 40; its first row is y 17 (active), the next
     // y 18. Column starts inside the row: date 3, lang 60, kind 65, mode
-    // 108, slice 115, acc's last cell 135.
+    // 110, slice 117, acc's last cell 137.
     assert_eq!(
         fg(&buf, 43, 17),
         app.theme.accent().fg,
@@ -1381,14 +1381,14 @@ fn the_runs_columns_wear_quiet_colour_accents() {
     assert_eq!(fg(&buf, 60, 18), app.theme.table_tag().fg, "lang");
     assert_eq!(fg(&buf, 65, 18), app.theme.table_tag().fg, "kind");
     assert_eq!(
-        fg(&buf, 115, 18),
+        fg(&buf, 117, 18),
         app.theme.table_slice().fg,
         "slice in dusty rose"
     );
-    assert_eq!(fg(&buf, 108, 18), app.theme.muted().fg, "mode stays grey");
-    assert_eq!(fg(&buf, 135, 18), app.theme.muted().fg, "acc stays grey");
+    assert_eq!(fg(&buf, 110, 18), app.theme.muted().fg, "mode stays grey");
+    assert_eq!(fg(&buf, 137, 18), app.theme.muted().fg, "acc stays grey");
     assert_eq!(
-        fg(&buf, 126, 18),
+        fg(&buf, 128, 18),
         app.theme.text().fg,
         "the wpm keeps the row's value ink"
     );
@@ -1417,13 +1417,17 @@ fn the_runs_table_wears_the_short_names() {
         Vec::new(),
     ));
     let screen = lines(&buffer(&app, 140, 26)).join("\n");
-    for alias in [" js ", " py ", "algo ", "wiki "] {
+    for alias in [" js ", " py ", "wiki "] {
         assert!(screen.contains(alias), "the short name {alias}:\n{screen}");
     }
-    for full in ["javascript", "python", "algorithms", "encyclopedic"] {
+    assert!(
+        screen.contains("algorithms"),
+        "a ten-column kind is spelled out whole:\n{screen}"
+    );
+    for full in ["javascript", "python", "encyclopedic"] {
         assert!(
             !screen.contains(full),
-            "{full} fits through its alias, never clipped:\n{screen}"
+            "{full} is longer than the column and takes its alias:\n{screen}"
         );
     }
 }
@@ -1844,12 +1848,12 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» stats > by type > t"),
+        screen.contains("» statistics > by type > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» by type > t"),
-        "the bottom strip is the escape stack:\n{screen}"
+        screen.contains("» by type │ t"),
+        "the bottom strip is the escape stack, pipes apart:\n{screen}"
     );
     assert!(
         screen.contains(" t · entries "),

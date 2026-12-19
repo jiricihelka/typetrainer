@@ -27,16 +27,18 @@ Two bars frame the screen. The one across the **top** is the *location*
 — the path in the menu tree, like an IDE's:
 
 ```text
-» stats > by type > books > en > alice > slice 0-11
+» statistics > by type > books > English > alice > slice 0-11
 ```
 
 Under it rides the **EWPM** of exactly that scope, with the run count.
 The line at the **bottom**, just above the footer, is the *navigation
 bar*: its first element names the open sidebar tab — `by lang` or
 `by type` — followed by the step-down chain and the open page, e.g.
-`» by type > books > en > alice`. Every entry is clickable and pops the
-stack to that depth: clicking a middle crumb closes the page and steps
-the chain back to it, clicking the tab crumb lands at the tab's root.
+`» by type │ books │ English │ alice` — separated by pipes, so it
+never reads like the arrowed location above it. Every entry is
+clickable and pops the stack to that depth: clicking a middle crumb
+closes the page and steps the chain back to it, clicking the tab crumb
+lands at the tab's root.
 `esc` steps back one place at a time too — page, then one chain level,
 then the tab, then the tab itself.
 
@@ -54,7 +56,8 @@ option, never out of everything at once.
   (most-run first). The **by type** tab *steps down* the log: kinds
   first, `Alt+Enter` (or `o`, or a click) opens a kind and lists its
   languages, opening a language lists their texts, opening a text opens
-  its page. Each level remembers its own highlighted row, entering by
+  its page — and the root `all` row answers the same keys by stepping
+  one category *up*. Each level remembers its own highlighted row, entering by
   type from the lang tab starts clean at the kinds, and `←`/`esc` steps
   one level back. The row's scope is the run list's scope at every
   level. More rows than the panel can show scroll their window, `Alt+↑/↓`
@@ -81,10 +84,12 @@ option, never out of everything at once.
   mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
   `kind` is the text's category and `slice` the practiced range,
   `start-end`. The text column takes all the width the fixed columns
-  leave, so a long title shows in full on a wide terminal. Names that
-  outgrow their column wear a short alias — `javascript` becomes `js`,
-  `python` `py`, `algorithms` `algo`, `encyclopedic` `wiki`; everything
-  else is spelled out. The columns are colour-coded with quiet accents
+  leave, so a long title shows in full on a wide terminal. Languages
+  have a four-column and kinds a ten-column; a name longer than its
+  column wears a short alias — `javascript` becomes `js`, `python`
+  `py`, `encyclopedic` `wiki` — everything that fits is spelled out.
+  Elsewhere (sidebar, panel titles, navigation bars) kinds print in
+  full. The columns are colour-coded with quiet accents
   — blue dates, sage language and kind, rose slices, grey mode and
   accuracy, the wpm in the value ink. The count rides the panel border.
 

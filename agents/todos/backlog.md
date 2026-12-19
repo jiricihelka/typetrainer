@@ -81,7 +81,11 @@ Format: `- [ ] item` — check off when done, add date when finished.
   border row clickable, the level title moved to the bottom border;
   `rule_fill`/`tab_notch` from the first cut rejected by the owner and
   removed), Alt+←/→ only switch tabs, and Alt+Enter on the root `all`
-  row steps one category up —
+  row steps one category up; round 8 — the runs-table kind column is
+  ten wide (`short_kind` aliases only what will not fit), kind and
+  text names print in full everywhere else (`App::text_title` = the
+  metadata title, `short::lang_name` = English…), the crumb strip
+  joins with ` │ ` and the location line says `statistics` —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

@@ -1026,12 +1026,6 @@ fn stats_layout(area: Rect) -> StatsRects {
     }
 }
 
-/// A run's name in the list: the last `id` segment, the part a person
-/// recognises (`books/en/night-castle` → `night-castle`).
-fn title_of(text_id: &str) -> &str {
-    text_id.rsplit('/').next().unwrap_or(text_id)
-}
-
 /// The slice of a list a panel `rows` rows tall shows: `(first, count)`,
 /// with the highlight centred the way the practice view centres the cursor.
 /// The renderer and the click handler both ask, so a click lands on the row
@@ -1065,7 +1059,7 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
     // one grid. 67 is what the fixed columns, their separators, the text
     // column's own separator and the two panel borders cost.
     const LANG: usize = 4;
-    const KIND: usize = 8;
+    const KIND: usize = 10;
     const MODE: usize = 6;
     const SLICE: usize = 9;
     const WPM: usize = 5;
@@ -1127,7 +1121,7 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
                     Span::styled(
                         format!(
                             "{:<text$} ",
-                            ellipsize(title_of(&attempt.text_id).to_owned(), text)
+                            ellipsize(app.text_title(&attempt.text_id), text)
                         ),
                         ink,
                     ),
@@ -1159,14 +1153,14 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     };
     let title = Line::from(vec![
         Span::raw(" replay · "),
-        Span::styled(title_of(&replay.text_id).to_owned(), th.muted()),
+        Span::styled(app.text_title(&replay.text_id), th.muted()),
         // Where the run came from, so the own-page view (round 4) says
         // more than its title once the stats page is gone behind it.
         Span::styled(
             format!(
                 " · {} · {} · {} / {} · {rate}×{} ",
                 short_lang(series::language_of(&replay.text_id)),
-                short_kind(series::category_of(&replay.text_id)),
+                series::category_of(&replay.text_id),
                 crate::stamp::clock(replay.at()),
                 crate::stamp::clock(replay.duration()),
                 if replay.playing { "" } else { " · paused" }
@@ -1410,10 +1404,11 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
 }
 
 /// The location bar (round 3, owner: the top is the location, the escape
-/// stack the bottom): the path in the menu tree —
-/// ` » stats > texts > books > en > alice > slice 0-11` — and the scope's
-/// **EWPM** under it. A plain label; the layers you can pop through are
-/// the clickable strip at the bottom ([`crumb_strip`]).
+/// stack the bottom): the path in the menu tree in human names —
+/// ` » statistics > by type > poetry > English > The Tyger > slice
+/// 0-11` — and the scope's **EWPM** under it. A plain label; the layers
+/// you can pop through are the clickable strip at the bottom
+/// ([`crumb_strip`]).
 fn headline_panel(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
     let parts = app.location();
@@ -1452,10 +1447,13 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
 }
 
 /// The escape stack at the foot of the Stats tab (round 3): the stack of
-/// layers `Esc` pops through — ` » All runs > Texts > books > en > alice`
-/// — drawn in quiet ink so it reads as chrome, with the deepest stop in
-/// normal ink. Still a button row: [`stats_hit`] maps a press on this
-/// line to [`Hit::Crumb`] with the very widths drawn here.
+/// layers `Esc` pops through — ` » by lang │ books │ English │ alice` —
+/// separated by pipes, so it reads apart from the arrowed location line
+/// above (owner, 2026-12-19: "should not be separate by arrows, but
+/// with pipes to differentiate it from the logical navbar"). Drawn in
+/// quiet ink so it reads as chrome, with the deepest stop in normal
+/// ink. Still a button row: [`stats_hit`] maps a press on this line to
+/// [`Hit::Crumb`] with the very widths drawn here.
 fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     let dim = app.theme.muted();
     let shown = visible_crumbs(app, usize::from(width));
@@ -1467,7 +1465,7 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     }
     for (n, &i) in shown.iter().enumerate() {
         if n > 0 {
-            trail.push(Span::styled(" > ", dim));
+            trail.push(Span::styled(" │ ", dim));
         }
         let style = if Some(i) == last {
             app.theme.text()
@@ -1563,9 +1561,9 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
                     SidebarTab::Lang => ALL_LANG.to_owned(),
                     SidebarTab::Type => app.all_label(),
                 },
-                SelectorRow::Kind(k) => short_kind(k).to_owned(),
+                SelectorRow::Kind(k) => k.clone(),
                 SelectorRow::Lang(l) => short_lang(l).to_owned(),
-                SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), LABEL),
+                SelectorRow::Text(id) => ellipsize(app.text_title(id), LABEL),
                 SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
             };
             Line::from(vec![
@@ -1586,7 +1584,7 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
 /// languages, then the pair's texts), a page names its text.
 fn selector_title(app: &App) -> String {
     match app.stats_page() {
-        Some((id, _)) => format!(" {} · entries ", title_of(id)),
+        Some((id, _)) => format!(" {} · entries ", app.text_title(id)),
         None => match app.sidebar_tab {
             SidebarTab::Lang => " languages ".to_owned(),
             SidebarTab::Type => match (
@@ -1594,10 +1592,8 @@ fn selector_title(app: &App) -> String {
                 app.stats_type.lang.as_deref(),
             ) {
                 (None, _) => " types ".to_owned(),
-                (Some(kind), None) => format!(" {} · languages ", short_kind(kind)),
-                (Some(kind), Some(lang)) => {
-                    format!(" {}·{} · texts ", short_kind(kind), short_lang(lang))
-                }
+                (Some(kind), None) => format!(" {kind} · languages "),
+                (Some(kind), Some(lang)) => format!(" {kind}·{} · texts ", short_lang(lang)),
             },
         },
     }
@@ -1679,7 +1675,7 @@ fn draw_viewer(
 ) {
     let th = &app.theme;
     let slice_note = slice.map_or_else(String::new, |(s, l)| format!(" · slice {}-{}", s, s + l));
-    let title = format!(" text · {}{slice_note} ", title_of(text_id));
+    let title = format!(" text · {}{slice_note} ", app.text_title(text_id));
     let Some(text) = text else {
         let note = Paragraph::new(Line::from(Span::styled(
             format!(
@@ -2208,8 +2204,8 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),
         note("chart: dots are runs — up to a year · dates name the edges"),
-        note("strip: by lang · by type — click · alt←/→ · wheel scrolls"),
-        note("steps kinds ▸ languages ▸ texts · alt-enter/o down · ←/→ up"),
+        note("tabs in the panel's border · click · alt←/→ hop · wheel scrolls"),
+        note("steps kinds ▸ languages ▸ texts · alt-enter/o down · root up"),
         note("alt↑/↓ rows · ↑/↓ runs · enter menus · crumbs stack pops"),
         note("menu: replay · text info · slice info · show text · show slice"),
         note("text page: text + slice rows — enter shows a slice · esc closes"),

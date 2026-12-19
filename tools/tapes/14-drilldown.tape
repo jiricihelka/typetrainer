@@ -6,8 +6,8 @@
 # kinds below `by type` two rows of their own. The tape opens the stats
 # tab on the Lang tab, steps into by type with `l` — its tabs inside
 # the sidebar's top border, the log's kinds below — menus the prose
-# run, jumps to the text's page via "text info" (which fills the chain:
-# by type > poetry > en), and
+# run, jumps to the text's page via "text info" (which fills the chain
+# and shows it as `by type │ poetry │ English │ The Tyger`), and
 # ends on the full-screen slice view. The Alt chords that drive the
 # sidebar rows cannot be sent by VHS (see tools/README.md), so every
 # move here is a plain key the app binds literally.
@@ -77,8 +77,9 @@ Sleep 0.4s
 Screenshot "target/screenshots/14-menu.png"
 
 # `j` Enter = "text info": not a view but a jump — the page of this
-# text with its whole chain filled from the id, `» by type > poetry >
-# en > tyger`, its sidebar listing the text and its practiced slices.
+# text with its whole chain filled from the id, the foot's escape
+# stack `» by type │ poetry │ English │ The Tyger`, its sidebar
+# listing the text and its practiced slices.
 Type "j"
 Sleep 0.3s
 Enter

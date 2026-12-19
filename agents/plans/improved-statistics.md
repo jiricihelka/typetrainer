@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 7 implemented 2026-12-19 (M17); rounds 1–7 await owner review + merge
+Status: round 8 implemented 2026-12-19 (M18); rounds 1–8 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -809,3 +809,51 @@ and the notch died with it:
 - Tests: border geometry (tabs y5, list rows y6), accent/muted cells,
   strip strings `▸ by lang │   by type`, clicks (5,5)/(14,5) with
   (11,5)/(30,5)/(0,5) Nothing.
+
+---
+
+# Round 8: ten-column kinds, piped crumbs, human navbar (owner, 2026-12-19)
+
+Owner follow-ups on the revised look: "Expand all places where text
+kind printed and make them support at least 10 char text kind." and
+"The escape stack indicator at the bottom should not be separate by
+arrows, but with pipes to differentiate it from the logical navbar.
+The logical navbar should use human friendly names (Statistics insted
+of stats, English instead of en, full names of texts from metadata)."
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 18 | ten-column kind everywhere it prints; location says `statistics`, languages their `lang_name`, texts their metadata title (`App::text_title`); crumb strip joined by ` │ `; help, docs, tape, tests, gate | implemented 2026-12-19 |
+
+**Design.**
+
+- **Kind width.** The runs table's `KIND` column grows 8 → 10.
+  `short_kind` now aliases only what still will not fit
+  (`encyclopedic*` → `wiki`; `algorithms` spells itself out).
+  Everywhere with room prints the *raw* kind: sidebar rows, the
+  panel's bottom title, the replay header, crumbs and location.
+- **Human names.** `location()` starts at `statistics`; languages
+  print through `short::lang_name` (en → English, unknown codes as
+  stored); texts print `App::text_title` — the corpus metadata
+  title, falling back to the id tail — which also replaces the old
+  `title_of` id-tail in the runs table, the sidebar rows, the page
+  title and the viewer header, so a name never changes shape mid-
+  screen.
+- **Pipes.** The bottom `crumb_strip` joins its crumbs with ` │ `;
+  the location line keeps ` > ` arrows. The separator is the same
+  three columns, so `visible_crumbs`/`crumb_at` hit geometry is
+  untouched.
+- **Alt chords** (same day, shipped with the round-7 revision):
+  `Alt+←/→` call `select_tab` — pure tab hops; opening the root
+  `all` row (Enter / `Alt+Enter` / `o`) steps one category up via
+  `sidebar_back`.
+- The help notes for the stats tab reword to the border tabs and
+  the root-up chord.
+
+**Tests.** Location/crumb expectations move to `statistics` /
+`English` / metadata titles (fixtures title their texts by name, so
+the strings hold); the runs-table accent columns shift two cells
+right of the kind; the short-names test flips to `algorithms`
+visible; the manual's note assertion tracks the new help line.

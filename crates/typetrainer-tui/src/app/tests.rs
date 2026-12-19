@@ -1537,7 +1537,7 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     assert_eq!(scope_of(&app), "en", "the kind's languages");
     press(&mut app, KeyCode::Char('o'));
     assert_eq!(app.type_level(), 2);
-    assert_eq!(app.crumbs(), ["by type", "books", "en"]);
+    assert_eq!(app.crumbs(), ["by type", "books", "English"]);
     assert_eq!(scope_of(&app), "en", "the pair's `all` row again");
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "alice");
@@ -1552,7 +1552,7 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     );
     assert_eq!(
         app.crumbs(),
-        ["by type", "books", "en", "alice"],
+        ["by type", "books", "English", "alice"],
         "the page hangs under the chain"
     );
     // The page lists the text, then its slices — switching rows switches
@@ -1726,32 +1726,48 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    assert_eq!(app.location(), ["stats", "by lang"]);
+    assert_eq!(app.location(), ["statistics", "by lang"]);
     app.stats_lang = 1; // the only language row
-    assert_eq!(app.location(), ["stats", "by lang", "en"]);
+    assert_eq!(app.location(), ["statistics", "by lang", "English"]);
     app.stats_lang = 0;
     // By type spells its step-down chain into the location (round 6),
     // the highlighted row naming the scope one level below it.
     press(&mut app, KeyCode::Char('l'));
-    assert_eq!(app.location(), ["stats", "by type"]);
+    assert_eq!(app.location(), ["statistics", "by type"]);
     app.stats_type.kind = Some("books".to_owned());
-    assert_eq!(app.location(), ["stats", "by type", "books"]);
+    assert_eq!(app.location(), ["statistics", "by type", "books"]);
     app.stats_type.lang = Some("en".to_owned());
-    assert_eq!(app.location(), ["stats", "by type", "books", "en"]);
+    assert_eq!(
+        app.location(),
+        ["statistics", "by type", "books", "English"]
+    );
     app.stats_type.sel[2] = 1; // the pair's only text
-    assert_eq!(app.location(), ["stats", "by type", "books", "en", "one"]);
+    assert_eq!(
+        app.location(),
+        ["statistics", "by type", "books", "English", "one"]
+    );
     // Its page hangs under the chain, slice focus and all.
     app.nav.push(Layer::Text {
         id: "books/en/one".to_owned(),
         entry: 0,
     });
-    assert_eq!(app.location(), ["stats", "by type", "books", "en", "one"]);
+    assert_eq!(
+        app.location(),
+        ["statistics", "by type", "books", "English", "one"]
+    );
     if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
         *entry = 1;
     }
     assert_eq!(
         app.location(),
-        ["stats", "by type", "books", "en", "one", "slice 0-11"],
+        [
+            "statistics",
+            "by type",
+            "books",
+            "English",
+            "one",
+            "slice 0-11"
+        ],
         "the focused slice belongs to the location"
     );
     // A full-body view appends its own word; the menu leaves the place
@@ -1761,14 +1777,14 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.sidebar_tab = SidebarTab::Lang;
     app.stats_type = TypeNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
-    assert_eq!(app.location(), ["stats", "by lang"]);
+    assert_eq!(app.location(), ["statistics", "by lang"]);
     for _ in 0..3 {
         press(&mut app, KeyCode::Down); // to "show text"
     }
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.location(),
-        ["stats", "by lang", "text"],
+        ["statistics", "by lang", "text"],
         "the viewer is the text page"
     );
 }
@@ -1797,7 +1813,7 @@ fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
     );
     assert_eq!(
         app.crumbs(),
-        ["by type", "books", "en", "one"],
+        ["by type", "books", "English", "one"],
         "the info jump fills the chain from the run's id"
     );
     assert_eq!(

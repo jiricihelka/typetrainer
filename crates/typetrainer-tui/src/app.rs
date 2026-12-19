@@ -22,7 +22,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
-use crate::ui::short::{short_kind, short_lang};
+use crate::ui::short::{lang_name, short_lang};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -575,7 +575,7 @@ pub struct App {
     /// languages ▸ texts), each level with its highlighted row.
     pub stats_type: TypeNav,
     /// Which sidebar tab is open (plan round 5, owner: the sidebar has
-    /// two options, `Alt+←/→` and the tab strip switch between them).
+    /// two options, `Alt+←/→` and the border's tabs switch between them).
     pub sidebar_tab: SidebarTab,
     /// The highlighted row of the Stats tab's run list, within the current
     /// scope (accessors clamp it to the list length).
@@ -1047,7 +1047,7 @@ impl App {
             self.stats_type.lang.as_deref(),
         ) {
             (None, _) => "all".to_owned(),
-            (Some(kind), None) => short_kind(kind).to_owned(),
+            (Some(kind), None) => kind.to_string(),
             (Some(_), Some(lang)) => short_lang(lang).to_owned(),
         }
     }
@@ -1160,24 +1160,37 @@ impl App {
 
     /// The navigation bar at the foot of the Stats tab: the tab in view
     /// first, then the by-type chain it has stepped down (kind, then
-    /// language), then the open text page's name. It is also the escape
-    /// stack — clicking a crumb pops to it.
+    /// language), then the open text page's name — human names through-
+    /// out (owner, 2026-12-19). It is also the escape stack — clicking
+    /// a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
         let tab = self.tab_in_view();
         let mut out = vec![tab.label().to_owned()];
         if tab == SidebarTab::Type {
             if let Some(kind) = &self.stats_type.kind {
-                out.push(short_kind(kind).to_owned());
+                out.push(kind.clone());
             }
             if let Some(lang) = &self.stats_type.lang {
-                out.push(short_lang(lang).to_owned());
+                out.push(lang_name(lang).to_owned());
             }
         }
         if let Some((id, _)) = self.stats_page() {
-            out.push(id.rsplit('/').next().unwrap_or(id).to_owned());
+            out.push(self.text_title(id));
         }
         out
+    }
+
+    /// The text's human name for the navigation bar: its metadata
+    /// title (owner, 2026-12-19: "full names of texts from metadata"),
+    /// falling back to the id's last segment when the text left the
+    /// corpus.
+    #[must_use]
+    pub fn text_title(&self, id: &str) -> String {
+        self.corpus.find(id).map_or_else(
+            || id.rsplit('/').next().unwrap_or(id).to_owned(),
+            |entry| entry.meta.title.clone(),
+        )
     }
 
     /// A breadcrumb click: pop to that crumb's depth — the page first,
@@ -1214,28 +1227,29 @@ impl App {
         self.stats_selected = 0;
     }
 
-    /// The *logical location* shown in the headline: `stats > by lang >
-    /// english`, `stats > by type > poetry > en > tyger`,
-    /// `stats > by type > tyger > slice 0-11` — the tab, the by-type
-    /// chain, then the highlighted row or the open page (and its slice).
-    /// The run menu is not a place, so it leaves the location at the page
-    /// below; replay and the text view append theirs. A plain label —
-    /// escaping is the bottom strip's job.
+    /// The *logical location* shown in the headline: `statistics > by
+    /// lang > English`, `statistics > by type > poetry > English > The
+    /// Tyger`, `statistics > by type > The Tyger > slice 0-11` — the
+    /// tab, the by-type chain, then the highlighted row or the open page
+    /// (and its slice), all in human names (owner, 2026-12-19). The run
+    /// menu is not a place, so it leaves the location at the page below;
+    /// replay and the text view append theirs. A plain label — escaping
+    /// is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
-        let mut parts = vec!["stats".to_owned()];
+        let mut parts = vec!["statistics".to_owned()];
         let tab = self.tab_in_view();
         parts.push(tab.label().to_owned());
         if tab == SidebarTab::Type {
             if let Some(kind) = &self.stats_type.kind {
-                parts.push(short_kind(kind).to_owned());
+                parts.push(kind.clone());
             }
             if let Some(lang) = &self.stats_type.lang {
-                parts.push(short_lang(lang).to_owned());
+                parts.push(lang_name(lang).to_owned());
             }
         }
         if let Some((id, entry)) = self.stats_page() {
-            parts.push(id.rsplit('/').next().unwrap_or(id).to_owned());
+            parts.push(self.text_title(id));
             if let Some((start, len)) = self.text_slice(id, entry) {
                 parts.push(format!("slice {start}-{}", start + len));
             }
@@ -1243,18 +1257,18 @@ impl App {
             match tab {
                 SidebarTab::Lang => {
                     if let Some(lang) = self.lang_at(self.stats_lang) {
-                        parts.push(lang);
+                        parts.push(lang_name(&lang).to_owned());
                     }
                 }
                 SidebarTab::Type => match self.type_level() {
                     1 => {
                         if let Some(lang) = self.kind_lang_at(self.stats_type.sel[1]) {
-                            parts.push(short_lang(&lang).to_owned());
+                            parts.push(lang_name(&lang).to_owned());
                         }
                     }
                     2 => {
                         if let Some(id) = self.type_text_at(self.stats_type.sel[2]) {
-                            parts.push(id.rsplit('/').next().unwrap_or(&id).to_owned());
+                            parts.push(self.text_title(&id));
                         }
                     }
                     _ => {}
@@ -1446,8 +1460,8 @@ impl App {
 
     /// Text info / slice info: the stack collapses onto a by-type page of
     /// the run's text — the chain filled from its id so the page reads
-    /// `by type > poetry > en > tyger`, the sidebar pointing at it, slice
-    /// info with the run's slice row focused.
+    /// `by type │ poetry │ English │ The Tyger` at the foot, the sidebar
+    /// pointing at it, slice info with the run's slice row focused.
     fn show_info(&mut self, attempt: &Attempt, slice: bool) {
         let entry = if slice {
             self.slices_of(&attempt.text_id)
@@ -1578,7 +1592,7 @@ impl App {
         self.stats_selected = 0;
     }
 
-    /// `Alt+←` / `h` / root `Esc`: one step back (owner, round 6: "esc
+    /// `←` / `h` / root `Esc`: one step back (owner, round 6: "esc
     /// should go back"). Closes a text page, steps by type up one level
     /// of its chain (texts ▸ language ▸ kind), steps from by type to the
     /// Lang tab, or resets the Lang tab to `all`. `false` when already
@@ -1612,9 +1626,9 @@ impl App {
         }
     }
 
-    /// `Alt+→` / `l`: forward — the Lang tab enters by type (the language
+    /// `→` / `l`: forward — the Lang tab enters by type (the language
     /// row is not carried over as a scope, round 6); inside by type it
-    /// opens the selected row, descending one level like `Alt+Enter`.
+    /// opens the selected row, descending one level like `Enter`/`o`.
     fn sidebar_forward(&mut self) {
         if self.stats_page().is_some() {
             return;
@@ -1744,7 +1758,7 @@ impl App {
 
     /// Stats tab keys: the tab shell (`Tab`, `?`, `q`) stays global, and
     /// the top stack layer owns everything else — `Esc` pops exactly one
-    /// layer, wherever it lands the same two lists answer: `Alt+←/→` walk
+    /// layer, wherever it lands the same two lists answer: `Alt+←/→` hop
     /// the sidebar tabs, `Alt+↑/↓` its rows, `↑/↓` the run list.
     fn on_stats_key(&mut self, key: KeyEvent) {
         let alt = key.modifiers.contains(KeyModifiers::ALT);

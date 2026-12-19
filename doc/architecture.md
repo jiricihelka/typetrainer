@@ -72,7 +72,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     (`nav`): the text page, the run menu, the
     keystroke replay and the plain text viewer each push a layer, `esc`
     pops exactly one. Below the stack sit **two sidebar tabs** —
-    by lang and by type, switched by a clickable strip or `Alt+←/→` —
+    by lang and by type, switched by the tabs in the panel's top border
+    or `Alt+←/→` —
     where by type *steps down* a chain (`stats_type`: kinds ▸
     languages ▸ texts, one remembered row per level); the open page (or
     the highlighted row) scopes the chart and the run list. The event loop feeds the
@@ -99,7 +100,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    a location line (`» stats > by type > …`) over the scoped EWPM with a
+    a location line (`» statistics > by type > …`, human names) over the
+    scoped EWPM with a
     clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
     a sidebar whose top border carries the tabs (by lang │ by type,
     the active one bold in the accent, its windowed list scrolling
@@ -196,9 +198,10 @@ the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats (tab: the sidebar strip switches `by lang` · `by type`, or
-`Alt+←/→`; by type steps kinds ▸ languages ▸ texts — `Alt+↑/↓` moves
-the row, `Alt+Enter`/`o` descends (a text opens its page, a slice opens
+`s` stats (tab: the sidebar tabs in the panel border switch
+`by lang` · `by type`, `Alt+←/→` only hops tabs; by type steps kinds ▸
+languages ▸ texts — `Alt+↑/↓` moves the row, `Alt+Enter`/`o` descends,
+or steps up on the root row (a text opens its page, a slice opens
 the view), `←/→` step back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
 info · show text · show slice — ·
 `space` play/pause, `-`/`+` speed in a replay; clicks and the wheel work
