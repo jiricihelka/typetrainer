@@ -6,5 +6,11 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "folk-punk"]
+  "tags": ["song", "folk-punk"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":508},
+    {"name":"Verse 2","start":510,"len":348},
+    {"name":"Verse 3","start":860,"len":440},
+    {"name":"Verse 4","start":1302,"len":189}
+  ]
 }

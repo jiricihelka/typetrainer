@@ -6,5 +6,10 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "art-pop"]
+  "tags": ["song", "art-pop"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":222},
+    {"name":"Verse 2","start":224,"len":102},
+    {"name":"Verse 3","start":328,"len":249}
+  ]
 }

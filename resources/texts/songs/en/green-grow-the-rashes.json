@@ -6,5 +6,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "scots", "friendship"]
+  "tags": ["song", "scots", "friendship"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":128},
+    {"name":"Verse 2","start":130,"len":133},
+    {"name":"Verse 3","start":265,"len":144},
+    {"name":"Verse 4","start":411,"len":123},
+    {"name":"Verse 5","start":536,"len":139},
+    {"name":"Verse 6","start":677,"len":138}
+  ]
 }

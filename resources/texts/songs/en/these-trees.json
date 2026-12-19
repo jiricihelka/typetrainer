@@ -6,5 +6,9 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "electronic"]
+  "tags": ["song", "electronic"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":54},
+    {"name":"Verse 2","start":56,"len":732}
+  ]
 }

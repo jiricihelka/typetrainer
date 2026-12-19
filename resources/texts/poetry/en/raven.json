@@ -7,5 +7,17 @@
   "license": "public-domain",
   "language": "en",
   "category": "poetry",
-  "tags": ["poem", "gothic", "narrative"]
+  "tags": ["poem", "gothic", "narrative"],
+  "slices": [
+    {"name":"Stanza 1","start":0,"len":336},
+    {"name":"Stanza 2","start":338,"len":331},
+    {"name":"Stanza 3","start":671,"len":339},
+    {"name":"Stanza 4","start":1012,"len":346},
+    {"name":"Stanza 5","start":1360,"len":358},
+    {"name":"Stanza 6","start":1720,"len":337},
+    {"name":"Stanza 7","start":2059,"len":354},
+    {"name":"Stanza 8","start":2415,"len":353},
+    {"name":"Stanza 9","start":2770,"len":334},
+    {"name":"Stanza 10","start":3106,"len":358}
+  ]
 }

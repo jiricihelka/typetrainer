@@ -6,5 +6,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["folk song"]
+  "tags": ["folk song"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":140},
+    {"name":"Verse 2","start":142,"len":144},
+    {"name":"Verse 3","start":288,"len":136}
+  ]
 }

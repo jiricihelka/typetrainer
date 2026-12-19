@@ -7,5 +7,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "civil war"]
+  "tags": ["letter", "civil war"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":14},
+    {"name":"Paragraph 2","start":16,"len":49},
+    {"name":"Paragraph 3","start":67,"len":34},
+    {"name":"Paragraph 4","start":103,"len":707},
+    {"name":"Paragraph 5","start":812,"len":38},
+    {"name":"Paragraph 6","start":852,"len":11}
+  ]
 }

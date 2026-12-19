@@ -6,5 +6,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "scots", "jacobite"]
+  "tags": ["song", "scots", "jacobite"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":117},
+    {"name":"Verse 2","start":119,"len":129},
+    {"name":"Verse 3","start":250,"len":142},
+    {"name":"Verse 4","start":394,"len":130},
+    {"name":"Verse 5","start":526,"len":130},
+    {"name":"Verse 6","start":658,"len":131}
+  ]
 }

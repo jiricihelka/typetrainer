@@ -7,5 +7,22 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "memoir", "explicit"]
+  "tags": ["song", "hip-hop", "memoir", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":135},
+    {"name":"Verse 2","start":137,"len":376},
+    {"name":"Verse 3","start":515,"len":193},
+    {"name":"Verse 4","start":710,"len":193},
+    {"name":"Verse 5","start":905,"len":175},
+    {"name":"Chorus","start":1082,"len":131},
+    {"name":"Verse 6","start":1215,"len":387},
+    {"name":"Verse 7","start":1604,"len":178},
+    {"name":"Verse 8","start":1784,"len":153},
+    {"name":"Chorus","start":1939,"len":131},
+    {"name":"Verse 9","start":2072,"len":397},
+    {"name":"Verse 10","start":2471,"len":194},
+    {"name":"Verse 11","start":2667,"len":210},
+    {"name":"Verse 12","start":2879,"len":228},
+    {"name":"Verse 13","start":3109,"len":134}
+  ]
 }

@@ -6,5 +6,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "scots", "homeland"]
+  "tags": ["song", "scots", "homeland"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":178},
+    {"name":"Verse 2","start":180,"len":199},
+    {"name":"Verse 3","start":381,"len":197}
+  ]
 }

@@ -7,5 +7,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "scots", "traditional"]
+  "tags": ["song", "scots", "traditional"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":118},
+    {"name":"Verse 2","start":120,"len":111},
+    {"name":"Verse 3","start":233,"len":118},
+    {"name":"Verse 4","start":353,"len":116},
+    {"name":"Verse 5","start":471,"len":117},
+    {"name":"Verse 6","start":590,"len":124}
+  ]
 }

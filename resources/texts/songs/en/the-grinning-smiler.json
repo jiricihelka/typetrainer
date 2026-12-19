@@ -6,5 +6,15 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "electronic"]
+  "tags": ["song", "electronic"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":219},
+    {"name":"Verse 2","start":221,"len":254},
+    {"name":"Verse 3","start":477,"len":204},
+    {"name":"Verse 4","start":683,"len":114},
+    {"name":"Verse 5","start":799,"len":309},
+    {"name":"Verse 6","start":1110,"len":202},
+    {"name":"Verse 7","start":1314,"len":58},
+    {"name":"Verse 8","start":1374,"len":8}
+  ]
 }

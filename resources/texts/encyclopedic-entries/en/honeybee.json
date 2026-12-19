@@ -6,5 +6,10 @@
   "license": "cc0-1.0",
   "language": "en",
   "category": "encyclopedic-entries",
-  "tags": ["entomology"]
+  "tags": ["entomology"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":296},
+    {"name":"Paragraph 2","start":298,"len":251},
+    {"name":"Paragraph 3","start":551,"len":138}
+  ]
 }

@@ -6,5 +6,17 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "indie"]
+  "tags": ["song", "indie"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":123},
+    {"name":"Verse 2","start":125,"len":113},
+    {"name":"Verse 3","start":240,"len":75},
+    {"name":"Verse 4","start":317,"len":85},
+    {"name":"Verse 5","start":404,"len":103},
+    {"name":"Verse 6","start":509,"len":85},
+    {"name":"Chorus","start":596,"len":109},
+    {"name":"Verse 7","start":707,"len":143},
+    {"name":"Chorus","start":852,"len":109},
+    {"name":"Verse 8","start":963,"len":391}
+  ]
 }

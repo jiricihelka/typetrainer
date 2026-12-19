@@ -6,5 +6,22 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "ballad", "harvest"]
+  "tags": ["song", "ballad", "harvest"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":130},
+    {"name":"Verse 2","start":132,"len":125},
+    {"name":"Verse 3","start":259,"len":125},
+    {"name":"Verse 4","start":386,"len":131},
+    {"name":"Verse 5","start":519,"len":119},
+    {"name":"Verse 6","start":640,"len":107},
+    {"name":"Verse 7","start":749,"len":122},
+    {"name":"Verse 8","start":873,"len":127},
+    {"name":"Verse 9","start":1002,"len":113},
+    {"name":"Verse 10","start":1117,"len":124},
+    {"name":"Verse 11","start":1243,"len":136},
+    {"name":"Verse 12","start":1381,"len":138},
+    {"name":"Verse 13","start":1521,"len":119},
+    {"name":"Verse 14","start":1642,"len":132},
+    {"name":"Verse 15","start":1776,"len":116}
+  ]
 }

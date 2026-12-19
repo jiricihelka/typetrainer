@@ -6,5 +6,13 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "folk-metal"]
+  "tags": ["song", "folk-metal"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":61},
+    {"name":"Verse 2","start":63,"len":66},
+    {"name":"Verse 3","start":131,"len":59},
+    {"name":"Verse 4","start":192,"len":69},
+    {"name":"Verse 5","start":263,"len":108},
+    {"name":"Verse 6","start":373,"len":120}
+  ]
 }

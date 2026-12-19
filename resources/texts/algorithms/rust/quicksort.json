@@ -6,5 +6,10 @@
   "license": "cc0-1.0",
   "language": "rust",
   "category": "algorithms",
-  "tags": ["sorting"]
+  "tags": ["sorting"],
+  "slices": [
+    {"name":"A textbook quicksort, sorting a mutable slice in","start":0,"len":59},
+    {"name":"Sorts `values` in place, rearranging around a","start":61,"len":334},
+    {"name":"Rearranges the slice around its last element and","start":397,"len":460}
+  ]
 }

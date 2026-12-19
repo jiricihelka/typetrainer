@@ -6,5 +6,9 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "explicit"]
+  "tags": ["song", "hip-hop", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":1078},
+    {"name":"Verse 2","start":1080,"len":1217}
+  ]
 }

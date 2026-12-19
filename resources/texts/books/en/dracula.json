@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "gothic", "epistolary"]
+  "tags": ["novel", "excerpt", "gothic", "epistolary"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":624},
+    {"name":"Paragraph 2","start":626,"len":535},
+    {"name":"Paragraph 3","start":1163,"len":934,"slices":[{"name":"Part 1","start":1163,"len":551},{"name":"Part 2","start":1715,"len":382}]},
+    {"name":"Paragraph 4","start":2099,"len":672}
+  ]
 }

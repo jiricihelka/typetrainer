@@ -226,3 +226,63 @@ fn later_root_overrides_same_id() {
 
     std::fs::remove_dir_all(&root).expect("fixture cleanup");
 }
+
+/// Plan `named-slices` (M4): every shipped text carries an authored
+/// slice tree, every node cuts real content (no whitespace padding at
+/// either edge), and a name repeated among siblings — song choruses
+/// share theirs deliberately — always carries the *same* text. This is
+/// the CI gate on the corpus sidecars: a bad tree fails `nix flake
+/// check`, bounds and overlaps being validated by the core already.
+#[test]
+fn every_seed_text_ships_a_named_slice_tree() {
+    use typetrainer_core::corpus::SliceNode;
+
+    fn cut(text: &str, node: &SliceNode) -> String {
+        text.chars().skip(node.start).take(node.len).collect()
+    }
+    fn normal(s: &str) -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+    fn check_level(id: &str, text: &str, nodes: &[SliceNode]) {
+        let mut by_name = std::collections::BTreeMap::new();
+        for node in nodes {
+            let seg = cut(text, node);
+            assert!(
+                !seg.is_empty() && seg.trim() == seg,
+                "{id}: slice `{}` pads or cuts nothing",
+                node.name
+            );
+            if let Some(before) = by_name.insert(node.name.as_str(), normal(&seg))
+                && before != normal(&seg)
+            {
+                panic!(
+                    "{id}: two siblings named `{}` cut different text — a name \
+                     repeats only for copies of the same refrain",
+                    node.name
+                );
+            }
+            check_level(id, text, &node.subs);
+        }
+    }
+
+    let mut entries = Vec::new();
+    let mut warnings = Vec::new();
+    collect_embedded(&mut entries, &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (corpus, errors) = Corpus::from_sources(entries.iter().map(Owned::raw));
+    assert!(errors.is_empty(), "{errors:?}");
+
+    let all = corpus.entries();
+    assert_eq!(all.len(), 108, "the seed corpus ships 108 texts");
+    for entry in all {
+        let id = &entry.meta.id;
+        assert!(
+            !entry.meta.slices.is_empty(),
+            "{id}: no named slice tree (seed it with the `seed-slices` example)"
+        );
+        check_level(id, &entry.text, &entry.meta.slices);
+    }
+}

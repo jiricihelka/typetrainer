@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "speeches",
-  "tags": ["speech", "oratory", "revolution"]
+  "tags": ["speech", "oratory", "revolution"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":1359},
+    {"name":"Paragraph 2","start":1361,"len":545}
+  ]
 }

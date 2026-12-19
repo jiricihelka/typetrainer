@@ -6,5 +6,11 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "post-punk", "explicit"]
+  "tags": ["song", "post-punk", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":802},
+    {"name":"Chorus","start":804,"len":286},
+    {"name":"Verse 2","start":1092,"len":929},
+    {"name":"Chorus","start":2023,"len":286}
+  ]
 }

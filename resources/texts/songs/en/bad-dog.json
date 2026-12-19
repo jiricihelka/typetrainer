@@ -6,5 +6,11 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "punk", "explicit"]
+  "tags": ["song", "punk", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":389},
+    {"name":"Chorus","start":391,"len":468},
+    {"name":"Verse 2","start":861,"len":383},
+    {"name":"Chorus","start":1246,"len":468}
+  ]
 }

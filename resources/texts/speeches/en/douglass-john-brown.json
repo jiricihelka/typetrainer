@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "speeches",
-  "tags": ["speech", "oratory", "abolition"]
+  "tags": ["speech", "oratory", "abolition"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":1019},
+    {"name":"Paragraph 2","start":1021,"len":577},
+    {"name":"Paragraph 3","start":1600,"len":1987}
+  ]
 }

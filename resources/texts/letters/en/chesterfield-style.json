@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "advice", "style"]
+  "tags": ["letter", "advice", "style"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":256},
+    {"name":"Paragraph 2","start":258,"len":1245},
+    {"name":"Paragraph 3","start":1505,"len":816},
+    {"name":"Paragraph 4","start":2323,"len":547}
+  ]
 }

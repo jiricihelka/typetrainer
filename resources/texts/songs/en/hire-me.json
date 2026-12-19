@@ -6,5 +6,14 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "explicit"]
+  "tags": ["song", "hip-hop", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":7},
+    {"name":"Verse 2","start":9,"len":685},
+    {"name":"Verse 3","start":696,"len":335},
+    {"name":"Verse 4","start":1033,"len":24},
+    {"name":"Verse 5","start":1059,"len":716},
+    {"name":"Verse 6","start":1777,"len":434},
+    {"name":"Verse 7","start":2213,"len":338}
+  ]
 }

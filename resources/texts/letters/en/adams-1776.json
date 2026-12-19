@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "revolution", "early republic"]
+  "tags": ["letter", "revolution", "early republic"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":26},
+    {"name":"Paragraph 2","start":28,"len":558},
+    {"name":"Paragraph 3","start":588,"len":600}
+  ]
 }

@@ -6,5 +6,16 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "indie-folk"]
+  "tags": ["song", "indie-folk"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":704},
+    {"name":"Verse 2","start":706,"len":173},
+    {"name":"Verse 3","start":881,"len":506},
+    {"name":"Verse 4","start":1389,"len":159},
+    {"name":"Verse 5","start":1550,"len":737},
+    {"name":"Verse 6","start":2289,"len":196},
+    {"name":"Verse 7","start":2487,"len":188},
+    {"name":"Verse 8","start":2677,"len":863},
+    {"name":"Verse 9","start":3542,"len":163}
+  ]
 }

@@ -6,5 +6,14 @@
   "license": "cc0-1.0",
   "language": "javascript",
   "category": "algorithms",
-  "tags": ["async", "events"]
+  "tags": ["async", "events"],
+  "slices": [
+    {"name":"Trailing-edge debounce: collapse a burst of","start":0,"len":252},
+    {"name":"Part 2","start":254,"len":54},
+    {"name":"Part 3","start":312,"len":329},
+    {"name":"Drop a pending invocation, e.g. when a view is","start":645,"len":185},
+    {"name":"Part 5","start":834,"len":19},
+    {"name":"The classic use is a search box that fetches","start":855,"len":197},
+    {"name":"Part 7","start":1054,"len":26}
+  ]
 }

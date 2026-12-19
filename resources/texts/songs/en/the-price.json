@@ -6,5 +6,11 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "post-punk"]
+  "tags": ["song", "post-punk"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":691},
+    {"name":"Verse 2","start":693,"len":159},
+    {"name":"Verse 3","start":854,"len":474},
+    {"name":"Verse 4","start":1330,"len":319}
+  ]
 }

@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "literature", "wit"]
+  "tags": ["letter", "literature", "wit"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":35},
+    {"name":"Paragraph 2","start":37,"len":1767}
+  ]
 }

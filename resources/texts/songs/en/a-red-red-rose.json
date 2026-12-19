@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "scots", "love"]
+  "tags": ["song", "scots", "love"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":123},
+    {"name":"Verse 2","start":125,"len":118},
+    {"name":"Verse 3","start":245,"len":139},
+    {"name":"Verse 4","start":386,"len":125}
+  ]
 }

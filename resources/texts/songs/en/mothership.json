@@ -7,5 +7,15 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "conscious", "explicit"]
+  "tags": ["song", "hip-hop", "conscious", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":24},
+    {"name":"Chorus","start":26,"len":80},
+    {"name":"Verse 2","start":108,"len":525},
+    {"name":"Chorus","start":635,"len":80},
+    {"name":"Verse 3","start":717,"len":552},
+    {"name":"Chorus","start":1271,"len":80},
+    {"name":"Verse 4","start":1353,"len":264},
+    {"name":"Chorus","start":1619,"len":79}
+  ]
 }

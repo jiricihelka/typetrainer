@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "classic"]
+  "tags": ["novel", "excerpt", "classic"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":269},
+    {"name":"Paragraph 2","start":271,"len":1767,"slices":[{"name":"Part 1","start":271,"len":277},{"name":"Part 2","start":549,"len":622},{"name":"Part 3","start":1172,"len":492},{"name":"Part 4","start":1665,"len":373}]},
+    {"name":"Paragraph 3","start":2040,"len":793,"slices":[{"name":"Part 1 (2)","start":2040,"len":416},{"name":"Part 2 (2)","start":2457,"len":376}]}
+  ]
 }

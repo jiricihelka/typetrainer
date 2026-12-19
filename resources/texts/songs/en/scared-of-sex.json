@@ -6,5 +6,13 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "pop-punk", "explicit"]
+  "tags": ["song", "pop-punk", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":123},
+    {"name":"Verse 2","start":125,"len":70},
+    {"name":"Verse 3","start":197,"len":138},
+    {"name":"Verse 4","start":337,"len":555},
+    {"name":"Verse 5","start":894,"len":94},
+    {"name":"Verse 6","start":990,"len":48}
+  ]
 }

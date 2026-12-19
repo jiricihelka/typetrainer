@@ -6,5 +6,17 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop"]
+  "tags": ["song", "hip-hop"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":210},
+    {"name":"Chorus","start":212,"len":151},
+    {"name":"Verse 2","start":365,"len":381},
+    {"name":"Chorus","start":748,"len":151},
+    {"name":"Verse 3","start":901,"len":349},
+    {"name":"Chorus","start":1252,"len":151},
+    {"name":"Verse 4","start":1405,"len":557},
+    {"name":"Chorus","start":1964,"len":151},
+    {"name":"Verse 5","start":2117,"len":593},
+    {"name":"Chorus","start":2712,"len":151}
+  ]
 }

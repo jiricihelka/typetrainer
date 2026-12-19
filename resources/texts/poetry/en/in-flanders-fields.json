@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "poetry",
-  "tags": ["poem", "war", "sonnet"]
+  "tags": ["poem", "war", "sonnet"],
+  "slices": [
+    {"name":"Stanza 1","start":0,"len":174},
+    {"name":"Stanza 2","start":176,"len":127},
+    {"name":"Stanza 3","start":305,"len":199}
+  ]
 }

@@ -6,5 +6,14 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "indie-rock"]
+  "tags": ["song", "indie-rock"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":161},
+    {"name":"Chorus","start":163,"len":53},
+    {"name":"Verse 2","start":218,"len":143},
+    {"name":"Chorus","start":363,"len":53},
+    {"name":"Verse 3","start":418,"len":104},
+    {"name":"Verse 4","start":524,"len":47},
+    {"name":"Verse 5","start":573,"len":74}
+  ]
 }

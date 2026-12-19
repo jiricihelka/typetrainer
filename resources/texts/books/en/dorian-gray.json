@@ -7,5 +7,12 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "aestheticism", "dialogue"]
+  "tags": ["novel", "excerpt", "aestheticism", "dialogue"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":243},
+    {"name":"Paragraph 2","start":245,"len":1005,"slices":[{"name":"Part 1","start":245,"len":713},{"name":"Part 2","start":959,"len":291}]},
+    {"name":"Paragraph 3","start":1252,"len":362},
+    {"name":"Paragraph 4","start":1616,"len":361},
+    {"name":"Paragraph 5","start":1979,"len":445}
+  ]
 }

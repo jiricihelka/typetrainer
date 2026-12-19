@@ -6,5 +6,11 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "alternative", "explicit"]
+  "tags": ["song", "alternative", "explicit"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":135},
+    {"name":"Verse 2","start":137,"len":87},
+    {"name":"Verse 3","start":226,"len":117},
+    {"name":"Verse 4","start":345,"len":1003}
+  ]
 }

@@ -6,5 +6,16 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "folk"]
+  "tags": ["song", "folk"],
+  "slices": [
+    {"name":"Verse 1","start":0,"len":175},
+    {"name":"Verse 2","start":177,"len":40},
+    {"name":"Verse 3","start":219,"len":127},
+    {"name":"Verse 4","start":348,"len":44},
+    {"name":"Verse 5","start":394,"len":126},
+    {"name":"Verse 6","start":522,"len":144},
+    {"name":"Verse 7","start":668,"len":152},
+    {"name":"Verse 8","start":822,"len":67},
+    {"name":"Verse 9","start":891,"len":60}
+  ]
 }

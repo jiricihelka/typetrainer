@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "gothic", "mystery"]
+  "tags": ["novel", "excerpt", "gothic", "mystery"],
+  "slices": [
+    {"name":"Paragraph 1","start":0,"len":1250,"slices":[{"name":"Part 1","start":0,"len":500},{"name":"Part 2","start":501,"len":382},{"name":"Part 3","start":884,"len":366}]},
+    {"name":"Paragraph 2","start":1252,"len":1126,"slices":[{"name":"Part 1 (2)","start":1252,"len":303},{"name":"Part 2 (2)","start":1556,"len":401},{"name":"Part 3 (2)","start":1958,"len":420}]}
+  ]
 }
