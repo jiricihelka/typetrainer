@@ -190,7 +190,9 @@ programming language); the list is open — a new category is a new dir.
 Required metadata: `id` (= location), `title`, `language`, `category`;
 `source` required unless `license` is `cc0-1.0`. Optional `slices` — the
 text's **named slice tree** (plan `named-slices`): objects of `name`,
-`start` and `len` (chars into the trimmed text) with an optional nested
+an optional `short` (≤ 12 chars, the compact label the runs table
+prints — `V1`, `V1 – C`), `start` and `len` (chars into the
+trimmed text) with an optional nested
 `slices` for children; the autoslicer practices only these ranges (plus
 joins of contiguous siblings) and the stats page names its rows after
 them. A name is display — the range is the identity — and a tree-less

@@ -13,8 +13,8 @@
 # the `Verse 1` row both runs then carry the SAME node but different
 # numbers: the whole run shows its full wpm, the timed run only its
 # in-slice keystrokes' pace — the partial metrics of plan
-# `named-slices`. The slice column carries the names (the timed run's
-# `Verse 1 – V…` join is what its range resolves to).
+# `named-slices`. The slice column carries the SHORT labels (M6):
+# `V1` for the node, `V1 – V2` for the timed run's join.
 Set Width 1250
 Set Height 620
 Set FontSize 14

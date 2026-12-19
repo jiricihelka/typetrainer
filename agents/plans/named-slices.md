@@ -23,7 +23,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | done |
 | M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
-| M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | planned |
+| M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
 
 ## Context
 
@@ -196,7 +196,7 @@ starting with the runs table's slice column (12 wide:
   untouched — sidebar rows, location, chart caption and the practice
   titles keep spelling names out (owner: runs table only).
 - The runs table's slice column prints the short
-  (`App::slice_short_at`); ellipsis stays for tree-less raw spans and
+  (`App::slice_cell`); ellipsis stays for tree-less raw spans and
   > 12-char names from hand-made corpora.
 - Seeder rules: `Verse k`→`V k` `V1`…; `Chorus k`→`C`, `C2`…;
   `Part k`→`P`, `P2`…; otherwise the name when ≤ 12, else the name
@@ -240,11 +240,13 @@ starting with the runs table's slice column (12 wide:
       metrics) rendered and reviewed; docs: `stats-tab.md` named tree +
       partial-metric rules, `architecture.md` `slices` sidecar format,
       `tools/README.md` one-gap-one-keystroke rule.
-- [ ] M6: `SliceNode.short` + validation + `resolve_slice_short` (core),
-      `slice_short_at` + runs-table column (tui), seeder rules + corpus
-      re-seed + hand-checked algorithm shorts + guard test, docs, tape
-      comment, `15-partial` re-render. Verified: workspace tests + clippy
-      green, flake check.
+- [x] M6: `SliceNode.short` + validation + `resolve_slice_short` (core,
+      `fn`-pointer pickers — closures as `impl Fn` blew the trait
+      recursion limit), `App::slice_cell` prints shorts (tui; sidebar,
+      location, caption and titles keep names), seeder `short_for`/`fit`
+      + 108-tree re-seed + hand algorithm shorts + guard test demanding
+      an explicit short everywhere, docs, tape comment; `15-partial`
+      re-rendered — column reads `V1` and `V1 – V2`.
 
 ## Notes / open questions
 

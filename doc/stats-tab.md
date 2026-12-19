@@ -107,8 +107,9 @@ option, never out of everything at once.
   runs, newest first, under a column heading — `date lang kind text
   mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
   `kind` is the text's category and `slice` the practiced range — the
-  node's name when the range is exactly one (`Verse 1`, a join
-  `Verse 1 – Chorus`), else the raw `start-end`. On a named slice
+  node's **short** label when the range is exactly one (`V1`, a join
+  `V1 – C`; the full name where a tree ships no shorts), else the raw
+  `start-end`. On a named slice
   row `wpm`/`acc` are the run's **in-slice part** only (see
   [A text's page](#a-texts-page)); elsewhere they are the whole run.
   The text column takes all the width the fixed columns
@@ -163,7 +164,7 @@ from the first in-slice keystroke to the last (a lone in-slice
 keystroke takes the run's own pace), and a run that sits on the
 slice's chars without ever typing one shows an em-dash instead of a
 lie. The `slice` column says which story each row tells: the node's
-name when the range is exactly one, the raw `start-end` span when it
+short label when the range is exactly one, the raw `start-end` span when it
 is history's hand-made range.
 
 ## The run menu and the row menus
