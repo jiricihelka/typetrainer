@@ -2,7 +2,7 @@
 #
 # The recommender's dart is pinned with TYPETRAINER_SEED (the same seed
 # lands on the same slice — the env var exists exactly so this shot can
-# repeat): seed 40 over the song pool picks `Fat Dracula`'s `Verse 1`
+# repeat): seed 57 over the song pool picks `Fat Dracula`'s `Verse 1`
 # node. The first session types that node to the end, so the practice
 # header and the results banner read `Fat Dracula · Verse 1` — the name
 # replaces the raw char span.
@@ -22,7 +22,7 @@ Set Padding 18
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 Set WaitTimeout 8s
-Env "TYPETRAINER_SEED" "40"
+Env "TYPETRAINER_SEED" "57"
 
 Type "./target/debug/typetrainer --category songs --language en --mode whole --window-words 60"
 Enter

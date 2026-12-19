@@ -1,6 +1,6 @@
 # typetrainer — the slice map in the text viewer (plan `named-slices` M7/M8).
 #
-# One stored run of `Fat Dracula · Verse 1` (seed 40 lands the dart on
+# One stored run of `Fat Dracula · Verse 1` (seed 57 lands the dart on
 # that node, exactly as in tape 15) walks the viewer story: *Go to Text*
 # points the sidebar at the text, *View Text* opens the plain reader,
 # and `s` cycles the four map states — markings (a marker rule per
@@ -19,7 +19,7 @@ Set Padding 18
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 Set WaitTimeout 8s
-Env "TYPETRAINER_SEED" "40"
+Env "TYPETRAINER_SEED" "57"
 
 Type "./target/debug/typetrainer --category songs --language en --mode whole --window-words 60"
 Enter
