@@ -99,8 +99,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   type-the-name).
 - [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
   offer named nodes (+ contiguous sibling joins), the stats text page splits
-  by the named slices with partial (in-slice) wpm/acc, all 103 corpus texts
-  get authored trees — planning 2026-12-19; plan: `plans/named-slices.md`
+  by the named slices with partial (in-slice) wpm/acc, all 108 corpus texts
+  ship authored trees — M1–M5 done on the branch, awaiting owner review +
+  merge; plan: `plans/named-slices.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
@@ -127,6 +128,11 @@ Format: `- [ ] item` — check off when done, add date when finished.
   practice — see plans/text-corpus.md notes
 - [ ] Themes / config file (TOML) once settings exist worth persisting
 - [ ] Command palette (keyboard-first config, monkeytype-style)
+- [ ] Timed runs store the range they were *offered*, not the typed prefix:
+  a Ctrl+D run early-stopped in the chorus is still assigned to every slice
+  of its window (untouched nodes show it with em-dash metrics — the
+  `named-slices` partial rule). Feature (the intent was measured) or noise
+  (a run "on" chars never typed)? Revisit with real history (2026-12-19)
 
 ## Engineering
 

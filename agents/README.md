@@ -47,5 +47,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
 | `plans/profiles.md` | PLAN **done** 2026-12-18, **merged** (PR #3): `-p/--profile` isolated data+config roots, `$TYPETRAINER_ROOT` layout root, `list-profiles`/`delete-profile`, create-prompt, file-override refusal | 0 | — |
 | `notes/improved-statistics.md` | MERGED 2026-12-19 (PR #4): improved-statistics plan/log — Stats tab, EWPM, hand-painted chart, by lang · by type chains, run menu · replay · viewers, named-slice ordering | 1 | 2026-12-19 |
-| `plans/named-slices.md` | PLAN: `feat/named-slices` — metadata slice trees (named nodes, char ranges), tree-bound autoslicer (nodes + sibling joins), stats split by named slices with partial (in-slice) wpm/acc, 103-text corpus tree authoring | 0 | — |
+| `plans/named-slices.md` | PLAN: `feat/named-slices` — metadata slice trees (named nodes, char ranges), tree-bound autoslicer (nodes + sibling joins), stats split by named slices with partial (in-slice) wpm/acc, 108-text corpus tree authoring | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |
