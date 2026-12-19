@@ -23,6 +23,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | done |
 | M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
+| M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | planned |
 
 ## Context
 
@@ -180,6 +181,32 @@ under M4) rather than a new dependency.
   practice shot with the named slice in the title, stats page split by
   named slices with partial wpm. Screenshots + full gate.
 
+### Short slice labels (M6, owner scope 2026-12-19)
+
+Every slice also specifies a **short name** for the narrow columns —
+starting with the runs table's slice column (12 wide:
+`Verse 1 – Chorus` fits as `V1 – C`).
+
+- Schema: `SliceNode.short` — optional (`short` JSON key), validated
+  when present: trimmed, non-empty, ≤ 12 chars (`MAX_SLICE_SHORT`,
+  the column's width). Missing → the full name is the short, so
+  existing sidecars keep loading.
+- `resolve_slice_short` (`trial`) mirrors `resolve_slice_label` on
+  short labels, nodes and joins alike; the full-name resolvers are
+  untouched — sidebar rows, location, chart caption and the practice
+  titles keep spelling names out (owner: runs table only).
+- The runs table's slice column prints the short
+  (`App::slice_short_at`); ellipsis stays for tree-less raw spans and
+  > 12-char names from hand-made corpora.
+- Seeder rules: `Verse k`→`V k` `V1`…; `Chorus k`→`C`, `C2`…;
+  `Part k`→`P`, `P2`…; otherwise the name when ≤ 12, else the name
+  cut to ≤ 12 at a word boundary. The seed corpus emits an **explicit
+  short on every node**; the guard test asserts every shipped node's
+  short (present, trimmed, ≤ 12, same name ⇒ same short). The five
+  algorithm trees get hand-checked shorts after the re-seed.
+- Docs: `architecture.md` sidecar note, `stats-tab.md` slice-column
+  sentence; the `15-partial` PNG re-renders with the shortened column.
+
 ## Steps
 
 - [x] M1: `SliceNode` + serde + validation (`corpus`), `named_candidates`
@@ -213,6 +240,11 @@ under M4) rather than a new dependency.
       metrics) rendered and reviewed; docs: `stats-tab.md` named tree +
       partial-metric rules, `architecture.md` `slices` sidecar format,
       `tools/README.md` one-gap-one-keystroke rule.
+- [ ] M6: `SliceNode.short` + validation + `resolve_slice_short` (core),
+      `slice_short_at` + runs-table column (tui), seeder rules + corpus
+      re-seed + hand-checked algorithm shorts + guard test, docs, tape
+      comment, `15-partial` re-render. Verified: workspace tests + clippy
+      green, flake check.
 
 ## Notes / open questions
 
