@@ -19,7 +19,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | # | Milestone | Status |
 | --- | --- | --- |
 | M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | done |
-| M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | planned |
+| M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | done |
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | planned |
 | M4 | corpus: seed tool + hand-named slice trees for all 103 texts, per-category commits, corpus validation test | planned |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | planned |
@@ -187,8 +187,11 @@ under M4) rather than a new dependency.
       `pick_candidate` switch. Verified: `cargo test --workspace` green
       (92 core incl. 8 new tree tests, 202 tui incl. named-pick test),
       clippy `-D warnings` clean, doc examples pass.
-- [ ] M2: `stats::slice_metrics` + series metric variants; verify:
-      `cargo test -p typetrainer-stats` incl. synthetic-keylog cases.
+- [x] M2: `stats::slice_metrics` (`overlaps`, `shared_chars`, `partial` →
+      `Partial { wpm, acc, keys, correct, in_chars }`) + `series::ewpm_metriced`
+      / `dots_metriced` (`ewpm` now delegates — one formula). Verified:
+      `cargo test -p typetrainer-stats` (synthetic-keylog cases, doctests),
+      workspace green, clippy `-D warnings` clean.
 - [ ] M3: `page_rows`, partial-metric scopes, runs-table names; verify:
       tui tests + `TestBackend` fixtures (multi-paragraph + scrolled,
       per the repo rule).

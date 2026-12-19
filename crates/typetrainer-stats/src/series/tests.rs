@@ -33,6 +33,42 @@ fn a_single_run_is_its_own_average() {
 }
 
 #[test]
+fn metriced_runs_reuse_the_exact_formula() {
+    // The stored-values route and the caller-metriced route agree when
+    // the caller passes the same numbers (plan `named-slices`, M2).
+    let runs = [
+        run("books/en/a", 2_000, 300, 30.0),
+        run("books/en/b", 1_000, 100, 60.0),
+    ];
+    let metriced: Vec<(i64, f64, f64)> = runs
+        .iter()
+        .map(|a| (a.finished_at, a.wpm, a.len as f64))
+        .collect();
+    assert_eq!(
+        ewpm_metriced(&metriced, DEFAULT_SPAN),
+        ewpm(&runs, DEFAULT_SPAN)
+    );
+    // A scope-local weight shifts the average like any other weight.
+    let skewed = [(2_000, 30.0, 1.0), (1_000, 60.0, 1_000.0)];
+    assert!(
+        ewpm_metriced(&skewed, DEFAULT_SPAN).is_some_and(|v| v > 30.0 && v < 60.0),
+        "the heavier, faster run pulls the average up"
+    );
+    assert_eq!(ewpm_metriced(&[], DEFAULT_SPAN), None);
+}
+
+#[test]
+fn metriced_dots_share_the_chart_window() {
+    let dots = dots_metriced(&[(1_000, 40.0), (87_400, 55.0)], 1_000, 86_400);
+    assert_eq!(
+        dots.len(),
+        1,
+        "the window end is inclusive, the far run waits"
+    );
+    assert_eq!(dots[0], (0.0, 40.0));
+}
+
+#[test]
 fn length_weights_the_average() {
     // Newest: a long slow run; older: a short fast one (α = 2/101).
     let long_slow = run("books/en/a", 2_000, 300, 30.0);
