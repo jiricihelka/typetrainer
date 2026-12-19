@@ -137,7 +137,7 @@ Enter
 Sleep 0.4s
 # `v` the reader, `s` `s` to *colours*: the unattributed head before
 # `Paragraph 1` stays plain, and the `Part` children of `Paragraph 2`
-# read a shade deeper than their parent's hue.
+# read as lighter and darker variants of their parent's single hue.
 Type "v"
 Sleep 0.6s
 Type "s"

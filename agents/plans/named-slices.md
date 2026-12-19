@@ -25,7 +25,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
 | M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
 | M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, every second node banded, the viewed node highlighted | done |
-| M8 | viewer: `s` cycles four map states — off → markings → colours → both; band shading retires for a recursive palette (sibling hues darken with nesting, the viewed slice reads bold) | done |
+| M8 | viewer: `s` cycles four map states — off → markings → colours → both; band shading retires for a recursive family palette (children split their parent's hue, the viewed slice reads bold) | done |
 
 ## Context
 
@@ -254,13 +254,16 @@ job is taken by the palette, and three layers at once read as noise.
   default). `s` (tree present, as before) advances the cycle; the
   footer hint names the state `s` will switch **to** (`s — marks`,
   …, `s — off`).
-- **colours** — a recursive palette: `Theme::slice_ink(depth, sibling)`.
-  Siblings take successive hues from the existing `TINTS` ring (eight
-  hues, eight distinct ANSI names); nesting recurses the ring — at
-  truecolour by blending the hue toward the faint ink (each level keeps
-  78 % of the parent's colour, so a child is never its parent's
-  colour), at the fallback depth by starting the ring one step further
-  on. Siblings stay distinct at every level at both depths.
+- **colours** — a recursive *family* palette: `Theme::slice_ink(path)`.
+  Top-level nodes take successive hues from the existing `TINTS` ring
+  (eight hues, eight distinct ANSI names). Each node's children then
+  split **their parent's** hue into two variants — one blended toward
+  white, one toward the faint ink — alternating by child index, so the
+  two split parts still read as the parent's one colour while never
+  wearing it themselves. The same split recurses at level three; level
+  four and below keep their level-three colour (owner scope). The ANSI
+  fallback cannot express families: it shifts the ring two steps per
+  level and swaps twins for their ring opposites.
 - Attribution: the **deepest node containing a char** wears its hue
   (children inside a parent override it); gap text keeps the reader's
   own ink (plain, or muted outside a viewed slice). The viewed slice's
@@ -270,9 +273,9 @@ job is taken by the palette, and three layers at once read as noise.
 - Removed: `band_regions`, `pad_band`, the band tests — their coverage
   returns as colour and cycle tests (`viewer_lines` takes the `SliceMap`;
   the M7 tests walk the states). New tests: the four-state key cycle;
-  nested children darker than their parent (CHAPTER fixture); the
-  viewed slice bold in colours; palette siblings distinct at both
-  depths and depth shifts the colour.
+  nested children variants of their parent (CHAPTER fixture); the
+  viewed slice bold in colours; palette top-level siblings distinct and
+  families split at both depths, the palette frozen below level three.
 - Footer/help wording follows the cycle; `stats-tab.md`'s reader
   paragraph rewritten for the four states. Tape `16-viewer` reworked:
   the three map states over Fat Dracula (`16-marks`, `16-colors`,
@@ -338,12 +341,15 @@ job is taken by the palette, and three layers at once read as noise.
 - [x] M8: `SliceMap` enum (Off/Markings/Colours/Both, `next`/`marks`/
       `colours`/`label`) replaces the M7 bool — View Text off, View
       Slice Both, footer names the state `s` switches *to*; `band_regions`
-      + `pad_band` retire for `Theme::slice_ink` (sibling hues walk the
-      TINTS ring, truecolour nesting blends 78 % toward faint per level,
-      Ansi16 offsets the ring per level) and `colour_ranges` — a
+      + `pad_band` retire for `Theme::slice_ink(path)` — a family
+      palette: the root sibling picks the TINTS hue, each child splits
+      its parent's into a lighter/darker variant alternating by index
+      (twins apart, family intact), the split recurses once more at
+      level three and freezes below; Ansi16 shifts the ring two steps
+      per level with twins at ring opposites) and `colour_ranges` — a
       document-order containment stack gives the deepest node per char,
       the viewed slice bold over its hue. 4 ui tests (cycle, bold
-      slice, nested overpaint, treeless) + 2 theme palette tests — note
+      slice, nested overpaint, treeless) + 3 theme palette tests — note
       `ink_of` scans below row 0, the muted breadcrumb hides a
       lowercase `a` in `Statistics`; tape 16 reworked with
       `16-marks/-colors` and a Dorian Gray head run whose `Part 1`/

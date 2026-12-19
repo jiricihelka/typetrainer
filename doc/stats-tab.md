@@ -186,8 +186,10 @@ reading ink and the rest dimmed; `↑/↓` and the wheel scroll it. Over a
 text with a named tree, `s` cycles the **slice map** through four
 states — off, **marks** (a `──── Verse 1 ────` rule before every node,
 children indented under their parent), **colours** (every node's text
-in its own hue: siblings walk a colour ring, nesting shades it deeper,
-so the tree itself reads from the colours, and the viewed slice reads
+in its own hue: top-level siblings walk a colour ring, and each node's
+children split their parent's hue into a lighter and a darker variant —
+so a subtree reads as one family inside its parent's colour, and the
+tree itself reads from the colours; the viewed slice reads
 **bold**), and **both**. *View Slice* opens on *both* — the slice seen
 in its tree; *View Text* opens plain. Under
 the title, a metadata line names what the text carries — author, year,
