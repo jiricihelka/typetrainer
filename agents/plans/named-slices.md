@@ -24,7 +24,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
 | M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
-| M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, alternating background bands, the viewed node highlighted | planned |
+| M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, every second node banded, the viewed node highlighted | done |
 
 ## Context
 
@@ -228,9 +228,9 @@ ranges actually sit in the text.
     call). Full names — the viewer has room (M6 scope: shorts live in
     the runs table only). A node starting mid-line breaks the line;
     parent and child markers at one offset stack parent-first.
-  - **bands** — a running region counter over top-level nodes *and*
-    the gaps between them gives strictly alternating background bands
-    (`th.faint()`'s ink as bg); no band inside the viewed slice, whose
+  - **bands** — every second top-level node wears a background tint
+    (`th.faint()`'s ink), so neighbouring nodes contrast while the gaps
+    keep the plain page; no band inside the viewed slice, whose
     fg highlight keeps carrying it. Bands shade text cells only, never
     marker lines.
 - No tree (or a vanished text): `s` does nothing and the footer shows
@@ -280,6 +280,20 @@ ranges actually sit in the text.
       + 108-tree re-seed + hand algorithm shorts + guard test demanding
       an explicit short everywhere, docs, tape comment; `15-partial`
       re-rendered — column reads `V1` and `V1 – V2`.
+- [x] M7: `Layer::Viewer.show_slices` (*View Slice* on, *View Text*
+      off), `s` flips it when the text has a tree (footer `s — plain/
+      slices` only then), `viewer_lines` + `marker_rules` +
+      `band_regions` + `pad_band`: a rule per node (children indented,
+      viewed node accented) and a full-width background band over every
+      second top-level node — bands on *nodes* not gaps, owner saw the
+      first shot and called gap-banding unreadable. Two bugs the render
+      loop caught that TestBackend alone missed: `is_none_or` made every
+      char "inside" a slice-less reader so bands never drew there (now
+      tested through both entry modes), and a fresh tape instance opens
+      ON the practice tab where `s` types (tape 16 escapes first,
+      `16-dart` anchors the seed); a probe PTY at 0×0 also exposed the
+      year-chart underflow (separate fix commit). 4 ui tests, docs,
+      tape `16-viewer` with `16-dart/-plain/-map/-slice.png`.
 
 ## Notes / open questions
 

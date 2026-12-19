@@ -26,3 +26,16 @@ differs, so `App` gained no field and an unchanged file is never rewritten.
 `use typetrainer_tui::persist::parse_config;` cannot compile. Put the testable
 codec in a library crate (`RecoConfig::from_json` in core) and keep the bin's
 doc comments prose; its rules are then covered by the crate's `tests.rs`.
+
+## `Option::is_none_or` turns a predicate true for `None` — silently
+
+M7 (named-slices, 2026-12-19): `inside = range.is_none_or(|r| r.contains(i))`
+reads as "inside unless there is a range excluding it", but with no range it
+says **every char is inside** — so the viewer's slice bands vanished in
+*View Text* (whole text, `slice: None`) while *View Slice* looked perfect.
+A predicate over "inside the optional thing" wants `is_some_and`; `is_none_or`
+only fits *fallback* semantics ("treat everything as X when absent"). The
+corollary that let it ship: every band test entered through *View Slice*.
+UI fixtures must cover **each entry mode** of the layer under test — a
+layer opened two ways (with and without its optional scope) is two paths
+through the same renderer.

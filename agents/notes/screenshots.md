@@ -39,3 +39,10 @@ Everything about the tool (contract, how to add a tape) is in
   the sleeps/number of keystrokes inside the long tapes. `screenshots.sh`
   now prints the per-tape table (`target/screenshots/timings.txt`) so the
   floor is always named.
+- **A fresh instance opens ON the practice tab** (2026-12-19, `16-viewer`
+  derailed twice): there `s`/`n`/`f` are typed keystrokes, not the config
+  tab's navigation keys — a tape that wants the stats shell sends
+  `Escape` first. And put an anchor `Screenshot` right after the setup
+  that positions the dart (`16-dart.png` must read `Fat Dracula · Verse
+  1`): when a shot derails, the anchor says immediately whether the seed
+  moved or the keys did.
