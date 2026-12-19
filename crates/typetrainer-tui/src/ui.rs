@@ -2090,10 +2090,10 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     label(y_hi, body.y, frame);
     label(
         f64::midpoint(y_lo, y_hi),
-        body.y + (body.height - 1) / 2,
+        body.y + body.height.saturating_sub(1) / 2,
         frame,
     );
-    label(y_lo, body.y + body.height - 1, frame);
+    label(y_lo, body.y + body.height.saturating_sub(1), frame);
     if cells.width == 0 || cells.height == 0 {
         return;
     }
