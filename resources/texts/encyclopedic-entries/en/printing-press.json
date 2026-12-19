@@ -9,7 +9,7 @@
   "tags": ["printing", "history", "media"],
   "slices": [
     {"name":"Paragraph 1","short":"P1","start":0,"len":354},
-    {"name":"Paragraph 2","short":"P2","start":356,"len":552,"slices":[{"name":"Part 1","short":"P1","start":356,"len":312,"slices":[{"name":"Part 1a","short":"P1a","start":356,"len":130},{"name":"Part 1b","short":"P1b","start":487,"len":181}]},{"name":"Part 2","short":"P2","start":669,"len":239}]},
+    {"name":"Paragraph 2","short":"P2","start":356,"len":552,"slices":[{"name":"Part 1","short":"P1","start":356,"len":130},{"name":"Part 2","short":"P2","start":487,"len":181},{"name":"Part 3","short":"P3","start":669,"len":239}]},
     {"name":"Paragraph 3","short":"P3","start":910,"len":542,"slices":[{"name":"Part 1","short":"P1","start":910,"len":211},{"name":"Part 2","short":"P2","start":1122,"len":112},{"name":"Part 3","short":"P3","start":1235,"len":217}]},
     {"name":"Paragraph 4","short":"P4","start":1454,"len":483,"slices":[{"name":"Part 1","short":"P1","start":1454,"len":303},{"name":"Part 2","short":"P2","start":1758,"len":179}]},
     {"name":"Paragraph 5","short":"P5","start":1939,"len":352}

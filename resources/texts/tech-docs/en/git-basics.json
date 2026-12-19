@@ -11,7 +11,7 @@
     {"name":"Paragraph 1","short":"P1","start":0,"len":265},
     {"name":"Paragraph 2","short":"P2","start":267,"len":341},
     {"name":"Paragraph 3","short":"P3","start":610,"len":473},
-    {"name":"Paragraph 4","short":"P4","start":1085,"len":600,"slices":[{"name":"Part 1","short":"P1","start":1085,"len":268,"slices":[{"name":"Part 1a","short":"P1a","start":1085,"len":94},{"name":"Part 1b","short":"P1b","start":1180,"len":173}]},{"name":"Part 2","short":"P2","start":1354,"len":331}]},
+    {"name":"Paragraph 4","short":"P4","start":1085,"len":600,"slices":[{"name":"Part 1","short":"P1","start":1085,"len":94},{"name":"Part 2","short":"P2","start":1180,"len":173},{"name":"Part 3","short":"P3","start":1354,"len":331}]},
     {"name":"Paragraph 5","short":"P5","start":1687,"len":538}
   ]
 }

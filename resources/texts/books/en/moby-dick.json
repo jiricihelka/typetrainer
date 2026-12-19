@@ -9,7 +9,7 @@
   "category": "books",
   "tags": ["novel", "excerpt", "adventure", "whale"],
   "slices": [
-    {"name":"Paragraph 1","short":"P1","start":0,"len":1113,"slices":[{"name":"Part 1","short":"P1","start":0,"len":305},{"name":"Part 2","short":"P2","start":306,"len":495},{"name":"Part 3","short":"P3","start":802,"len":311,"slices":[{"name":"Part 3a","short":"P3a","start":802,"len":173},{"name":"Part 3b","short":"P3b","start":976,"len":137}]}]},
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1113,"slices":[{"name":"Part 1","short":"P1","start":0,"len":305},{"name":"Part 2","short":"P2","start":306,"len":495},{"name":"Part 3","short":"P3","start":802,"len":173},{"name":"Part 4","short":"P4","start":976,"len":137}]},
     {"name":"Paragraph 2","short":"P2","start":1115,"len":389,"slices":[{"name":"Part 1","short":"P1","start":1115,"len":191},{"name":"Part 2","short":"P2","start":1307,"len":197}]},
     {"name":"Paragraph 3","short":"P3","start":1506,"len":667,"slices":[{"name":"Part 1","short":"P1","start":1506,"len":275},{"name":"Part 2","short":"P2","start":1782,"len":200},{"name":"Part 3","short":"P3","start":1983,"len":190}]},
     {"name":"Paragraph 4","short":"P4","start":2175,"len":598,"slices":[{"name":"Part 1","short":"P1","start":2175,"len":236},{"name":"Part 2","short":"P2","start":2412,"len":361}]}
