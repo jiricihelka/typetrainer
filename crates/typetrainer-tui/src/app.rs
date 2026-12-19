@@ -128,7 +128,7 @@ pub enum Hit {
     Run(usize),
     /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
-    /// One of the sidebar's browser tabs (round 6): switch the list it
+    /// One of the sidebar's tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
     /// The run menu's item `n` while the menu is up.
@@ -158,9 +158,9 @@ pub enum SidebarTab {
 }
 
 impl SidebarTab {
-    /// The tab's word in the browser tab row and the navigation bar
-    /// (both labels are seven columns wide, which the row's hit-test
-    /// uses).
+    /// The tab's word in the panel's border tabs and the navigation bar
+    /// (both labels are seven columns wide, which the border's
+    /// hit-test uses).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -1501,15 +1501,19 @@ impl App {
     /// Lang tab a language steps into by type at its root; on by type a
     /// kind or language row descends one level, a text row opens its
     /// page; on the page a slice row opens the plain view of that slice.
-    /// Selecting is part of opening — the row is highlighted before it
-    /// acts.
+    /// The root `all` row goes the other way: it steps one level back up
+    /// (owner, 2026-12-19: "Alt+Enter should also go one category up, if
+    /// the root is selected"). Selecting is part of opening — the row is
+    /// highlighted before it acts.
     fn open_selector_row(&mut self, row: usize) {
         self.set_selector_selected(row);
         let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
             return;
         };
         match kind {
-            SelectorRow::All => {}
+            SelectorRow::All => {
+                self.sidebar_back();
+            }
             SelectorRow::Kind(kind) => {
                 // Descend: the kind's languages, deeper rows fresh.
                 self.stats_type.kind = Some(kind);
@@ -1550,7 +1554,22 @@ impl App {
         }
     }
 
-    /// Step into the by-type tab (the Lang tab's `Alt+→`/`l` and opening
+    /// Switch the sidebar to `tab` (a click on its tab in the border, or
+    /// `Alt+←/→`, round 5 revised by the owner 2026-12-19: the chords
+    /// *only* switch tabs now, the chain walks on plain `←/→`): a text
+    /// page belongs to the old list, so it closes first.
+    fn select_tab(&mut self, tab: SidebarTab) {
+        if self.sidebar_tab == tab {
+            return;
+        }
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.sidebar_tab = tab;
+        self.stats_selected = 0;
+    }
+
+    /// Step into the by-type tab (the Lang tab's plain `→`/`l` and opening
     /// a language row): the tab keeps whatever chain it left behind, and
     /// the Lang tab's language is *not* carried over as a scope (owner,
     /// round 6).
@@ -1669,17 +1688,7 @@ impl App {
         }
         match hit {
             Hit::Crumb(i) => self.goto_crumb(i),
-            Hit::Tab(tab) => {
-                // The strip switches the sidebar's list; a text page
-                // belongs to the old list, so it closes first.
-                if self.sidebar_tab != tab {
-                    if self.stats_page().is_some() {
-                        self.close_text_page();
-                    }
-                    self.sidebar_tab = tab;
-                    self.stats_selected = 0;
-                }
-            }
+            Hit::Tab(tab) => self.select_tab(tab),
             Hit::Selector(row) => {
                 // A click highlights the row it lands on before acting,
                 // so the tab switch or page it opens shows the trail.
@@ -1757,13 +1766,13 @@ impl App {
 
     /// The sidebar's `Alt` chords (plan round 5, owner: "`Alt+Left Right`
     /// swiches betwen them, `Alt+Up Downt` scrools them, `Alt+Enter`
-    /// opens selected row"): tabs, rows, open.
+    /// opens selected row"; revised 2026-12-19: Left/Right *only* switch
+    /// tabs, and Enter on the root `all` row steps one level up): tabs,
+    /// rows, open.
     fn on_sidebar_alt(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Left => {
-                self.sidebar_back();
-            }
-            KeyCode::Right => self.sidebar_forward(),
+            KeyCode::Left => self.select_tab(SidebarTab::Lang),
+            KeyCode::Right => self.select_tab(SidebarTab::Type),
             KeyCode::Up => self.move_selector_row(1, false),
             KeyCode::Down => self.move_selector_row(1, true),
             KeyCode::PageUp => self.move_selector_row(10, false),

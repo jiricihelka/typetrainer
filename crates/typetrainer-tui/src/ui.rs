@@ -942,26 +942,6 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
         _ => {
             frame.render_widget(headline_panel(app), rects.headline);
             frame.render_widget(selector_panel(app, rects.languages.height), rects.languages);
-            // Browser tabs (round 7): the labels ride the row above the
-            // panel, then the border under the active tab is notched to
-            // the same fill, so the tab reads as part of the pane.
-            frame.render_widget(Paragraph::new(tab_strip(app)), rects.tabs);
-            let off = u16::try_from(if app.tab_in_view() == SidebarTab::Type {
-                TAB_COLS + 1
-            } else {
-                0
-            })
-            .unwrap_or(0);
-            tab_notch(
-                frame,
-                Rect {
-                    x: rects.tabs.x + off,
-                    y: rects.languages.y,
-                    width: u16::try_from(TAB_COLS).unwrap_or(0).min(rects.tabs.width),
-                    height: 1,
-                },
-                app.theme.rule_fill(),
-            );
             render_year_chart(frame, app, rects.chart);
             frame.render_widget(
                 runs_panel(app, rects.runs.height, rects.runs.width),
@@ -1013,9 +993,6 @@ struct StatsRects {
     body: Rect,
     /// The clickable escape stack, one line above the footer.
     crumbs: Rect,
-    /// The browser tab row, directly above the selector panel (round 7,
-    /// owner: "like browser tabs").
-    tabs: Rect,
     /// The selector column, left: languages at the root, the level below
     /// in the drill-down.
     languages: Rect,
@@ -1034,19 +1011,14 @@ fn stats_layout(area: Rect) -> StatsRects {
     let [headline, rest] =
         Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
     let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
-    let [left, right] =
+    let [languages, right] =
         Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
-    // The browser tab row rides above the sidebar panel; the right
-    // column keeps the full body height (round 7).
-    let [tabs, languages] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).areas(left);
     let [chart, runs] =
         Layout::vertical([Constraint::Percentage(55), Constraint::Min(3)]).areas(right);
     StatsRects {
         headline,
         body,
         crumbs,
-        tabs,
         languages,
         chart,
         runs,
@@ -1322,10 +1294,12 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
         }
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
         Some(Layer::Text { .. }) | None => {
-            // The browser tab row above the panel answers first: its
-            // press belongs to the tab whose cell it lands on.
-            if at.1 == rects.tabs.y && (rects.tabs.x..rects.tabs.right()).contains(&at.0) {
-                return strip_tab_at(usize::from(at.0 - rects.tabs.x));
+            // The panel's top border carries the tabs: a press on its
+            // first columns belongs to the tab whose cell it lands on,
+            // one anywhere else on the line answers to nothing.
+            if at.1 == rects.languages.y {
+                let col = usize::from(at.0).wrapping_sub(usize::from(rects.languages.x) + 1);
+                return strip_tab_at(col);
             }
             if let Some(row) = row_in(rects.languages, at) {
                 // The rows are the list's window, so the hit adds the
@@ -1361,14 +1335,14 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     }
 }
 
-/// Which tab the tab-row column `col` (relative to the row's left edge,
-/// flush with the panel's outer border) names: a nine-column cell, one
-/// column of gap, the second cell — the empty tail of the row answers
-/// to nothing.
+/// Which tab the top-border column `col` (relative to the panel's first
+/// inner column, where its title begins) names: a nine-column cell, a
+/// three-column ` │ ` separator, the second cell — the bare border
+/// beyond them answers to nothing.
 fn strip_tab_at(col: usize) -> Hit {
     if col < TAB_COLS {
         Hit::Tab(SidebarTab::Lang)
-    } else if (TAB_COLS + 1..2 * TAB_COLS + 1).contains(&col) {
+    } else if (TAB_COLS + 3..2 * TAB_COLS + 3).contains(&col) {
         Hit::Tab(SidebarTab::Type)
     } else {
         Hit::Nothing
@@ -1505,19 +1479,18 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     Paragraph::new(Line::from(trail))
 }
 
-/// One browser tab's hit cell: two mark columns plus the seven-column
+/// One sidebar tab's hit cell: two mark columns plus the seven-column
 /// label — both tab labels are exactly seven letters, which is what
 /// lets [`strip_tab_at`] hardcode this geometry.
 const TAB_COLS: usize = 9;
 
-/// The browser tab row above the sidebar panel (round 7, owner: "the by
-/// language and by text tabs should be in the middle border of the
-/// window - like browser tabs"): the labels sit on their own line flush
-/// with the frame's edge, the active one bold ink over the rule's grey
-/// — the same fill as the notch in the border under it ([`tab_notch`]),
-/// so tab and pane read as one piece. Inactive tabs stay quiet, and the
-/// `▸` mark keeps the active one distinguishable in a monochrome
-/// terminal. The row is clickable: [`stats_hit`] resolves a press to a
+/// The sidebar's tabs, set into the panel's top border (owner, round 7
+/// revision: "Just put it inside the top border and highligh the used
+/// one with color/bold"): `▸ by lang │ by type`, the active tab the
+/// accent colour in bold, the quiet one grey; the `▸` mark keeps the
+/// choice readable in a monochrome terminal. A `│` separates them on
+/// the border line itself — the panel needs no row of its own for the
+/// tabs. The border is clickable: [`stats_hit`] resolves a press to a
 /// [`Hit::Tab`].
 fn tab_strip(app: &App) -> Line<'static> {
     let th = &app.theme;
@@ -1525,34 +1498,17 @@ fn tab_strip(app: &App) -> Line<'static> {
     let mut spans = Vec::new();
     for (i, tab) in [SidebarTab::Lang, SidebarTab::Type].into_iter().enumerate() {
         if i > 0 {
-            spans.push(Span::raw(" "));
+            spans.push(Span::styled(" │ ", th.muted()));
         }
         let mark = if tab == active { "▸ " } else { "  " };
         let ink = if tab == active {
-            th.text().patch(th.rule_fill()).add_modifier(Modifier::BOLD)
+            th.accent().add_modifier(Modifier::BOLD)
         } else {
             th.muted()
         };
         spans.push(Span::styled(format!("{mark}{}", tab.label()), ink));
     }
     Line::from(spans)
-}
-
-/// Paint the browser's notch: the panel's border cells under the active
-/// tab become plain fill, so the tab above joins the pane below it the
-/// way an opened browser tab dissolves into the page's frame.
-fn tab_notch(frame: &mut Frame, at: Rect, fill: Style) {
-    for x in at.left()..at.right() {
-        for y in at.top()..at.bottom() {
-            if let Some(cell) = frame
-                .buffer_mut()
-                .cell_mut(ratatui::layout::Position::new(x, y))
-            {
-                cell.set_symbol(" ");
-                cell.set_style(fill);
-            }
-        }
-    }
 }
 
 /// The sidebar column: the open tab's rows — languages on the Lang tab,
@@ -1569,9 +1525,9 @@ fn tab_notch(frame: &mut Frame, at: Rect, fill: Style) {
 /// owner: "Scrolling past the end should scroll the bar just like the
 /// row") — the window is computed here and re-computed by [`stats_hit`],
 /// which slices instead of scrolling a `Paragraph` so the two can never
-/// drift. The browser tabs that switch the list ride the row *above*
-/// the panel (round 7, [`tab_strip`]); the panel's title names the
-/// level and hugs the border's right end so the notch never clips it.
+/// drift. The tabs that switch the list are set into the panel's top
+/// border (round 7, [`tab_strip`]); the level title rides its bottom
+/// border, where the tabs can never crowd it out.
 fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
     // The 40-column panel has 38 inner columns: one for the mark, one
     // space, this label width, four for the count.
@@ -1618,8 +1574,11 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
             ])
         })
         .collect();
-    Paragraph::new(lines)
-        .block(panel(app).title(Line::from(selector_title(app)).alignment(Alignment::Right)))
+    Paragraph::new(lines).block(
+        panel(app)
+            .title(tab_strip(app))
+            .title_bottom(selector_title(app)),
+    )
 }
 
 /// The sidebar panel's title: where in the list you are — the Lang tab

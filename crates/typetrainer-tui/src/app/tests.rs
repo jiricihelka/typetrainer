@@ -1579,6 +1579,63 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
 }
 
 #[test]
+fn the_alt_arrows_only_switch_tabs_and_leave_the_chain_deep() {
+    // Owner, 2026-12-19: "Alt left right arrows should only switch the
+    // tab." The chain walks on plain keys; the chords just hop.
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("songs/en/love", 100, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("books/en/alice", 101, 30.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('l'));
+    press_alt(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(app.type_level(), 1, "the chain is one level deep");
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Lang,
+        "alt+left lands on by lang"
+    );
+    assert_eq!(app.type_level(), 1, "but the chain stayed deep");
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(app.sidebar_tab, SidebarTab::Type, "alt+right comes back");
+    assert_eq!(
+        app.crumbs(),
+        ["by type", "books"],
+        "to the very level it left"
+    );
+}
+
+#[test]
+fn opening_the_root_row_steps_one_category_up() {
+    // Owner, 2026-12-19: "Alt enter should also go one category up, if
+    // the root is selected."
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("songs/en/love", 100, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("books/en/alice", 101, 30.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('l'));
+    press_alt(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(app.type_level(), 1);
+    assert_eq!(scope_of(&app), "books", "`all` names its kind's scope");
+    press_alt(&mut app, KeyCode::Enter);
+    assert_eq!(app.type_level(), 0, "alt+enter on the root steps up");
+    // At the chain's root the root row backs out to the Lang tab —
+    // `Home` first, since the level remembers the kind row it left.
+    press_alt(&mut app, KeyCode::Home);
+    press_alt(&mut app, KeyCode::Enter);
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "one more steps out");
+    // And on the Lang tab's own `all` row there is nothing above.
+    press_alt(&mut app, KeyCode::Enter);
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "which is a no-op");
+}
+
+#[test]
 fn the_slice_scope_keeps_the_runs_that_overlap_it() {
     let mut app = app();
     let mut within = stored_attempt("books/en/one", 1_000, 40.0, Vec::new());

@@ -4,8 +4,8 @@
 # A prose run (a stanza of The Tyger) and a code run (a timed run at the
 # head of a shell script) give the by-lang tab two languages and the
 # kinds below `by type` two rows of their own. The tape opens the stats
-# tab on the Lang tab, steps into by type with `l` — its browser tabs on
-# the row above the sidebar, the log's kinds below — menus the prose
+# tab on the Lang tab, steps into by type with `l` — its tabs inside
+# the sidebar's top border, the log's kinds below — menus the prose
 # run, jumps to the text's page via "text info" (which fills the chain:
 # by type > poetry > en), and
 # ends on the full-screen slice view. The Alt chords that drive the
@@ -54,8 +54,8 @@ Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# The Lang tab: browser tabs ride the row above the sidebar (`▸ by lang
-#   by type`, the active one notching the border), `all` and one row
+# The Lang tab: its tabs sit inside the sidebar's top border (`▸ by
+# lang │ by type`, the active tab bold in the accent), `all` and one row
 # per language, most-run first, the run counts flush in one right
 # column.
 Screenshot "target/screenshots/14-lang.png"

@@ -76,10 +76,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
   tab renamed `by type`, stepping down kinds ▸ languages ▸ texts
   (`TypeNav` chain with a remembered row per level, crumbs/location
   over the chain, info jumps fill it from the run's id, entering is
-  unscoped); round 7 — the tabs became browser tabs: a clickable row
-  above the sidebar panel, the active one filled with the rule grey and
-  notching the panel border under it (`Theme::rule_fill`, `tab_notch`,
-  title right-aligned), hit-test and wheel moved with it —
+  unscoped); round 7 — the tabs set inside the sidebar panel's top
+  border (`▸ by lang │ by type`, active tab bold in the accent, the
+  border row clickable, the level title moved to the bottom border;
+  `rule_fill`/`tab_notch` from the first cut rejected by the owner and
+  removed), Alt+←/→ only switch tabs, and Alt+Enter on the root `all`
+  row steps one category up —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays

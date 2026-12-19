@@ -750,7 +750,7 @@ keep their round-6 behaviour — only the strip's home moves.
 
 | # | milestone | status |
 |---|---|---|
-| 17 | browser tabs above the sidebar panel: tab row + border notch + right-aligned title, hit + wheel move; tests, docs, tape, gate | implemented 2026-12-19 |
+| 17 | tabs inside the sidebar's top border (revised — the notch cut above the panel was rejected), active tab bold in the accent, hit + wheel move; tests, docs, tape, gate | implemented 2026-12-19 |
 
 **Design.**
 
@@ -787,3 +787,25 @@ the inactive one; the title sits right-aligned; clicks map at (5,5)
 Lang / (14,5) Type with the gap Nothing; the scroll + wheel tests carry
 over. Docs (`doc/stats-tab.md`, `doc/architecture.md`), tape 14's
 comments, PNGs re-recorded and reviewed, full gate.
+
+**Revision (owner, 2026-12-19).** "This looks ugly. Just put it inside
+the top border and highligh the used one with color/bold." The tab row
+and the notch died with it:
+
+- `tab_strip` becomes the panel's *top border title* (`Block::title`):
+  `▸ by lang │ by type` set into the border line itself; active =
+  **accent + bold**, quiet = `muted`, `▸` kept for monochrome. The
+  level title (`selector_title`) moves to the border's *bottom*
+  (`title_bottom`, ratatui 0.30 has no `Title` struct), where the tabs
+  cannot crowd it out.
+- `StatsRects.tabs` is gone — the panel spans the full body again, the
+  list keeps its row, window = `list_window(len, height − 2, sel)`,
+  and `stats_wheel` needed no change (`row_in` already excludes the
+  borders). `Theme::rule_fill` and `tab_notch` deleted.
+- Hit: a press on the panel's top border row maps by column from its
+  first inner cell (`x − (languages.x + 1)`, wrapping so the corner
+  answers Nothing): `0..8` Lang, `9..11` the ` │ ` Nothing, `12..20`
+  Type.
+- Tests: border geometry (tabs y5, list rows y6), accent/muted cells,
+  strip strings `▸ by lang │   by type`, clicks (5,5)/(14,5) with
+  (11,5)/(30,5)/(0,5) Nothing.

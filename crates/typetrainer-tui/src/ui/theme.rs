@@ -221,13 +221,6 @@ impl Theme {
         Style::new().fg(self.rule.at(self.depth))
     }
 
-    /// The rule colour as a *fill*: the background a browser tab is cut
-    /// from, and the notch it punches in the panel border below it.
-    #[must_use]
-    pub fn rule_fill(&self) -> Style {
-        Style::new().bg(self.rule().fg.unwrap_or(Color::DarkGray))
-    }
-
     /// The filled part of a bar or gauge (the same ink as [`Theme::accent`],
     /// kept as its own role so a bar can be retuned without moving focus).
     #[must_use]

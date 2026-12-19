@@ -141,11 +141,6 @@ fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
     buf[(x, y)].style().fg
 }
 
-/// The background a cell was painted with.
-fn bg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
-    buf[(x, y)].style().bg
-}
-
 #[test]
 fn every_token_in_the_palette_survives_both_depths() {
     // The fallback is part of the design: the same roles have to be drawn on a
@@ -1314,17 +1309,17 @@ fn the_selector_counts_stand_in_one_right_aligned_column() {
     // 32, and the count flush with the right edge — so every count's
     // last digit sits on the same column (round 4).
     assert_eq!(
-        buf[(38, 7)].symbol(),
+        buf[(38, 6)].symbol(),
         "2",
         "the `all` row's 32 ends at the panel's right edge"
     );
-    assert_eq!(buf[(37, 7)].symbol(), "3");
+    assert_eq!(buf[(37, 6)].symbol(), "3");
     assert_eq!(
-        buf[(38, 9)].symbol(),
+        buf[(38, 8)].symbol(),
         "1",
         "the `cs` row's single digit shares the column"
     );
-    assert_eq!(buf[(37, 9)].symbol(), " ", "and nothing spills to its left");
+    assert_eq!(buf[(37, 8)].symbol(), " ", "and nothing spills to its left");
 }
 
 #[test]
@@ -1438,51 +1433,41 @@ fn the_sidebar_rows_wear_the_runs_table_hues() {
     let mut app = stats_app();
     app.theme = Theme::at(Depth::Truecolour);
     let buf = buffer(&app, 100, 26);
-    let rule = app.theme.rule_fill().bg;
-    // The browser tabs ride the row above the panel (y 5): the active
-    // one bold ink over the rule's grey fill, the quiet one grey, and
-    // the panel's border (y 6) notched to the same fill under the
-    // active tab (round 7). The list starts at y 7: the `all` row under
-    // the accent, the languages in the table's tag sage (round 5),
-    // counts quiet grey.
-    assert_eq!(fg(&buf, 3, 5), app.theme.text().fg, "the active tab");
+    // The tabs are set into the panel's top border (y 5): the active
+    // one accent in bold, the quiet one grey (round 7, owner: "put it
+    // inside the top border and highligh the used one with
+    // color/bold"). The list starts right under the border at y 6: the
+    // `all` row under the accent, the languages in the table's tag
+    // sage (round 5), counts quiet grey.
     assert_eq!(
-        bg(&buf, 3, 5),
-        rule,
-        "the active tab cut from the rule's grey"
+        fg(&buf, 3, 5),
+        app.theme.accent().fg,
+        "the active tab glows in the accent"
     );
     assert_eq!(fg(&buf, 13, 5), app.theme.muted().fg, "the quiet tab");
-    assert_eq!(
-        bg(&buf, 3, 6),
-        rule,
-        "the notch melts the border into the tab"
-    );
-    assert_eq!(buf[(3, 6)].symbol(), " ", "and erases its glyph");
-    assert_eq!(
-        fg(&buf, 13, 6),
-        app.theme.rule().fg,
-        "under the quiet tab the border stays whole"
-    );
-    assert_eq!(fg(&buf, 3, 7), app.theme.accent().fg, "the `all` row");
-    assert_eq!(fg(&buf, 3, 8), app.theme.table_tag().fg, "a language row");
-    assert_eq!(fg(&buf, 38, 7), app.theme.muted().fg, "the counts");
+    assert_eq!(fg(&buf, 3, 6), app.theme.accent().fg, "the `all` row");
+    assert_eq!(fg(&buf, 3, 7), app.theme.table_tag().fg, "a language row");
+    assert_eq!(fg(&buf, 38, 6), app.theme.muted().fg, "the counts");
     // The text page: the text row in plain ink, its slices in rose, and
-    // the notch walks over to the by-type tab the page belongs to.
+    // the highlight walks over to the by-type tab the page belongs to.
     app.nav.push(Layer::Text {
         id: "books/en/t".to_owned(),
         entry: 0,
     });
     let buf = buffer(&app, 100, 26);
-    assert_eq!(bg(&buf, 13, 6), rule, "the notch follows the active tab");
-    assert_eq!(buf[(13, 6)].symbol(), " ", "as an erased border");
-    assert_eq!(fg(&buf, 3, 7), app.theme.text().fg, "the text row");
-    assert_eq!(fg(&buf, 3, 8), app.theme.table_slice().fg, "a slice row");
+    assert_eq!(
+        fg(&buf, 13, 5),
+        app.theme.accent().fg,
+        "the active tab follows the page's list"
+    );
+    assert_eq!(fg(&buf, 3, 6), app.theme.text().fg, "the text row");
+    assert_eq!(fg(&buf, 3, 7), app.theme.table_slice().fg, "a slice row");
     // By type's kind rows wear the tag sage like the languages do.
     let mut app = stats_app();
     app.theme = Theme::at(Depth::Truecolour);
     app.sidebar_tab = SidebarTab::Type;
     let buf = buffer(&app, 100, 26);
-    assert_eq!(fg(&buf, 3, 8), app.theme.table_tag().fg, "a kind row");
+    assert_eq!(fg(&buf, 3, 7), app.theme.table_tag().fg, "a kind row");
 }
 
 #[test]
@@ -1613,7 +1598,7 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
     assert_eq!(
         stats_hit(&app, area, (5, 5)),
         Hit::Tab(SidebarTab::Lang),
-        "the tab row's first cell is the lang tab"
+        "the border's first cell is the lang tab"
     );
     assert_eq!(
         stats_hit(&app, area, (14, 5)),
@@ -1621,17 +1606,22 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
         "and its second cell opens by type"
     );
     assert_eq!(
-        stats_hit(&app, area, (9, 5)),
+        stats_hit(&app, area, (11, 5)),
         Hit::Nothing,
-        "the column between the tabs answers to nothing"
+        "the separator between the tabs answers to nothing"
     );
     assert_eq!(
         stats_hit(&app, area, (30, 5)),
         Hit::Nothing,
-        "nor does the empty tail of the tab row"
+        "nor does the bare border beyond the tabs"
     );
-    assert_eq!(stats_hit(&app, area, (5, 7)), Hit::Selector(0));
-    assert_eq!(stats_hit(&app, area, (5, 9)), Hit::Selector(2));
+    assert_eq!(
+        stats_hit(&app, area, (0, 5)),
+        Hit::Nothing,
+        "not even the corner"
+    );
+    assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Selector(0));
+    assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Selector(2));
     assert_eq!(stats_hit(&app, area, (45, 17)), Hit::Run(0));
     assert_eq!(stats_hit(&app, area, (45, 19)), Hit::Run(2));
     assert_eq!(
@@ -1656,15 +1646,15 @@ fn the_strip_shows_both_tabs_and_a_press_switches_them() {
     let mut app = stats_app();
     let screen = render(&app);
     assert!(
-        screen.contains("▸ by lang   by type"),
-        "the tab row rides above the sidebar, the active tab marked:\n{screen}"
+        screen.contains("▸ by lang │   by type"),
+        "the tabs sit in the sidebar's top border, the active tab marked:\n{screen}"
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     app.on_hit(stats_hit(&app, area, (14, 5)));
     assert_eq!(app.sidebar_tab, SidebarTab::Type, "a press opens by type");
     let screen = render(&app);
     assert!(
-        screen.contains("by lang ▸ by type"),
+        screen.contains("by lang │ ▸ by type"),
         "the mark moved with the tab:\n{screen}"
     );
     // A text page belongs to the list that was open, so switching
@@ -1711,7 +1701,7 @@ fn the_sidebar_list_scrolls_like_the_run_list_when_it_overflows() {
     // A press on a drawn row means the row the window shows there, not
     // the list's own row at that index.
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
-    let Hit::Selector(row) = stats_hit(&app, area, (5, 7)) else {
+    let Hit::Selector(row) = stats_hit(&app, area, (5, 6)) else {
         panic!("the first list row must answer to a click");
     };
     assert!(row > 0, "the window skipped the rows above: {row}");
