@@ -15,11 +15,14 @@ scripted session and writes one PNG. It exists because the UI is a visual
 artifact: a `TestBackend` assertion can prove a string is on screen but not
 that the screen looks good, and this repo's agent can *look at* a PNG.
 
-The script builds first, then points `$XDG_DATA_HOME` at a wiped
-`target/screenshots/data` and exports it — VHS passes its own environment to
-the shell it runs, so the app writes its attempt log and `recommendation.json`
-there. A recording therefore never reads your real history and never appends
-junk to it, and the stats screen looks the same on every run.
+The script builds first, then gives **each tape its own wiped data dir**
+under `target/screenshots/data/<tape>` via `$XDG_DATA_HOME` — VHS passes its
+own environment to the shell it runs, so the app writes its attempt log and
+`recommendation.json` there. A recording therefore never reads your real
+history, never appends junk to it, and never sees another tape's runs: every
+PNG is reproducible on its own. Tapes are independent and render
+**concurrently** — one per core by default, `JOBS=n` to throttle; a failing
+tape prints its VHS log and fails the script.
 
 ### The contract a tape obeys
 
@@ -80,5 +83,6 @@ junk to it, and the stats screen looks the same on every run.
 
 Copy a tape, change the `Run` line to the flags that reach the screen, drive
 to it with `Type`/key commands, add the `Screenshot` path, and look at the
-result. Name the file `NN-<screen>.tape`: the number is the order the script
-renders them in and roughly the order of a session.
+result. Name the file `NN-<screen>.tape`: the number is the order they are
+listed in and roughly the order of a session — tapes must not depend on each
+other, they render in parallel with their own data dirs.

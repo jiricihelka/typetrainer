@@ -29,16 +29,31 @@ cargo build -p typetrainer-tui
     exit 1
 }
 
-# A data dir of its own, inherited by the shell VHS runs and therefore by the
-# app: the attempt log and recommendation.json both resolve under $XDG_DATA_HOME,
-# so a recording neither reads real history nor appends junk to it. Wiped on
-# every run, which is what makes the stats screen reproducible.
+# A data dir of its own per tape, inherited by the shell VHS runs and
+# therefore by the app: the attempt log and recommendation.json both resolve
+# under $XDG_DATA_HOME, so a recording neither reads real history nor appends
+# junk to it. Wiped on every run, and separate per tape, so the tapes never
+# see each other's runs — which is what makes them renderable in parallel
+# and every PNG reproducible on its own.
 rm -rf "$DATA"
 mkdir -p "$OUT" "$DATA"
-export XDG_DATA_HOME="$DATA"
 
-for tape in tools/tapes/*.tape; do
-    vhs --quiet "$tape"
-done
+# The tapes are independent, the box has cores, so render them
+# concurrently — one per core by default, override with `JOBS=n`. A failed
+# tape prints its VHS log; any failure fails the script (xargs exits 123).
+JOBS=${JOBS:-$(nproc)}
+export DATA OUT
+ls tools/tapes/*.tape | xargs -P "$JOBS" -n1 sh -c '
+    tape=$1
+    name=$(basename "$tape" .tape)
+    log=$OUT/log-$name.txt
+    mkdir -p "$DATA/$name"
+    if ! XDG_DATA_HOME="$DATA/$name" vhs --quiet "$tape" >"$log" 2>&1; then
+        echo "FAILED $tape:" >&2
+        cat "$log" >&2
+        exit 1
+    fi
+    rm -f "$log"
+' _
 
 ls -1 "$OUT"/*.png
