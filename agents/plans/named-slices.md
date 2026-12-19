@@ -21,7 +21,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M1 | core: `SliceNode` tree in `Metadata` + `build_entry` validation; tree-bound candidate generation (nodes + contiguous sibling joins, budget rules, implicit whole-text fallback) | done |
 | M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | done |
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | done |
-| M4 | corpus: seed tool + hand-named slice trees for all 103 texts, per-category commits, corpus validation test | planned |
+| M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | planned |
 
 ## Context
@@ -200,8 +200,12 @@ under M4) rather than a new dependency.
       grazes. Verified: 207 tui tests (5 new: tree list+sort, partial
       scope, slice cell, sidebar names+dash, tree indent), clippy
       `-D warnings` clean, `fmt --check` clean.
-- [ ] M4: seed example, per-category hand-naming, guard test; verify:
-      `cargo test` corpus test over all 103 texts.
+- [x] M4: `seed-slices` example (paragraph ranges, song repeat-group
+      choruses, book sentence-aligned `Part` branches, code banners);
+      seeded all 108 texts (= 103 `.txt` + 5 code files), hand-named
+      the algorithm trees, loader guard test over the embedded corpus.
+      Verified: `every_seed_text_ships_a_named_slice_tree`, seed tool
+      idempotent under `--force`, all cuts non-padded.
 - [ ] M5: title, docs, tape + PNG review, `nix flake check` + backlog
       note; leave branch for review.
 
