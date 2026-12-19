@@ -8,12 +8,12 @@
   "category": "algorithms",
   "tags": ["search", "arrays"],
   "slices": [
-    {"name":"Iterative binary search over a sorted list","start":0,"len":46},
-    {"name":"Part 2","start":48,"len":134},
-    {"name":"Part 3","start":185,"len":103},
-    {"name":"Part 4","start":294,"len":425},
-    {"name":"Part 5","start":722,"len":107},
-    {"name":"Part 6","start":835,"len":282},
-    {"name":"Part 7","start":1120,"len":400}
+    {"name":"Docstring: intro","start":0,"len":46},
+    {"name":"Docstring: invariants","start":48,"len":134},
+    {"name":"binary_search doc","start":185,"len":103},
+    {"name":"binary_search loop","start":294,"len":425},
+    {"name":"bisect_left doc","start":722,"len":107},
+    {"name":"bisect_left loop","start":835,"len":282},
+    {"name":"Self-tests","start":1120,"len":400}
   ]
 }

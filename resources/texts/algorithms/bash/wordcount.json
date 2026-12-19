@@ -8,9 +8,9 @@
   "category": "algorithms",
   "tags": ["shell", "text processing"],
   "slices": [
-    {"name":"wordcount.sh -- rank the words on standard input","start":0,"len":331},
-    {"name":"Part 2","start":333,"len":7},
-    {"name":"Part 3","start":342,"len":14},
-    {"name":"Part 4","start":358,"len":146}
+    {"name":"Header comment","start":0,"len":331},
+    {"name":"Strict mode","start":333,"len":7},
+    {"name":"Read arguments","start":342,"len":14},
+    {"name":"The pipeline","start":358,"len":146}
   ]
 }

@@ -8,8 +8,8 @@
   "category": "algorithms",
   "tags": ["sorting"],
   "slices": [
-    {"name":"A textbook quicksort, sorting a mutable slice in","start":0,"len":59},
-    {"name":"Sorts `values` in place, rearranging around a","start":61,"len":334},
-    {"name":"Rearranges the slice around its last element and","start":397,"len":460}
+    {"name":"Module docs","start":0,"len":59},
+    {"name":"quicksort","start":61,"len":334},
+    {"name":"partition","start":397,"len":460}
   ]
 }

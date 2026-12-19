@@ -8,18 +8,18 @@
   "category": "algorithms",
   "tags": ["data structures", "memory"],
   "slices": [
-    {"name":"A singly linked list of integers: push, remove","start":0,"len":59},
-    {"name":"Part 2","start":61,"len":58},
-    {"name":"Part 3","start":121,"len":67},
-    {"name":"Part 4","start":190,"len":56},
-    {"name":"Part 5","start":248,"len":70},
-    {"name":"Part 6","start":320,"len":216},
-    {"name":"Remove the first node holding `value`. The trick","start":538,"len":484},
-    {"name":"Part 8","start":1024,"len":188},
-    {"name":"Part 9","start":1214,"len":47},
-    {"name":"Part 10","start":1267,"len":104},
-    {"name":"Part 11","start":1377,"len":95},
-    {"name":"Part 12","start":1478,"len":131},
-    {"name":"Part 13","start":1615,"len":30}
+    {"name":"Header comment","start":0,"len":59},
+    {"name":"Includes","start":61,"len":58},
+    {"name":"Node type","start":121,"len":67},
+    {"name":"List type","start":190,"len":56},
+    {"name":"list_init","start":248,"len":70},
+    {"name":"list_push","start":320,"len":216},
+    {"name":"list_remove","start":538,"len":484},
+    {"name":"list_free","start":1024,"len":188},
+    {"name":"main: init","start":1214,"len":47},
+    {"name":"main: push five","start":1267,"len":104},
+    {"name":"main: remove 30","start":1377,"len":95},
+    {"name":"main: print list","start":1478,"len":131},
+    {"name":"main: free","start":1615,"len":30}
   ]
 }
