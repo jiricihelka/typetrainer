@@ -25,6 +25,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
 | M6 | short: `short` label on slice nodes (optional, validated ≤ 12, name fallback), runs-table slice column prints shorts, seeder rules + hand-checked algorithm shorts, corpus + docs refreshed | done |
 | M7 | viewer: `s` in the text browser toggles the slice map — `── Verse 1 ──` marker rules over each node, every second node banded, the viewed node highlighted | done |
+| M8 | viewer: `s` cycles four map states — off → markings → colours → both; band shading retires for a recursive palette (sibling hues darken with nesting, the viewed slice reads bold) | planned |
 
 ## Context
 
@@ -239,6 +240,46 @@ ranges actually sit in the text.
   `stats tab` note line. Docs: `stats-tab.md` viewer paragraph, tape
   `16-viewer` (a stored run → text page → View Text → `s` shot;
   View Slice highlight shot), `16-*.png`.
+
+### Viewer map states (M8, owner scope 2026-12-19)
+
+The M7 boolean toggle becomes a four-state cycle: **off → markings →
+colours → both → off**. The band shading **retires** — its separating
+job is taken by the palette, and three layers at once read as noise.
+
+- `Layer::Viewer.show_slices: bool` becomes `map: SliceMap` — a new
+  `pub enum SliceMap { Off, Markings, Colours, Both }` beside `Layer`
+  (`Copy + Eq`), with `next()` for the cycle and `label()` for the
+  footer. *View Text* opens `Off`, *View Slice* opens `Both` (the M7
+  default). `s` (tree present, as before) advances the cycle; the
+  footer hint names the state `s` will switch **to** (`s — marks`,
+  …, `s — off`).
+- **colours** — a recursive palette: `Theme::slice_ink(depth, sibling)`.
+  Siblings take successive hues from the existing `TINTS` ring (eight
+  hues, eight distinct ANSI names); nesting recurses the ring — at
+  truecolour by blending the hue toward the faint ink (each level keeps
+  78 % of the parent's colour, so a child is never its parent's
+  colour), at the fallback depth by starting the ring one step further
+  on. Siblings stay distinct at every level at both depths.
+- Attribution: the **deepest node containing a char** wears its hue
+  (children inside a parent override it); gap text keeps the reader's
+  own ink (plain, or muted outside a viewed slice). The viewed slice's
+  chars stay **bold** over their hue (owner call); the rest of the M7
+  highlight vocabulary (dimmed surroundings, accent rule) is untouched.
+- **markings** — the M7 marker rules alone; **both** — markers + hues.
+- Removed: `band_regions`, `pad_band`, the band tests — their coverage
+  returns as colour and cycle tests (`viewer_lines` takes the `SliceMap`;
+  the M7 tests walk the states). New tests: the four-state key cycle;
+  nested children darker than their parent (CHAPTER fixture); the
+  viewed slice bold in colours; palette siblings distinct at both
+  depths and depth shifts the colour.
+- Footer/help wording follows the cycle; `stats-tab.md`'s reader
+  paragraph rewritten for the four states. Tape `16-viewer` reworked:
+  the three map states over Fat Dracula (`16-marks`, `16-colors`,
+  `16-map` = both), the slice view opens `Both` (`16-slice`), and a new
+  timed run at the head of *Dorian Gray* whose `Part 1`/`Part 2`
+  children nest inside `Paragraph 2` proves the recursion on screen
+  (`16-nested.png`).
 
 ## Steps
 
