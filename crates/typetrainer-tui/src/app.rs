@@ -22,7 +22,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
-use crate::ui::short::{capitalize, lang_name, short_lang};
+use crate::ui::short::{kind_name, lang_name, tab_name};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -87,11 +87,6 @@ impl Screen {
     }
 }
 
-/// The Stats selector's first row: every language at once. Not a language
-/// segment, so it can never collide with a real one (`series::languages`
-/// buckets nameless ids under [`typetrainer_stats::series::NO_LANGUAGE`]).
-pub const ALL_LANG: &str = "all";
-
 /// One day / one year, in the seconds the attempt log stores.
 pub(crate) const DAY_SECS: i64 = 86_400;
 pub(crate) const YEAR_SECS: i64 = 365 * DAY_SECS;
@@ -122,7 +117,8 @@ fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     /// The sidebar column's row `n` of whichever tab or text page is in
-    /// view (`0` is [`ALL_LANG`] or the text's own row).
+    /// view (row `0` is the busiest entry, or the text's own row on a
+    /// page).
     Selector(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
@@ -148,7 +144,8 @@ pub enum Hit {
 /// row.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
-    /// The languages of the log, `all` first.
+    /// The languages of the log, most-run first (round 10 dropped the
+    /// `all` row — see [`StatsScope`]).
     #[default]
     Lang,
     /// The log stepped down: kinds, then a kind's languages, then those
@@ -170,19 +167,39 @@ impl SidebarTab {
     }
 }
 
-/// Where the by-type tab stands in its step-down chain (plan round 6,
-/// owner: "Texts should be split into text types and then languages").
-/// The level is derived from what is set: no kind lists the log's kinds,
-/// a kind lists that kind's languages, a kind and a language list their
-/// texts; an open text page sits above the whole chain. Each level
-/// remembers its own highlighted row.
+/// What the Stats view scopes to (round 11, owner: "Alt + arrow should
+/// never switch left sidebar tabs. Doing alt + left arrow on the root
+/// of the menu should bring you one step out with a single entry named
+/// 'all runs'"). While [`Self::Row`] the highlighted sidebar row names
+/// the scope; [`Self::AllRuns`] is one step *out* of the tab's root —
+/// the sidebar holds the single `all runs` entry and the lists show the
+/// whole log. `Alt+←` there is home; any row move or open steps back
+/// into the tab.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StatsScope {
+    /// The highlighted sidebar row names the scope.
+    #[default]
+    Row,
+    /// One step out of the tab: the single `all runs` entry, the whole
+    /// log in the lists and the headline.
+    AllRuns,
+}
+
+/// Where a sidebar tab stands in its step-down chain (plan round 6;
+/// round 10 mirrors it onto both tabs, owner: "the by language tab
+/// should be just the same as the by type, but the type and language
+/// are swapped"). By type steps kind ▸ language ▸ text, by lang
+/// language ▸ kind ▸ text; the level is derived from what is set — the
+/// count of descended fields — and both tabs reach their texts at the
+/// last level. An open text page sits above the whole chain, and each
+/// level remembers its own highlighted row.
 #[derive(Debug, Default, Clone)]
-pub struct TypeNav {
-    /// The descended kind (`None` at the root, listing kinds).
+pub struct ChainNav {
+    /// The descended kind (by type's first level, by lang's second).
     pub kind: Option<String>,
-    /// The descended language, always within [`TypeNav::kind`].
+    /// The descended language (by lang's first level, by type's second).
     pub lang: Option<String>,
-    /// Each level's remembered row: kinds, languages, texts.
+    /// Each level's remembered row, in the tab's own order.
     pub sel: [usize; 3],
 }
 
@@ -202,21 +219,23 @@ pub enum Layer {
         /// The highlighted row: `0` the text, `k` the `k`th slice.
         entry: usize,
     },
-    /// The run menu: an actions popup floating above one run. The run is
-    /// matched by id and timestamp, because the scoped list can re-sort
-    /// underneath the menu — a run that scrolled out retires the menu.
+    /// The interaction menu: an actions popup floating above the run or
+    /// the sidebar row it belongs to (round 10, owner: "Alt + enter
+    /// should open the interaction menu for the currently selected
+    /// element in the left bar"). A run is matched by id and timestamp,
+    /// because the scoped list can re-sort underneath the menu — a run
+    /// that scrolled out retires the menu.
     Menu {
-        /// The run's corpus id.
-        text_id: String,
-        /// The run's finish time — together with `text_id`, its identity.
-        finished_at: i64,
-        /// The highlighted item into [`MENU_ITEMS`].
+        /// What the popup is about, and the actions it offers.
+        target: MenuTarget,
+        /// The highlighted item into [`MenuTarget::items`].
         item: usize,
     },
     /// The keystroke replay (a leaf view; the stack keeps what opened it).
     Replay(Replay),
     /// The text shown plainly — all of it, or with the run's slice
-    /// highlighted (the run menu's "show text" / "show slice").
+    /// highlighted (the row menu's *View Text* / *View Slice*, or `o`
+    /// on a slice row).
     Viewer {
         /// The corpus id whose text is displayed.
         text_id: String,
@@ -233,32 +252,66 @@ pub enum Layer {
     },
 }
 
-/// The run menu's actions, in order (owner round 2: replay is *one* of
-/// them, next to the two info screens and the two plain views).
-pub const MENU_ITEMS: [&str; 5] = [
-    "replay",
-    "text info",
-    "slice info",
-    "show text",
-    "show slice",
-];
+/// The run menu's actions (round 10, owner: "The row interaction menu
+/// should have just options - Go to Text and Replay").
+pub const RUN_MENU_ITEMS: [&str; 2] = ["Go to Text", "Replay"];
 
-/// One row of the Stats sidebar — its shape follows the active tab: the
-/// Lang tab offers the log's languages, the Texts tab its texts, and a
-/// text page offers the text itself beside its practiced slices.
+/// What a [`Layer::Menu`] popup is about, and which actions it offers
+/// (round 10, owner: the sidebar rows get an interaction menu on
+/// `Alt+Enter` — a language or kind has *Open*, a text adds *View
+/// Text*, a slice has *View Slice*).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MenuTarget {
+    /// One run of the list, its identity as id plus finish time.
+    Run {
+        /// The run's corpus id.
+        text_id: String,
+        /// The run's finish time — together with `text_id`, its identity.
+        finished_at: i64,
+    },
+    /// The sidebar's highlighted row.
+    Selector(SelectorRow),
+}
+
+impl MenuTarget {
+    /// The popup's actions, in order; the renderer, the keys and the
+    /// clicks all size off this one list.
+    #[must_use]
+    pub fn items(&self) -> &'static [&'static str] {
+        match self {
+            Self::Run { .. } => &RUN_MENU_ITEMS,
+            Self::Selector(SelectorRow::Slice(..)) => &["View Slice"],
+            Self::Selector(SelectorRow::Text(_)) => &["View Text", "Open"],
+            Self::Selector(_) => &["Open"],
+        }
+    }
+}
+
+/// One row of the Stats sidebar — its shape follows the active tab's
+/// chain level (languages or kinds at the first two levels, their texts
+/// at the last), and a text page offers the text itself beside its
+/// practiced slices. The tab's own root list has no `all` pseudo-row
+/// (round 10, owner: "the top most entry with the name of the category
+/// ... is no longer needed, since the information is in the nav bar")
+/// — but one step *out* of the root is a single [`SelectorRow::All`]
+/// entry named `all runs` (round 11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectorRow {
-    /// The tab's `all` pseudo-row (on by type: every run of the chain's
-    /// scope, labelled for how deep the chain goes).
-    All,
-    /// A kind row (by type's first level), the id's first segment.
+    /// A kind row, the id's first segment (by type's first level, by
+    /// lang's second).
     Kind(String),
-    /// A language row (the Lang tab, and by type's second level).
+    /// A language row (by lang's first level, by type's second).
     Lang(String),
     /// A text row, by whole id.
     Text(String),
     /// A slice row `(start, len)` of the text page.
     Slice(usize, usize),
+    /// The single `all runs` entry one step out of either tab's root
+    /// (round 11, owner: "Doing alt + left arrow on the root of the
+    /// menu should bring you one step out with a single entry named
+    /// 'all runs'"). Its scope is the whole log; opening it steps back
+    /// into the tab.
+    All,
 }
 
 /// One character of a replayed slice at the playback time.
@@ -566,17 +619,19 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
-    /// Which row of the Lang tab the Stats tab reports: an index into the
-    /// tab's rows, so `0` is the `all` pseudo-row. By type keeps its own
-    /// rows in [`App::stats_type`]; a text page overrides both with its
-    /// own row.
-    pub stats_lang: usize,
+    /// Where the by-lang tab stands in its step-down chain (languages ▸
+    /// kinds ▸ texts, round 10) — the mirror of [`App::stats_type`]; a
+    /// text page overrides both with its own row.
+    pub stats_lang: ChainNav,
     /// Where the by-type tab stands in its step-down chain (kinds ▸
     /// languages ▸ texts), each level with its highlighted row.
-    pub stats_type: TypeNav,
+    pub stats_type: ChainNav,
     /// Which sidebar tab is open (plan round 5, owner: the sidebar has
     /// two options, `Alt+←/→` and the border's tabs switch between them).
     pub sidebar_tab: SidebarTab,
+    /// Whether the run list follows the highlighted sidebar row or the
+    /// whole log (round 10 — [`StatsScope`]).
+    pub stats_scope: StatsScope,
     /// The highlighted row of the Stats tab's run list, within the current
     /// scope (accessors clamp it to the list length).
     pub stats_selected: usize,
@@ -679,8 +734,9 @@ impl App {
             attempts: Vec::new(),
             warning: None,
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
-            stats_lang: 0,
-            stats_type: TypeNav::default(),
+            stats_lang: ChainNav::default(),
+            stats_type: ChainNav::default(),
+            stats_scope: StatsScope::default(),
             sidebar_tab: SidebarTab::default(),
             stats_selected: 0,
             nav: Vec::new(),
@@ -923,10 +979,13 @@ impl App {
     }
 
     /// The sidebar column's rows for the strip's active tab or a text
-    /// page, each with its run count: the Lang tab lists the log's
-    /// languages, by type lists its kinds, then a kind's languages, then
-    /// those texts; a text page lists the text itself above its practiced
-    /// slices — the focused row scopes the view.
+    /// page, each with its run count. Both tabs mirror one chain (round
+    /// 10): by type lists the log's kinds, then a kind's languages, then
+    /// those texts; by lang lists the log's languages, then a language's
+    /// kinds, then those texts; a text page lists the text itself above
+    /// its practiced slices — the focused row scopes the view. Lists
+    /// start at their first real entry, the busiest — there is no `all`
+    /// row to lead them any more.
     #[must_use]
     pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
         if let Some((id, _)) = self.stats_page() {
@@ -937,54 +996,47 @@ impl App {
             rows.extend(self.slices_of(id));
             return rows;
         }
-        match self.sidebar_tab {
-            SidebarTab::Lang => {
-                let mut rows: Vec<(SelectorRow, usize)> =
-                    vec![(SelectorRow::All, self.attempts.len())];
-                rows.extend(
-                    series::languages(&self.attempts)
-                        .into_iter()
-                        .map(|(lang, runs)| (SelectorRow::Lang(lang), runs)),
-                );
-                rows
-            }
-            SidebarTab::Type => {
-                let nav = &self.stats_type;
-                let mut rows: Vec<(SelectorRow, usize)> = vec![(
-                    SelectorRow::All,
-                    self.attempts
-                        .iter()
-                        .filter(|a| {
-                            let id = a.text_id.as_str();
-                            nav.kind
-                                .as_deref()
-                                .is_none_or(|k| series::category_of(id) == k)
-                                && nav
-                                    .lang
-                                    .as_deref()
-                                    .is_none_or(|l| series::language_of(id) == l)
-                        })
-                        .count(),
-                )];
-                match (nav.kind.as_deref(), nav.lang.as_deref()) {
-                    (None, _) => rows.extend(
-                        series::kinds(&self.attempts)
-                            .into_iter()
-                            .map(|(kind, runs)| (SelectorRow::Kind(kind), runs)),
-                    ),
-                    (Some(kind), None) => rows.extend(
-                        series::languages_in(&self.attempts, kind)
-                            .into_iter()
-                            .map(|(lang, runs)| (SelectorRow::Lang(lang), runs)),
-                    ),
-                    (Some(kind), Some(lang)) => rows.extend(
-                        series::texts_by(&self.attempts, Some(kind), Some(lang))
-                            .into_iter()
-                            .map(|(id, runs)| (SelectorRow::Text(id), runs)),
-                    ),
-                }
-                rows
-            }
+        // One step out of the root: a single `all runs` entry, whole
+        // log counted (round 11 — it *is* the released scope, drawn).
+        if self.stats_scope == StatsScope::AllRuns {
+            return vec![(SelectorRow::All, self.attempts.len())];
+        }
+        let chain = self.chain();
+        match (self.sidebar_tab, self.level()) {
+            (SidebarTab::Lang, 0) => series::languages(&self.attempts)
+                .into_iter()
+                .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
+                .collect(),
+            (SidebarTab::Lang, 1) => chain
+                .lang
+                .iter()
+                .flat_map(|lang| series::kinds_in(&self.attempts, lang))
+                .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
+                .collect(),
+            (SidebarTab::Type, 0) => series::kinds(&self.attempts)
+                .into_iter()
+                .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
+                .collect(),
+            (SidebarTab::Type, 1) => chain
+                .kind
+                .iter()
+                .flat_map(|kind| series::languages_in(&self.attempts, kind))
+                .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
+                .collect(),
+            _ => self.chain_texts(),
+        }
+    }
+
+    /// The last level's rows for either tab: the texts of the descended
+    /// kind *and* language, both tabs ending on the same pair.
+    fn chain_texts(&self) -> Vec<(SelectorRow, usize)> {
+        let chain = self.chain();
+        match (chain.kind.as_deref(), chain.lang.as_deref()) {
+            (Some(kind), Some(lang)) => series::texts_by(&self.attempts, Some(kind), Some(lang))
+                .into_iter()
+                .map(|(id, runs)| (SelectorRow::Text(id), runs))
+                .collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -1012,94 +1064,102 @@ impl App {
         })
     }
 
+    /// The descended chain of the active tab.
+    fn chain(&self) -> &ChainNav {
+        match self.sidebar_tab {
+            SidebarTab::Lang => &self.stats_lang,
+            SidebarTab::Type => &self.stats_type,
+        }
+    }
+
+    /// The active tab's chain, mutably.
+    fn chain_mut(&mut self) -> &mut ChainNav {
+        match self.sidebar_tab {
+            SidebarTab::Lang => &mut self.stats_lang,
+            SidebarTab::Type => &mut self.stats_type,
+        }
+    }
+
+    /// How deep the active tab's chain has descended: its two facets
+    /// first, the pair's texts last — the count of descended fields,
+    /// which serves both tabs since one descends `kind` first and the
+    /// other `lang`.
+    fn level(&self) -> usize {
+        let chain = self.chain();
+        usize::from(chain.kind.is_some()) + usize::from(chain.lang.is_some())
+    }
+
     /// How deep by type has stepped: `0` lists the log's kinds, `1` a
-    /// kind's languages, `2` that pair's texts.
+    /// kind's languages, `2` that pair's texts. Test-facing: the UI
+    /// reads the chain fields themselves, the assertions want a number.
+    #[cfg(test)]
     #[must_use]
     pub fn type_level(&self) -> usize {
-        match (
-            self.stats_type.kind.as_deref(),
-            self.stats_type.lang.as_deref(),
-        ) {
-            (None, _) => 0,
-            (Some(_), None) => 1,
-            (Some(_), Some(_)) => 2,
-        }
+        usize::from(self.stats_type.kind.is_some()) + usize::from(self.stats_type.lang.is_some())
     }
 
-    /// The tab the strip and the crumb strip show: a text page always
-    /// belongs to the by-type chain, so its crumbs read in full.
+    /// How deep by lang has stepped: `0` lists the log's languages, `1`
+    /// a language's kinds, `2` that pair's texts (the round-10 mirror,
+    /// owner: descending it "shouldn't move you to the by type tab").
+    /// Test-facing, like [`Self::type_level`].
+    #[cfg(test)]
+    #[must_use]
+    pub fn lang_level(&self) -> usize {
+        usize::from(self.stats_lang.kind.is_some()) + usize::from(self.stats_lang.lang.is_some())
+    }
+
+    /// The tab the strip and the crumb strip show: a text page belongs
+    /// to the tab it was opened from (round 10), so its crumbs and its
+    /// location read in that tab's order.
     #[must_use]
     pub fn tab_in_view(&self) -> SidebarTab {
-        if self.stats_page().is_some() {
-            SidebarTab::Type
-        } else {
-            self.sidebar_tab
-        }
+        self.sidebar_tab
     }
 
-    /// The label of by type's `all` row: the scope it stands for —
-    /// `all` at the root, the kind one level down, the language below
-    /// that.
-    #[must_use]
-    pub fn all_label(&self) -> String {
-        match (
-            self.stats_type.kind.as_deref(),
-            self.stats_type.lang.as_deref(),
-        ) {
-            (None, _) => "all".to_owned(),
-            (Some(kind), None) => kind.to_string(),
-            (Some(_), Some(lang)) => short_lang(lang).to_owned(),
-        }
-    }
-
-    /// The language the Lang tab's row `row` names (`None` for the `all`
-    /// row), read off the same order the tab lists.
-    fn lang_at(&self, row: usize) -> Option<String> {
-        if row == 0 {
-            return None;
-        }
+    /// The language the log's root lists at row `row`, read off the
+    /// same order the lists show it.
+    fn row_lang_at(&self, row: usize) -> Option<String> {
         series::languages(&self.attempts)
             .into_iter()
-            .nth(row - 1)
+            .nth(row)
             .map(|(lang, _)| lang)
     }
 
-    /// The kind by type's row `row` names at its first level (`None` for
-    /// the `all` row), read off the same order the tab lists.
-    fn kind_at(&self, row: usize) -> Option<String> {
-        if row == 0 {
-            return None;
-        }
+    /// The kind the log's root lists at row `row`.
+    fn row_kind_at(&self, row: usize) -> Option<String> {
         series::kinds(&self.attempts)
             .into_iter()
-            .nth(row - 1)
+            .nth(row)
             .map(|(kind, _)| kind)
     }
 
-    /// The language by type's row `row` names at a kind's second level,
+    /// The kind the by-lang tab's second level lists at row `row`,
+    /// within the descended language.
+    fn lang_kind_at(&self, row: usize) -> Option<String> {
+        let lang = self.stats_lang.lang.as_deref()?;
+        series::kinds_in(&self.attempts, lang)
+            .into_iter()
+            .nth(row)
+            .map(|(kind, _)| kind)
+    }
+
+    /// The language the by-type tab's second level lists at row `row`,
     /// within the descended kind.
     fn kind_lang_at(&self, row: usize) -> Option<String> {
         let kind = self.stats_type.kind.as_deref()?;
-        if row == 0 {
-            return None;
-        }
         series::languages_in(&self.attempts, kind)
             .into_iter()
-            .nth(row - 1)
+            .nth(row)
             .map(|(lang, _)| lang)
     }
 
-    /// The text by type's row `row` names at its third level, within the
-    /// descended kind and language.
-    fn type_text_at(&self, row: usize) -> Option<String> {
-        let kind = self.stats_type.kind.as_deref()?;
-        let lang = self.stats_type.lang.as_deref()?;
-        if row == 0 {
-            return None;
-        }
-        series::texts_by(&self.attempts, Some(kind), Some(lang))
+    /// The text the active tab's last level lists at row `row`, within
+    /// the descended kind-and-language pair (both chains end alike).
+    fn chain_text_at(&self, row: usize) -> Option<String> {
+        let chain = self.chain();
+        series::texts_by(&self.attempts, chain.kind.as_deref(), chain.lang.as_deref())
             .into_iter()
-            .nth(row - 1)
+            .nth(row)
             .map(|(id, _)| id)
     }
 
@@ -1124,20 +1184,14 @@ impl App {
     /// is open, else the active tab's stored selection.
     #[must_use]
     pub fn selector_selected(&self) -> usize {
-        self.stats_page().map_or(
-            match self.sidebar_tab {
-                SidebarTab::Lang => self.stats_lang,
-                SidebarTab::Type => {
-                    let level = self.type_level();
-                    self.stats_type.sel[level]
-                }
-            },
-            |(_, entry)| entry,
-        )
+        self.stats_page()
+            .map_or(self.chain().sel[self.level()], |(_, entry)| entry)
     }
 
     /// Move the highlighted row of whatever list is in view. The run list
-    /// belongs to the row, so a new row starts it at the top.
+    /// belongs to the row, so a new row starts it at the top; choosing a
+    /// row scopes the view again (round 10: only stepping back off the
+    /// root releases the scope to all runs).
     fn set_selector_selected(&mut self, row: usize) {
         if let Some(Layer::Text { entry, .. }) = self
             .nav
@@ -1147,33 +1201,42 @@ impl App {
         {
             *entry = row;
         } else {
-            match self.sidebar_tab {
-                SidebarTab::Lang => self.stats_lang = row,
-                SidebarTab::Type => {
-                    let level = self.type_level();
-                    self.stats_type.sel[level] = row;
-                }
-            }
+            let level = self.level();
+            self.chain_mut().sel[level] = row;
         }
         self.stats_selected = 0;
+        self.stats_scope = StatsScope::Row;
     }
 
     /// The navigation bar at the foot of the Stats tab: the tab in view
-    /// first, then the by-type chain it has stepped down (kind, then
-    /// language), then the open text page's name — capitalized human
-    /// names throughout (owner, 2026-12-19: "Statistics", "By Type",
-    /// "Songs"). It is also the escape stack — clicking a crumb pops to
-    /// it.
+    /// first, then the chain it has stepped down (kind then language on
+    /// by type, language then kind on by lang), then the open text
+    /// page's name — dictionary human names throughout (owner,
+    /// 2026-12-19: `Statistics`, `By Type`, `Songs`). It is also the
+    /// escape stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
+        // One step out of the tab, the crumb path leaves the tab too:
+        // the single `all runs` crumb is the whole location (round 11).
+        if self.stats_page().is_none() && self.stats_scope == StatsScope::AllRuns {
+            return vec!["All runs".to_owned()];
+        }
         let tab = self.tab_in_view();
-        let mut out = vec![capitalize(tab.label())];
-        if tab == SidebarTab::Type {
-            if let Some(kind) = &self.stats_type.kind {
-                out.push(capitalize(kind));
-            }
-            if let Some(lang) = &self.stats_type.lang {
-                out.push(lang_name(lang).to_owned());
+        let mut out = vec![tab_name(tab.label()).to_owned()];
+        let chain = self.chain();
+        // The chain's facets read in descent order: by lang leads with
+        // the language, by type with the kind.
+        let facets = [
+            chain.lang.as_deref().map(|lang| lang_name(lang).to_owned()),
+            chain.kind.as_deref().map(|kind| kind_name(kind).to_owned()),
+        ];
+        for at in if tab == SidebarTab::Lang {
+            [0, 1]
+        } else {
+            [1, 0]
+        } {
+            if let Some(name) = &facets[at] {
+                out.push(name.clone());
             }
         }
         if let Some((id, _)) = self.stats_page() {
@@ -1213,68 +1276,53 @@ impl App {
             Some(at) => self.nav.truncate(at),
             None => self.nav.clear(),
         }
-        if self.sidebar_tab == SidebarTab::Type {
-            match i {
-                0 => self.stats_type = TypeNav::default(),
-                1 => {
-                    self.stats_type.lang = None;
-                    self.stats_type.sel[2] = 0;
+        match i {
+            0 => *self.chain_mut() = ChainNav::default(),
+            1 => {
+                // Drop the *second* descended facet, keep the first.
+                let lang_tab = self.sidebar_tab == SidebarTab::Lang;
+                let chain = self.chain_mut();
+                if lang_tab {
+                    chain.kind = None;
+                } else {
+                    chain.lang = None;
                 }
-                _ => {}
+                chain.sel[2] = 0;
             }
-        } else {
-            self.stats_lang = 0;
+            _ => {}
         }
         self.stats_selected = 0;
+        self.stats_scope = StatsScope::Row;
     }
 
     /// The *logical location* shown in the headline: `Statistics > By
     /// lang > English`, `Statistics > By Type > Poetry > English > The
     /// Tyger`, `Statistics > By Type > The Tyger > Slice 0-11` — the
-    /// tab, the by-type chain, then the highlighted row or the open page
-    /// (and its slice), all capitalized and in human names (owner,
-    /// 2026-12-19). The run menu is not a place, so it leaves the
-    /// location at the page below; replay and the text view append
-    /// theirs. A plain label — escaping is the bottom strip's job.
+    /// breadcrumb path, then the highlighted row's name (the scope one
+    /// level below the chain) or the open page's slice, all in
+    /// dictionary human names (owner, 2026-12-19). A released scope
+    /// (round 10: the root stepped back) stops at the tab. The run menu
+    /// is not a place, so it leaves the location at the page below;
+    /// replay and the text view append theirs. A plain label — escaping
+    /// is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         let mut parts = vec!["Statistics".to_owned()];
-        let tab = self.tab_in_view();
-        parts.push(capitalize(tab.label()));
-        if tab == SidebarTab::Type {
-            if let Some(kind) = &self.stats_type.kind {
-                parts.push(capitalize(kind));
-            }
-            if let Some(lang) = &self.stats_type.lang {
-                parts.push(lang_name(lang).to_owned());
-            }
-        }
+        parts.extend(self.crumbs());
         if let Some((id, entry)) = self.stats_page() {
-            parts.push(self.text_title(id));
             if let Some((start, len)) = self.text_slice(id, entry) {
-                parts.push(capitalize(&format!("slice {start}-{}", start + len)));
+                parts.push(format!("Slice {start}-{}", start + len));
             }
-        } else {
-            match tab {
-                SidebarTab::Lang => {
-                    if let Some(lang) = self.lang_at(self.stats_lang) {
-                        parts.push(lang_name(&lang).to_owned());
-                    }
-                }
-                SidebarTab::Type => match self.type_level() {
-                    1 => {
-                        if let Some(lang) = self.kind_lang_at(self.stats_type.sel[1]) {
-                            parts.push(lang_name(&lang).to_owned());
-                        }
-                    }
-                    2 => {
-                        if let Some(id) = self.type_text_at(self.stats_type.sel[2]) {
-                            parts.push(self.text_title(&id));
-                        }
-                    }
-                    _ => {}
-                },
-            }
+        } else if self.stats_scope == StatsScope::Row {
+            let row = self.selector_selected();
+            let named = match (self.tab_in_view(), self.level()) {
+                (SidebarTab::Lang, 0) => self.row_lang_at(row).map(|l| lang_name(&l).to_owned()),
+                (SidebarTab::Lang, 1) => self.lang_kind_at(row).map(|k| kind_name(&k).to_owned()),
+                (SidebarTab::Type, 0) => self.row_kind_at(row).map(|k| kind_name(&k).to_owned()),
+                (SidebarTab::Type, 1) => self.kind_lang_at(row).map(|l| lang_name(&l).to_owned()),
+                _ => self.chain_text_at(row).map(|id| self.text_title(&id)),
+            };
+            parts.extend(named);
         }
         match self.nav.last() {
             Some(Layer::Replay(_)) => parts.push("Replay".to_owned()),
@@ -1284,32 +1332,42 @@ impl App {
         parts
     }
 
+    /// The (kind, language, text) triple the current scope names: the
+    /// highlighted sidebar row one level below the descended chain, or
+    /// all `None` when a text page is open (it filters by its own id)
+    /// or the row-scope is released (round 10: stepping back off the
+    /// root shows the whole log).
+    #[must_use]
+    pub fn scope_parts(&self) -> (Option<String>, Option<String>, Option<String>) {
+        if self.stats_page().is_some() || self.stats_scope == StatsScope::AllRuns {
+            return (None, None, None);
+        }
+        let sel = self.selector_selected();
+        match (self.sidebar_tab, self.level()) {
+            (SidebarTab::Lang, 0) => (None, self.row_lang_at(sel), None),
+            (SidebarTab::Lang, 1) => (self.lang_kind_at(sel), self.stats_lang.lang.clone(), None),
+            (SidebarTab::Type, 0) => (self.row_kind_at(sel), None, None),
+            (SidebarTab::Type, 1) => (self.stats_type.kind.clone(), self.kind_lang_at(sel), None),
+            _ => {
+                let chain = self.chain();
+                (
+                    chain.kind.clone(),
+                    chain.lang.clone(),
+                    self.chain_text_at(sel),
+                )
+            }
+        }
+    }
+
     /// The runs the Stats tab shows: the current scope's attempts, newest
     /// first — the highlighted one is what `Enter` puts a menu on. The
     /// scope is the open text page's focused row, or the highlighted
-    /// sidebar row: a language on the Lang tab, on by type the kind, the
-    /// kind's language, or the pair's text. Borrowed so a frame costs a
-    /// filter and a sort, not a copy of every keylog.
+    /// sidebar row ([`App::scope_parts`] on either tab's chain). Borrowed
+    /// so a frame costs a filter and a sort, not a copy of every keylog.
     #[must_use]
     pub fn stats_runs(&self) -> Vec<&Attempt> {
         let page = self.stats_page().map(|(id, _)| id.clone());
-        let (kind, lang, text) = match (page.as_deref(), self.sidebar_tab) {
-            (Some(_), _) => (None, None, None),
-            (None, SidebarTab::Lang) => (None, self.lang_at(self.stats_lang), None),
-            (None, SidebarTab::Type) => match self.type_level() {
-                0 => (self.kind_at(self.stats_type.sel[0]), None, None),
-                1 => (
-                    self.stats_type.kind.clone(),
-                    self.kind_lang_at(self.stats_type.sel[1]),
-                    None,
-                ),
-                _ => (
-                    self.stats_type.kind.clone(),
-                    self.stats_type.lang.clone(),
-                    self.type_text_at(self.stats_type.sel[2]),
-                ),
-            },
-        };
+        let (kind, lang, text) = self.scope_parts();
         let page = page.as_deref();
         let slice = self
             .stats_page()
@@ -1355,6 +1413,33 @@ impl App {
         (runs, (from, until))
     }
 
+    /// What the chart's dots are, in words (round 10, owner: "on the
+    /// top of the graph there should be a text that describes what runs
+    /// are included — for example *English Songs* or *<song name>* or
+    /// *<song name>: <slice>*"): the open page names its text (and the
+    /// focused slice), the highlighted row names its language, its kind
+    /// or the pair — a released scope says `All runs`.
+    #[must_use]
+    pub fn chart_scope(&self) -> String {
+        if let Some((id, entry)) = self.stats_page() {
+            let title = self.text_title(id);
+            return match self.text_slice(id, entry) {
+                Some((start, len)) => format!("{title}: Slice {start}-{}", start + len),
+                None => title,
+            };
+        }
+        let (kind, lang, text) = self.scope_parts();
+        match (text, kind, lang) {
+            (Some(id), ..) => self.text_title(&id),
+            (None, Some(kind), Some(lang)) => {
+                format!("{} {}", lang_name(&lang), kind_name(&kind))
+            }
+            (None, Some(kind), None) => kind_name(&kind).to_owned(),
+            (None, None, Some(lang)) => lang_name(&lang).to_owned(),
+            (None, None, None) => "All runs".to_owned(),
+        }
+    }
+
     /// The headline: the length-weighted exponential average of the
     /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
     /// screen, which renders a dash rather than a zero.
@@ -1388,26 +1473,8 @@ impl App {
             .map(|text| text.chars().skip(attempt.start).take(attempt.len).collect())
     }
 
-    /// The run the menu floats above: matched by id and finish time, so a
-    /// scope change underneath it either finds the same run or retires the
-    /// menu.
-    fn menu_attempt(&self) -> Option<Attempt> {
-        match self.nav.last()? {
-            Layer::Menu {
-                text_id,
-                finished_at,
-                ..
-            } => self
-                .attempts
-                .iter()
-                .find(|a| a.text_id == *text_id && a.finished_at == *finished_at)
-                .cloned(),
-            _ => None,
-        }
-    }
-
     /// `Enter` on a highlighted run, or a click on its row: open its
-    /// actions popup (plan round 2 — replay became one option among five).
+    /// actions popup — *Go to Text* and *Replay* (round 10, owner).
     fn open_run_menu(&mut self) {
         let runs = self.stats_runs();
         let Some(attempt) = runs
@@ -1417,134 +1484,202 @@ impl App {
             return;
         };
         self.nav.push(Layer::Menu {
-            text_id: attempt.text_id.clone(),
-            finished_at: attempt.finished_at,
+            target: MenuTarget::Run {
+                text_id: attempt.text_id.clone(),
+                finished_at: attempt.finished_at,
+            },
             item: 0,
         });
     }
 
-    /// Run the highlighted menu item. Each action **pushes a layer above
-    /// the menu**, so `Esc` from any of them lands back on the menu
-    /// (owner: "esc should pop one layer of the stack and return you to
-    /// the previous option").
-    fn run_menu_item(&mut self) {
-        let Some(&Layer::Menu { item, .. }) = self.nav.last() else {
+    /// `Alt+Enter` on the sidebar (round 10, owner: "Alt + enter should
+    /// open the interaction menu for the currently selected element in
+    /// the left bar"): a popup of what the highlighted row can do —
+    /// *Open* for a kind or language, *View Text* and *Open* for a text,
+    /// *View Slice* for a slice. `o`/`Alt+→` keep opening the row
+    /// directly; plain `Enter` belongs to the run list's menu while the
+    /// scope has runs.
+    fn open_selector_menu(&mut self) {
+        let Some((row, _)) = self.selector_rows().get(self.selector_selected()).cloned() else {
             return;
         };
-        let Some(attempt) = self.menu_attempt() else {
-            self.nav.pop();
-            return;
-        };
-        let layer = match item {
-            0 => Layer::Replay(Replay::new(&attempt, self.slice_text(&attempt))),
-            1 | 2 => {
-                // Info actions are not views over the menu — they move
-                // the sidebar (round 5, owner: "text slice and slice info
-                // is the selected text on the text tab in the sidebar").
-                self.show_info(&attempt, item == 2);
-                return;
-            }
-            3 | 4 => Layer::Viewer {
-                text_id: attempt.text_id.clone(),
-                text: self.text_of(&attempt.text_id),
-                meta: self
-                    .corpus
-                    .find(&attempt.text_id)
-                    .map(|entry| entry.meta.clone()),
-                slice: (item == 4).then_some((attempt.start, attempt.len)),
-                scroll: 0,
-            },
-            _ => return,
-        };
-        self.nav.push(layer);
+        self.nav.push(Layer::Menu {
+            target: MenuTarget::Selector(row),
+            item: 0,
+        });
     }
 
-    /// Text info / slice info: the stack collapses onto a by-type page of
-    /// the run's text — the chain filled from its id so the page reads
-    /// `By Type │ Poetry │ English │ The Tyger` at the foot, the sidebar
-    /// pointing at it, slice info with the run's slice row focused.
-    fn show_info(&mut self, attempt: &Attempt, slice: bool) {
-        let entry = if slice {
-            self.slices_of(&attempt.text_id)
-                .iter()
-                .position(|(row, _)| {
-                    matches!(row, SelectorRow::Slice(s, l)
-                        if *s == attempt.start && *l == attempt.len)
-                })
-                .map_or(0, |pos| pos + 1)
-        } else {
-            0
+    /// The run the menu is floating over, matched by id and timestamp —
+    /// the scoped list can re-sort underneath, a run that vanished
+    /// retires the menu.
+    fn menu_attempt(&self, text_id: &str, finished_at: i64) -> Option<Attempt> {
+        self.attempts
+            .iter()
+            .find(|a| a.text_id == text_id && a.finished_at == finished_at)
+            .cloned()
+    }
+
+    /// Run the highlighted menu item. Each action of a run menu **pushes
+    /// a layer above the menu**, so `Esc` from any of them lands back on
+    /// the menu (owner: "esc should pop one layer of the stack and
+    /// return you to the previous option"); *Go to Text* instead clears
+    /// the stack and moves the sidebar (round 10: "The Go to Text option
+    /// will focus the text (in the same left bar mode)"). A selector
+    /// menu pops itself first and then does what the row's keys do.
+    fn run_menu_item(&mut self) {
+        let Some(&Layer::Menu { item, ref target }) = self.nav.last() else {
+            return;
         };
-        // The chain and each level's row, computed from the id before
-        // the chain is installed (the row math reads the log, not it).
-        // Each list leads with the `all` row, so a row sits one past
-        // its position.
-        let id = attempt.text_id.as_str();
+        match target.clone() {
+            MenuTarget::Run {
+                text_id,
+                finished_at,
+            } => {
+                let Some(attempt) = self.menu_attempt(&text_id, finished_at) else {
+                    self.nav.pop();
+                    return;
+                };
+                match item {
+                    0 => {
+                        self.nav.clear();
+                        self.focus_text(&attempt.text_id);
+                    }
+                    1 => {
+                        let replay = Replay::new(&attempt, self.slice_text(&attempt));
+                        self.nav.push(Layer::Replay(replay));
+                    }
+                    _ => {}
+                }
+            }
+            MenuTarget::Selector(row) => {
+                self.nav.pop();
+                match (row, item) {
+                    // *View Text*: the plain reader of the whole text,
+                    // pushed above where the menu was.
+                    (SelectorRow::Text(id), 0) => {
+                        let text = self.text_of(&id);
+                        self.nav.push(Layer::Viewer {
+                            meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                            text_id: id,
+                            text,
+                            slice: None,
+                            scroll: 0,
+                        });
+                    }
+                    // *Open* — and the slice's only action, *View
+                    // Slice* — is what the row's own open keys do, so it
+                    // runs through the same door, at the row's current
+                    // index.
+                    (row, _) => {
+                        let index = self.selector_rows().iter().position(|(r, _)| *r == row);
+                        if let Some(index) = index {
+                            self.open_selector_row(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// *Go to Text*: focus the run's text in the sidebar list **the
+    /// tab currently open** (round 10, owner) — that tab's chain filled
+    /// from the id, the text's own row highlighted, no page opened. The
+    /// run list scopes to the text itself.
+    fn focus_text(&mut self, id: &str) {
         let kind = series::category_of(id).to_owned();
         let lang = series::language_of(id).to_owned();
-        let row_of = |pos: Option<usize>| pos.map_or(0, |at| at + 1);
-        let kind_row = row_of(
+        let position = |at: Option<usize>| at.unwrap_or(0);
+        let kind_row = position(
             series::kinds(&self.attempts)
                 .iter()
                 .position(|(k, _)| *k == kind),
         );
-        let lang_row = row_of(
-            series::languages_in(&self.attempts, &kind)
+        let lang_row = position(
+            series::languages(&self.attempts)
                 .iter()
                 .position(|(l, _)| *l == lang),
         );
-        let text_row = row_of(
-            series::texts_by(&self.attempts, Some(&kind), Some(&lang))
-                .iter()
-                .position(|(t, _)| t == id),
-        );
-        self.stats_type = TypeNav {
-            kind: Some(kind),
-            lang: Some(lang),
-            sel: [kind_row, lang_row, text_row],
-        };
-        self.sidebar_tab = SidebarTab::Type;
+        match self.sidebar_tab {
+            SidebarTab::Type => {
+                let lang_in_kind = position(
+                    series::languages_in(&self.attempts, &kind)
+                        .iter()
+                        .position(|(l, _)| *l == lang),
+                );
+                let text_row = position(
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang))
+                        .iter()
+                        .position(|(t, _)| t == id),
+                );
+                self.stats_type = ChainNav {
+                    kind: Some(kind),
+                    lang: Some(lang),
+                    sel: [kind_row, lang_in_kind, text_row],
+                };
+            }
+            SidebarTab::Lang => {
+                let kind_in_lang = position(
+                    series::kinds_in(&self.attempts, &lang)
+                        .iter()
+                        .position(|(k, _)| *k == kind),
+                );
+                let text_row = position(
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang))
+                        .iter()
+                        .position(|(t, _)| t == id),
+                );
+                self.stats_lang = ChainNav {
+                    kind: Some(kind),
+                    lang: Some(lang),
+                    sel: [lang_row, kind_in_lang, text_row],
+                };
+            }
+        }
+        self.stats_scope = StatsScope::Row;
         self.stats_selected = 0;
-        self.nav.clear();
-        self.nav.push(Layer::Text {
-            id: attempt.text_id.clone(),
-            entry,
-        });
     }
 
-    /// Open (Enter / `Alt+Enter` / `o` / click) sidebar row `row`: on the
-    /// Lang tab a language steps into by type at its root; on by type a
-    /// kind or language row descends one level, a text row opens its
-    /// page; on the page a slice row opens the plain view of that slice.
-    /// The root `all` row goes the other way: it steps one level back up
-    /// (owner, 2026-12-19: "Alt+Enter should also go one category up, if
-    /// the root is selected"). Selecting is part of opening — the row is
-    /// highlighted before it acts.
+    /// Open (Enter / `o` / `Alt+→` / click / the row menu's *Open*)
+    /// sidebar row `row`: a kind or language row descends one level of
+    /// the **active tab's own** chain (round 10: by lang walks language
+    /// ▸ kind ▸ text on the spot — opening a language no longer hops
+    /// into by type); a text row opens its page; on the page a slice row
+    /// opens the plain view of that slice. Selecting is part of opening —
+    /// the row is highlighted before it acts.
     fn open_selector_row(&mut self, row: usize) {
-        self.set_selector_selected(row);
+        // Read the row before selecting it: selecting re-scopes from
+        // `all runs` to the tab, which would replace the row read.
         let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
             return;
         };
+        self.set_selector_selected(row);
         match kind {
-            SelectorRow::All => {
-                self.sidebar_back();
-            }
-            SelectorRow::Kind(kind) => {
-                // Descend: the kind's languages, deeper rows fresh.
-                self.stats_type.kind = Some(kind);
-                self.stats_type.lang = None;
-                self.stats_type.sel[1] = 0;
-                self.stats_type.sel[2] = 0;
+            // `set_selector_selected` above has already stepped back
+            // into the tab: the `all runs` entry *is* the step in.
+            SelectorRow::All => {}
+            SelectorRow::Kind(name) => {
+                let type_tab = self.sidebar_tab == SidebarTab::Type;
+                let chain = self.chain_mut();
+                chain.kind = Some(name);
+                if type_tab {
+                    // by type leads with the kind: its languages start fresh.
+                    chain.lang = None;
+                    chain.sel[1] = 0;
+                }
+                chain.sel[2] = 0;
                 self.stats_selected = 0;
             }
-            SelectorRow::Lang(lang) => {
-                if self.sidebar_tab == SidebarTab::Lang {
-                    self.enter_types();
-                } else {
-                    self.stats_type.lang = Some(lang);
-                    self.stats_type.sel[2] = 0;
-                    self.stats_selected = 0;
+            SelectorRow::Lang(name) => {
+                let type_tab = self.sidebar_tab == SidebarTab::Type;
+                let chain = self.chain_mut();
+                chain.lang = Some(name);
+                if !type_tab {
+                    // by lang leads with the language: its kinds start fresh.
+                    chain.kind = None;
+                    chain.sel[1] = 0;
                 }
+                chain.sel[2] = 0;
+                self.stats_selected = 0;
             }
             SelectorRow::Text(id) => {
                 if self.stats_page().is_none() {
@@ -1582,22 +1717,19 @@ impl App {
         }
         self.sidebar_tab = tab;
         self.stats_selected = 0;
-    }
-
-    /// Step into the by-type tab (the Lang tab's `Alt+→` and opening
-    /// a language row): the tab keeps whatever chain it left behind, and
-    /// the Lang tab's language is *not* carried over as a scope (owner,
-    /// round 6).
-    fn enter_types(&mut self) {
-        self.sidebar_tab = SidebarTab::Type;
-        self.stats_selected = 0;
+        // A tab always lands on its root list, even one step out
+        // (round 11): switching tabs *by name* steps back in.
+        self.stats_scope = StatsScope::Row;
     }
 
     /// `Alt+←` / root `Esc`: one step back (owner, round 6: "esc
-    /// should go back"). Closes a text page, steps by type up one level
-    /// of its chain (texts ▸ language ▸ kind), steps from by type to the
-    /// Lang tab, or resets the Lang tab to `all`. `false` when already
-    /// home, so `Esc` there can leave the tab instead.
+    /// should go back"). Closes a text page, steps the active tab's
+    /// chain up one level, or — at either tab's root — steps *out* of
+    /// the tab to the single `all runs` entry (round 11, owner: "Alt +
+    /// arrow should never switch left sidebar tabs"; the Alt chord no
+    /// longer hops between tabs, and the released scope is a drawn
+    /// entry, not an invisible flag). `false` when already out, so
+    /// `Esc` there can leave the tab instead.
     fn sidebar_back(&mut self) -> bool {
         if self.stats_page().is_some() {
             self.close_text_page();
@@ -1609,37 +1741,151 @@ impl App {
                     self.stats_type.sel[2] = 0;
                 } else if self.stats_type.kind.take().is_some() {
                     self.stats_type.sel[1] = 0;
+                } else if self.stats_scope != StatsScope::AllRuns && !self.attempts.is_empty() {
+                    self.stats_scope = StatsScope::AllRuns;
+                    self.stats_type.sel[0] = 0;
                 } else {
-                    self.sidebar_tab = SidebarTab::Lang;
+                    return false;
                 }
                 self.stats_selected = 0;
                 true
             }
             SidebarTab::Lang => {
-                if self.stats_lang > 0 {
-                    self.stats_lang = 0;
-                    self.stats_selected = 0;
-                    true
+                if self.stats_lang.kind.take().is_some() {
+                    self.stats_lang.sel[2] = 0;
+                } else if self.stats_lang.lang.take().is_some() {
+                    self.stats_lang.sel[1] = 0;
+                } else if self.stats_scope != StatsScope::AllRuns && !self.attempts.is_empty() {
+                    // The row-scope only exists when there are rows to
+                    // stand on: an empty log steps out of the tab at
+                    // once, like any other home.
+                    self.stats_scope = StatsScope::AllRuns;
+                    self.stats_lang.sel[0] = 0;
                 } else {
-                    false
+                    return false;
                 }
+                self.stats_selected = 0;
+                true
             }
         }
     }
 
-    /// `Alt+→`: forward — the Lang tab enters by type (the language
-    /// row is not carried over as a scope, round 6); inside by type it
-    /// opens the selected row, descending one level like `Enter`/`o`.
+    /// `Alt+→`: forward — opens the highlighted row wherever the cursor
+    /// stands: a kind or language descends one level of the tab's own
+    /// chain (round 10: by lang walks its own chain, it no longer hops
+    /// into by type), a text opens its page, a slice opens its view.
     fn sidebar_forward(&mut self) {
         if self.stats_page().is_some() {
             return;
         }
-        match self.sidebar_tab {
-            SidebarTab::Lang => self.enter_types(),
-            SidebarTab::Type => {
-                let row = self.selector_selected();
-                self.open_selector_row(row);
+        let row = self.selector_selected();
+        self.open_selector_row(row);
+    }
+
+    /// The selection hotkeys (round 12, owner: "Add hotkeys in the
+    /// statistics menu: `v` opens the view text/slice view of the item
+    /// selected on the left bar, if text/slice is not selected, does
+    /// nothing. `w` starts the replay of the selected row. `t` jumps to
+    /// the text of the selected row. `s` jumps to the slice of the
+    /// selected row"). `v` reads the highlighted sidebar row; `w`, `t`
+    /// and `s` run, jump to the text of, and jump to the slice of the
+    /// selected run — the same actions the run menu offers, without the
+    /// menu. `true` when the char was one of them.
+    fn on_selection_hotkey(&mut self, c: char) -> bool {
+        match c {
+            'v' => self.view_selected_row(),
+            'w' => self.replay_selected_run(),
+            't' | 's' => {
+                let Some(attempt) = self.selected_run() else {
+                    return true;
+                };
+                // A jump clears the stack, exactly like *Go to Text*.
+                self.nav.clear();
+                if c == 't' {
+                    self.focus_text(&attempt.text_id);
+                } else {
+                    self.focus_slice(&attempt);
+                }
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The run the selection hotkeys act on: the highlighted row of the
+    /// scope's run list.
+    fn selected_run(&self) -> Option<Attempt> {
+        let runs = self.stats_runs();
+        let at = self.stats_selected.min(runs.len().saturating_sub(1));
+        runs.get(at).map(|attempt| (*attempt).clone())
+    }
+
+    /// `v`: the plain reader for the highlighted sidebar row — the
+    /// whole text or the slice, whatever the row is. A facet row (or
+    /// `all runs`) answers with nothing.
+    fn view_selected_row(&mut self) {
+        match self
+            .selector_rows()
+            .get(self.selector_selected())
+            .map(|(row, _)| row.clone())
+        {
+            Some(SelectorRow::Text(id)) => {
+                let text = self.text_of(&id);
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id,
+                    text,
+                    slice: None,
+                    scroll: 0,
+                });
+            }
+            Some(SelectorRow::Slice(start, len)) => {
+                let Some((id, _)) = self.stats_page() else {
+                    return;
+                };
+                let id = id.clone();
+                let text = self.text_of(&id);
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id,
+                    text,
+                    slice: Some((start, len)),
+                    scroll: 0,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// `w`: replay the selected run, the menu's *Replay* without the
+    /// menu.
+    fn replay_selected_run(&mut self) {
+        let Some(attempt) = self.selected_run() else {
+            return;
+        };
+        let replay = Replay::new(&attempt, self.slice_text(&attempt));
+        self.nav.push(Layer::Replay(replay));
+    }
+
+    /// `s`: the sidebar on the run's own slice — *Go to Text* (the
+    /// chain filled from the id), then its page opened with the run's
+    /// slice row highlighted.
+    fn focus_slice(&mut self, attempt: &Attempt) {
+        self.focus_text(&attempt.text_id);
+        let id = attempt.text_id.clone();
+        self.nav.push(Layer::Text {
+            id: id.clone(),
+            entry: 0,
+        });
+        // Row 0 is the text itself; the slices follow in run order.
+        let at = self
+            .slices_of(&id)
+            .iter()
+            .position(|(row, _)| *row == SelectorRow::Slice(attempt.start, attempt.len));
+        if let Some(at) = at
+            && let Some(Layer::Text { entry, .. }) = self.nav.last_mut()
+        {
+            *entry = at + 1;
         }
     }
 
@@ -1737,11 +1983,12 @@ impl App {
                 }
             }
             Some(Layer::Menu { .. }) => {
+                let last = self.menu_len().saturating_sub(1);
                 if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
                     *item = if up {
                         item.saturating_sub(1)
                     } else {
-                        (*item + 1).min(MENU_ITEMS.len() - 1)
+                        (*item + 1).min(last)
                     };
                 }
             }
@@ -1782,10 +2029,10 @@ impl App {
 
     /// The sidebar's `Alt` chords (plan round 5, revised 2026-12-19 by
     /// the owner: "make alt arrows navigate inside the menu (together
-    /// with alt enter)"): `Alt+←` steps one place back, `Alt+→` goes
-    /// forward (the Lang tab enters by type, inside by type it opens the
-    /// highlighted row), `Alt+↑/↓` move the row, `Alt+Enter` opens it.
-    /// The tabs themselves switch on plain `←/→`.
+    /// with alt enter)"): `Alt+←` steps one place back, `Alt+→` opens
+    /// the highlighted row down the tab's own chain, `Alt+↑/↓` move the
+    /// row, `Alt+Enter` opens its interaction menu. The tabs themselves
+    /// switch on plain `←/→`.
     fn on_sidebar_alt(&mut self, code: KeyCode) {
         match code {
             KeyCode::Left => {
@@ -1801,10 +2048,7 @@ impl App {
                 let last = self.selector_rows().len().saturating_sub(1);
                 self.set_selector_selected(last);
             }
-            KeyCode::Enter => {
-                let row = self.selector_selected();
-                self.open_selector_row(row);
-            }
+            KeyCode::Enter => self.open_selector_menu(),
             _ => {}
         }
     }
@@ -1826,8 +2070,10 @@ impl App {
     /// The lists — sidebar tab or text page, same two lists everywhere:
     /// `←/→` (`h`/`l`) switch the sidebar tabs, `↑/↓` (`j`/`k`)
     /// the run list, `Enter` on a run opens its menu (on an empty list it
-    /// opens the highlighted sidebar row), `o` always opens that row, and
-    /// `Esc` steps back — leaving the tab once home.
+    /// opens the highlighted sidebar row), `Esc` steps back — leaving
+    /// the tab once home — and `v`/`w`/`t`/`s` act on the selection
+    /// ([`App::on_selection_hotkey`], round 12; `o` is gone, its job
+    /// moved into the row menu and the Alt chord).
     fn on_sidebar_key(&mut self, code: KeyCode) {
         if self.stats_shell_key(code) {
             return;
@@ -1846,9 +2092,8 @@ impl App {
                     self.open_run_menu();
                 }
             }
-            KeyCode::Char('o') => {
-                let row = self.selector_selected();
-                self.open_selector_row(row);
+            KeyCode::Char(c @ ('v' | 'w' | 't' | 's')) => {
+                self.on_selection_hotkey(c);
             }
             KeyCode::Left | KeyCode::Char('h') => {
                 self.select_tab(SidebarTab::Lang);
@@ -1864,8 +2109,8 @@ impl App {
         }
     }
 
-    /// The run menu popup: `↑/↓` walk the five actions, `Enter` runs one
-    /// (pushing a layer above the menu), `Esc`/`←` pop just the menu.
+    /// The floating menu popup (a run's or a sidebar row's): `↑/↓` walk
+    /// its items, `Enter` runs one, `Esc`/`←` pop just the menu.
     fn on_menu_key(&mut self, code: KeyCode) {
         if self.stats_shell_key(code) {
             return;
@@ -1881,11 +2126,22 @@ impl App {
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
+                let last = self.menu_len().saturating_sub(1);
                 if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
-                    *item = (*item + 1).min(MENU_ITEMS.len() - 1);
+                    *item = (*item + 1).min(last);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// How many actions the floating menu offers — the keys and the
+    /// clicks clamp the cursor to this (round 10: the run menu and the
+    /// row menus are different sizes, each from [`MenuTarget::items`]).
+    fn menu_len(&self) -> usize {
+        match self.nav.last() {
+            Some(Layer::Menu { target, .. }) => target.items().len(),
+            _ => 0,
         }
     }
 

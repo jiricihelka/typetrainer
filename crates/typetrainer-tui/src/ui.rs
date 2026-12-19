@@ -34,8 +34,8 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
 use crate::app::{
-    ALL_LANG, App, DraftPanel, Hit, Layer, MENU_ITEMS, Overlay, Played, Replay, Screen,
-    SelectorRow, SidebarTab, YEAR_SECS,
+    App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
+    SidebarTab, YEAR_SECS,
 };
 use crate::ui::short::{short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -169,15 +169,25 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("esc", "back to the list");
         }
         Some(Layer::Text { .. }) | None => {
-            // The two lists answer the same keys whether a text page is
-            // open or a sidebar tab is (round 5).
-            hint("esc", "back");
-            hint("←/→", "tabs");
-            hint("alt←/→", "back · in");
-            hint("alt↑/↓", "rows");
-            hint("enter", "menu");
-            hint("o", "open row");
-            hint("?", "help");
+            // Round 12 (owner: "In the bottom bar show always only
+            // hotkeys that work with the current selection"): the
+            // selection keys appear only where they act — `v` over a
+            // readable sidebar row, the run keys over a run — and
+            // nothing else sits there.
+            match app
+                .selector_rows()
+                .get(app.selector_selected())
+                .map(|(row, _)| row)
+            {
+                Some(SelectorRow::Text(_)) => hint("v", "view text"),
+                Some(SelectorRow::Slice(..)) => hint("v", "view slice"),
+                _ => {}
+            }
+            if !app.stats_runs().is_empty() {
+                hint("w", "replay");
+                hint("t", "to text");
+                hint("s", "to slice");
+            }
         }
     }
 }
@@ -952,13 +962,10 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             // drawn after the dim pass and keeps its full brightness, and
             // its border is one shade brighter than the rules elsewhere
             // so it separates from the darkened page (round 4).
-            if let Some(Layer::Menu {
-                finished_at, item, ..
-            }) = app.top_layer()
-            {
+            if let Some(Layer::Menu { target, item }) = app.top_layer() {
                 let faint = app.theme.faint().fg.unwrap_or(Color::DarkGray);
                 dim_region(frame.buffer_mut(), rects.body, faint);
-                draw_run_menu(frame, app, rects.right, *finished_at, *item);
+                draw_run_menu(frame, app, rects.right, target, *item);
             }
         }
     }
@@ -1088,6 +1095,23 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
         Span::styled(format!("{:>ACC$}", "acc"), th.faint()),
     ]);
     let (first, count) = list_window(runs.len(), height.saturating_sub(3), app.stats_selected);
+    // The wpm and accuracy gradients span the *whole* scope, not just the
+    // rows on screen (owner-confirmed, round 10): scrolling cannot change
+    // what green means. A scope whose rows all agree grades everything at
+    // the good end instead of dividing by a zero spread.
+    let spread = |pick: fn(&typetrainer_stats::history::Attempt) -> f64| {
+        let lo = runs.iter().map(|a| pick(a)).fold(f64::INFINITY, f64::min);
+        let hi = runs
+            .iter()
+            .map(|a| pick(a))
+            .fold(f64::NEG_INFINITY, f64::max);
+        (lo, hi)
+    };
+    let (wpm_lo, wpm_hi) = spread(|a| a.wpm);
+    let (acc_lo, acc_hi) = spread(|a| a.acc);
+    let at = |v: f64, lo: f64, hi: f64| {
+        if hi > lo { (v - lo) / (hi - lo) } else { 1.0 }
+    };
     let mut lines = vec![heading];
     lines.extend(
         runs.iter()
@@ -1096,46 +1120,63 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
             .enumerate()
             .map(|(row, attempt)| {
                 let active = first + row == app.stats_selected;
-                let ink = if active { th.value() } else { th.text() };
+                let lang = series::language_of(&attempt.text_id);
+                let kind = series::category_of(&attempt.text_id);
                 let slice = format!("{}-{}", attempt.start, attempt.start + attempt.len);
                 Line::from(vec![
+                    // The selected run wears the same `▸` as every
+                    // other row selector (round 11, owner: "Anywhere
+                    // you select rows should have the arrow").
                     Span::styled(
-                        format!("  {} ", crate::stamp::stamp(attempt.finished_at)),
+                        format!(
+                            "{} {} ",
+                            if active { "▸" } else { " " },
+                            crate::stamp::stamp(attempt.finished_at)
+                        ),
                         if active { th.accent() } else { th.table_date() },
                     ),
-                    Span::styled(
-                        format!(
-                            "{:<LANG$} ",
-                            short_lang(series::language_of(&attempt.text_id))
-                        ),
-                        th.table_tag(),
-                    ),
-                    Span::styled(
-                        format!(
-                            "{:<KIND$} ",
-                            short_kind(series::category_of(&attempt.text_id))
-                        ),
-                        th.table_tag(),
-                    ),
+                    // Round 10 (owner: "Text languages and types should
+                    // also have their respective color" and "the WPM and
+                    // accuracy stats in the rows should be colorcoded
+                    // (green to red gradient)"): each identifier wears
+                    // its stable tint, the two measured columns ride
+                    // the scope's gradient — the active row all in bold.
+                    Span::styled(format!("{:<LANG$} ", short_lang(lang)), th.tint(lang)),
+                    Span::styled(format!("{:<KIND$} ", short_kind(kind)), th.tint(kind)),
                     Span::styled(
                         format!(
                             "{:<text$} ",
                             ellipsize(app.text_title(&attempt.text_id), text)
                         ),
-                        ink,
+                        th.tint(&attempt.text_id),
                     ),
                     Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
                     Span::styled(format!("{slice:<SLICE$} "), th.table_slice()),
-                    Span::styled(format!("{:>WPM$.1} ", attempt.wpm), ink),
-                    Span::styled(format!("{:>ACC$.1}%", attempt.acc * 100.0), th.muted()),
+                    Span::styled(
+                        format!("{:>WPM$.1} ", attempt.wpm),
+                        th.grade(at(attempt.wpm, wpm_lo, wpm_hi)),
+                    ),
+                    Span::styled(
+                        format!("{:>ACC$.1}%", attempt.acc * 100.0),
+                        th.grade(at(attempt.acc, acc_lo, acc_hi)),
+                    ),
                 ])
+                .style(if active {
+                    Style::new().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new()
+                })
             }),
     );
     Paragraph::new(lines).block(
         panel(app).title(" runs ").title(
-            Line::from(format!(" {} runs ", runs.len()))
-                .style(th.muted())
-                .alignment(Alignment::Right),
+            Line::from(format!(
+                " {} run{} ",
+                runs.len(),
+                if runs.len() == 1 { "" } else { "s" }
+            ))
+            .style(th.muted())
+            .alignment(Alignment::Right),
         ),
     )
 }
@@ -1275,11 +1316,11 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
         return crumb_at(app, &shown, usize::from(at.0 - strip.x)).map_or(Hit::Nothing, Hit::Crumb);
     }
     match app.top_layer() {
-        Some(Layer::Menu { .. }) => {
-            let menu = menu_rect(rects.right).inner(Margin::new(1, 1));
+        Some(Layer::Menu { target, .. }) => {
+            let menu = menu_rect(rects.right, target.items().len()).inner(Margin::new(1, 1));
             if menu.width > 0 && menu.contains(ratatui::layout::Position::new(at.0, at.1)) {
                 let row = usize::from(at.1 - menu.y);
-                if row < MENU_ITEMS.len() {
+                if row < target.items().len() {
                     return Hit::MenuItem(row);
                 }
             }
@@ -1329,13 +1370,15 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
 }
 
 /// Which tab the top-border column `col` (relative to the panel's first
-/// inner column, where its title begins) names: a nine-column cell, a
-/// three-column ` │ ` separator, the second cell — the bare border
-/// beyond them answers to nothing.
+/// inner column, where its title begins) names: the lang cell — a blank
+/// plus its seven-letter label —, a three-column ` │ ` separator, and
+/// the type label's own seven columns (round 10 tightened the cells to
+/// one padding column: "the text and lang tabs should be closer
+/// together") — the bare border beyond them answers to nothing.
 fn strip_tab_at(col: usize) -> Hit {
     if col < TAB_COLS {
         Hit::Tab(SidebarTab::Lang)
-    } else if (TAB_COLS + 3..2 * TAB_COLS + 3).contains(&col) {
+    } else if (TAB_COLS + 3..TAB_COLS + 3 + 7).contains(&col) {
         Hit::Tab(SidebarTab::Type)
     } else {
         Hit::Nothing
@@ -1403,7 +1446,7 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
 }
 
 /// The location bar (round 3, owner: the top is the location, the escape
-/// stack the bottom): the path in the menu tree in capitalized human
+/// stack the bottom): the path in the menu tree in dictionary human
 /// names — ` » Statistics > By Type > Poetry > English > The Tyger >
 /// Slice 0-11` — and the scope's **EWPM** under it. A plain label; the
 /// layers you can pop through are the clickable strip at the bottom
@@ -1425,6 +1468,7 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
         trail.push(Span::styled(part.clone(), style));
     }
     let runs = app.stats_runs().len();
+    let plural = if runs == 1 { "" } else { "s" };
     let speed = match app.stats_ewpm() {
         Some(wpm) => format!("{wpm:.0}"),
         None => "—".to_owned(),
@@ -1432,7 +1476,7 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
     let window = if runs > DEFAULT_SPAN {
         format!(" · {runs} runs · last {DEFAULT_SPAN}")
     } else {
-        format!(" · {runs} runs")
+        format!(" · {runs} run{plural}")
     };
     Paragraph::new(vec![
         Line::from(trail),
@@ -1476,22 +1520,19 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     Paragraph::new(Line::from(trail))
 }
 
-/// One sidebar tab's hit cell: two blank padding columns plus the
-/// seven-column label — both tab labels are exactly seven letters,
-/// which is what lets [`strip_tab_at`] hardcode this geometry. The
-/// padding is all that remains of the old `▸` mark (round 9), so the
-/// cells never moved.
-const TAB_COLS: usize = 9;
+/// One sidebar tab's hit cell: one blank padding column plus the
+/// seven-column label — both tab labels are exactly seven letters, which
+/// is what lets [`strip_tab_at`] hardcode this geometry.
+const TAB_COLS: usize = 8;
 
 /// The sidebar's tabs, set into the panel's top border (owner, round 7
 /// revision: "Just put it inside the top border and highligh the used
-/// one with color/bold"; round 9: "The arrow should not be to the left
-/// of selected items if they are highlighted using color"): `by lang │
-/// by type`, the active tab the accent colour in bold, the quiet one
-/// grey — colour and weight are the only mark. A `│` separates them on
-/// the border line itself — the panel needs no row of its own for the
-/// tabs. The border is clickable: [`stats_hit`] resolves a press to a
-/// [`Hit::Tab`].
+/// one with color/bold"; round 9: colour alone marks it; round 10: "The
+/// text and lang tabs should be closer together, there is too much empty
+/// space now"): ` by lang │ by type`, the active tab the accent colour
+/// in bold, the quiet one grey. A `│` separates them on the border line
+/// itself — the panel needs no row of its own for the tabs. The border
+/// is clickable: [`stats_hit`] resolves a press to a [`Hit::Tab`].
 fn tab_strip(app: &App) -> Line<'static> {
     let th = &app.theme;
     let active = app.tab_in_view();
@@ -1505,32 +1546,34 @@ fn tab_strip(app: &App) -> Line<'static> {
         } else {
             th.muted()
         };
-        spans.push(Span::styled(format!("  {}", tab.label()), ink));
+        // One leading space leads the strip; the separator carries the
+        // gap between the two labels, so nothing widens it further.
+        let lead = if i == 0 { " " } else { "" };
+        spans.push(Span::styled(format!("{lead}{}", tab.label()), ink));
     }
     Line::from(spans)
 }
 
-/// The sidebar column: the open tab's rows — languages on the Lang tab,
-/// kinds, languages or texts on by type (however deep its chain has
-/// stepped), or the text and its slices on a text page. The selected
-/// row is its kind's colour in bold — no `▸` (round 9, owner: "The
-/// arrow should not be to the left of selected items if they are
-/// highlighted using color"). The label is padded to a fixed width and the
+/// The sidebar column: the open tab's rows — the two chains' facets and
+/// their texts, or the text and its slices on a text page. `▸` marks the
+/// active row (round 10, owner: "The row enteries should get their arrow
+/// back, it just looks ugly on column enteries") and it is its colour in
+/// bold besides. The label is padded to a fixed width and the
 /// run count sits flush with the panel's right edge, so the counts form
-/// one right-aligned column. Rows wear the runs table's hues (round 5,
-/// owner: "all active menues should be color coded the same way the
-/// table of runs is"): kinds and languages the tag sage, slices the
-/// slice rose, `all` the accent, texts the plain ink. More rows than
-/// the panel can show scroll their window like the run list (round 6,
-/// owner: "Scrolling past the end should scroll the bar just like the
-/// row") — the window is computed here and re-computed by [`stats_hit`],
-/// which slices instead of scrolling a `Paragraph` so the two can never
-/// drift. The tabs that switch the list are set into the panel's top
-/// border (round 7, [`tab_strip`]); the level title rides its bottom
-/// border, where the tabs can never crowd it out.
+/// one right-aligned column. Each row wears the hue of its own
+/// identifier (round 10, `Theme::tint`: "Text languages and types should
+/// also have their respective color") — `en` and `songs` are the same
+/// colour here and in the runs table; slices keep the rose. More rows
+/// than the panel can show scroll their window like the run list
+/// (round 6, owner: "Scrolling past the end should scroll the bar just
+/// like the row") — the window is computed here and re-computed by
+/// [`stats_hit`], which slices instead of scrolling a `Paragraph` so the
+/// two can never drift. The tabs that switch the list are set into the
+/// panel's top border (round 7, [`tab_strip`]); the level title rides
+/// its bottom border, where the tabs can never crowd it out.
 fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
-    // The 40-column panel has 38 inner columns: two of padding, this
-    // label width, four for the count.
+    // The 40-column panel has 38 inner columns: one for the mark, one
+    // space, this label width, four for the count.
     const LABEL: usize = 32;
     let rows = app.selector_rows();
     let selected = app.selector_selected();
@@ -1544,31 +1587,28 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
         .enumerate()
         .map(|(i, (row, runs))| {
             let active = first + i == selected;
+            let glyph = if active { "▸" } else { " " };
             let base = match row {
-                SelectorRow::All => th.accent(),
-                SelectorRow::Kind(_) | SelectorRow::Lang(_) => th.table_tag(),
-                SelectorRow::Text(_) => th.text(),
-                SelectorRow::Slice(..) => th.table_slice(),
+                SelectorRow::Kind(kind) => th.tint(kind),
+                SelectorRow::Lang(lang) => th.tint(lang),
+                SelectorRow::Text(id) => th.tint(id),
+                SelectorRow::Slice(..) => th.table_slice().fg.unwrap_or(Color::Reset),
+                SelectorRow::All => th.value().fg.unwrap_or(Color::Reset),
             };
             let ink = if active {
-                base.add_modifier(Modifier::BOLD)
+                Style::from(base).add_modifier(Modifier::BOLD)
             } else {
-                base
+                Style::from(base)
             };
             let label = match row {
-                // The `all` row is the scope itself, so it wears
-                // the scope's name: `all`, the kind, the language.
-                SelectorRow::All => match app.sidebar_tab {
-                    SidebarTab::Lang => ALL_LANG.to_owned(),
-                    SidebarTab::Type => app.all_label(),
-                },
                 SelectorRow::Kind(k) => k.clone(),
                 SelectorRow::Lang(l) => short_lang(l).to_owned(),
                 SelectorRow::Text(id) => ellipsize(app.text_title(id), LABEL),
                 SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
+                SelectorRow::All => "all runs".to_owned(),
             };
             Line::from(vec![
-                Span::styled(format!("  {label:<LABEL$}"), ink),
+                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
                 Span::styled(format!("{runs:>4}"), dim),
             ])
         })
@@ -1580,14 +1620,22 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
     )
 }
 
-/// The sidebar panel's title: where in the list you are — the Lang tab
-/// lists languages, by type names its chain (`types`, then the kind's
-/// languages, then the pair's texts), a page names its text.
+/// The sidebar panel's title: where in the list you are — by type names
+/// its chain (`types`, then the kind's languages, then the pair's
+/// texts), by lang the mirror (`languages`, then the language's kinds,
+/// then the pair's texts), a page names its text.
 fn selector_title(app: &App) -> String {
     match app.stats_page() {
         Some((id, _)) => format!(" {} · entries ", app.text_title(id)),
         None => match app.sidebar_tab {
-            SidebarTab::Lang => " languages ".to_owned(),
+            SidebarTab::Lang => match (
+                app.stats_lang.lang.as_deref(),
+                app.stats_lang.kind.as_deref(),
+            ) {
+                (None, _) => " languages ".to_owned(),
+                (Some(lang), None) => format!(" {lang} · kinds "),
+                (Some(lang), Some(kind)) => format!(" {lang}·{kind} · texts "),
+            },
             SidebarTab::Type => match (
                 app.stats_type.kind.as_deref(),
                 app.stats_type.lang.as_deref(),
@@ -1600,12 +1648,13 @@ fn selector_title(app: &App) -> String {
     }
 }
 
-/// The run menu's geometry: a small popup centred in the chart-and-runs
+/// The menu's geometry: a small popup centred in the chart-and-runs
 /// column. The renderer and the click handler share it, so a click lands
-/// on the item it was drawn over.
-fn menu_rect(right: Rect) -> Rect {
+/// on the item it was drawn over. Since round 10 the menus differ in
+/// size — each carries its own actions ([`MenuTarget::items`]).
+fn menu_rect(right: Rect, items: usize) -> Rect {
     let w = 26;
-    let h = 2 + u16::try_from(MENU_ITEMS.len()).unwrap_or(5);
+    let h = 2 + u16::try_from(items).unwrap_or(2);
     Rect {
         x: right.x + right.width.saturating_sub(w) / 2,
         y: right.y + right.height.saturating_sub(h) / 2,
@@ -1614,32 +1663,35 @@ fn menu_rect(right: Rect) -> Rect {
     }
 }
 
-/// The run menu (plan round 2): five actions for one run, floating above
-/// the list it belongs to. `enter` pushes a layer; `esc` is the way back.
-fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, item: usize) {
-    let area = menu_rect(right);
+/// The interaction menu (round 2; round 10, owner: "The row interaction
+/// menu should have just options - Go to Text and Replay"): one run
+/// offers those two, one sidebar row offers *Open*, *View Text* or
+/// *View Slice*. It floats above the list it belongs to; `enter` pushes
+/// a layer, `esc` is the way back.
+fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, target: &MenuTarget, item: usize) {
+    let area = menu_rect(right, target.items().len());
     frame.render_widget(Clear, area);
-    let lines: Vec<Line<'static>> = MENU_ITEMS
+    let lines: Vec<Line<'static>> = target
+        .items()
         .iter()
         .enumerate()
         .map(|(i, label)| {
             let active = i == item;
-            // The menu is colour-coded like the table its run came from
-            // (round 5): the actions that show the run itself wear the
-            // tag sage, the two info jumps the date blue.
-            let base = match i {
-                1 | 2 => app.theme.table_date(),
-                _ => app.theme.table_tag(),
-            };
+            // The menu is colour-coded like the table its subject came
+            // from (round 5); the chosen line is the colour in bold and
+            // wears the row's `▸` — every row selector marks its
+            // selection with the arrow (round 11, owner: "Anywhere you
+            // select rows should have the arrow").
             let ink = if active {
-                base.add_modifier(Modifier::BOLD)
+                app.theme.table_tag().add_modifier(Modifier::BOLD)
             } else {
-                base
+                app.theme.table_tag()
             };
-            Line::from(Span::styled(format!("   {label}"), ink))
+            let glyph = if active { "▸" } else { " " };
+            Line::from(Span::styled(format!(" {glyph} {label}"), ink))
         })
         .collect();
-    let title = format!(" run {} · enter ", crate::stamp::stamp(finished_at));
+    let title = format!(" {} · enter ", menu_subject(app, target));
     frame.render_widget(
         Paragraph::new(lines).block(
             panel(app)
@@ -1650,6 +1702,21 @@ fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, it
         ),
         area,
     );
+}
+
+/// The menu's subject, named on its border: the run's time for a run,
+/// the row's label for a sidebar row.
+fn menu_subject(app: &App, target: &MenuTarget) -> String {
+    match target {
+        MenuTarget::Run { finished_at, .. } => format!("run {}", crate::stamp::stamp(*finished_at)),
+        MenuTarget::Selector(SelectorRow::Kind(kind)) => kind.clone(),
+        MenuTarget::Selector(SelectorRow::Lang(lang)) => short_lang(lang).to_owned(),
+        MenuTarget::Selector(SelectorRow::Text(id)) => app.text_title(id),
+        MenuTarget::Selector(SelectorRow::Slice(start, len)) => {
+            format!("slice {start}-{}", start + len)
+        }
+        MenuTarget::Selector(SelectorRow::All) => "all runs".to_owned(),
+    }
 }
 
 /// The plain text view (owner round 2: "Show text" and "Show slice" just
@@ -1786,47 +1853,29 @@ fn viewer_lines(
 /// One day, in the seconds the attempt log stores (the chart's x unit).
 const DAY_SECS: f64 = 86_400.0;
 
-/// The chart panel: every attempt of the current selection inside the
-/// window ([`App::stats_window`] — a year at most, stretched to the data's
-/// span while it is young) as a faint dot at its moment and speed, with
-/// The window's runs as dots on a time × speed field. One series only
-/// (round 3): the dots are what happened — no fitted line is drawn
-/// through them; the EWPM number rides the scope panel instead. Unnamed
-/// datasets keep ratatui's legend away. The x axis carries just its two
-/// edge dates, the left one at the left edge and the right one at the
-/// right, on a row the chart gives up below the plot.
+/// The chart panel: the current scope's runs inside the window
+/// ([`App::stats_window`] — a year at most, stretched to the data's span
+/// while it is young) as `·` dots on a time × speed field, painted
+/// cell-by-cell instead of through ratatui's `Chart` (round 10):
+///
+/// - the caption names what the dots are — the scope, the run count,
+///   the window (owner: "on the top of the graph there should be a text
+///   that describes what runs are included — for example *English
+///   Songs*"); the `dots are runs` legend is gone with it;
+/// - the speed axis uses [`series::robust_bounds`], so one fluke run
+///   cannot over-expand it; the outliers clamp to the top edge and are
+///   still drawn (owner-confirmed);
+/// - runs that land in the same cell stack into one dot, brighter the
+///   fuller the stack ([`Theme::chart_stack`] — owner: "brightness
+///   should be utilized to show stacked dots").
+///
+/// The y labels keep their fixed width, so the plot's left edge sits in
+/// the same column whatever the axis reads; the x axis is just its two
+/// edge dates on the row below the plot.
 fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
-    let dim = app.theme.muted();
+    let th = &app.theme;
+    let dim = th.muted();
     let (visible, (from, until)) = app.stats_window();
-    if visible.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(" no runs in this window", dim)))
-                .block(panel(app).title(" chart ")),
-            area,
-        );
-        return;
-    }
-    let [plot, axis_row] =
-        Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(area);
-    let days = (until - from) as f64 / DAY_SECS;
-    let dots = series::dots(&visible, from, until);
-    let top = dots.iter().map(|p| p.1).fold(0.0_f64, f64::max);
-    let y_max = (top * 1.1).max(10.0);
-    // Fixed-width labels, so the plot's left edge sits in the same column
-    // whatever the peak speed is (round 5, owner: "the graph should always
-    // show in the same place, not dependant if the WPM is 2 or 3 digit").
-    let y_labels = vec![
-        Span::raw(format!("{:>4.0}", 0.0)),
-        Span::raw(format!("{:>4.0}", y_max / 2.0)),
-        Span::raw(format!("{y_max:>4.0}")),
-    ];
-    let datasets = vec![
-        Dataset::default()
-            .marker(Marker::Braille)
-            .graph_type(GraphType::Scatter)
-            .style(app.theme.chart_dot())
-            .data(&dots),
-    ];
     let secs = until - from;
     let window = if secs >= YEAR_SECS {
         "year".to_owned()
@@ -1835,25 +1884,90 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         format!("{}d", secs / DAY_SECS as i64)
     };
-    let title = format!(" {window} · {} runs ", visible.len());
-    let chart = Chart::new(datasets)
-        .block(Block::default().title(Line::from(vec![
-            Span::raw(title),
-            Span::styled("· dots are runs ", dim),
-        ])))
-        .x_axis(
-            Axis::default()
-                .style(dim)
-                .bounds([0.0, days])
-                .labels(Vec::<Span<'static>>::new()),
-        )
-        .y_axis(
-            Axis::default()
-                .style(dim)
-                .bounds([0.0, y_max])
-                .labels(y_labels),
+    let plural = if visible.len() == 1 { "" } else { "s" };
+    let title = Line::from(vec![
+        Span::raw(format!(" {} ", app.chart_scope())),
+        Span::styled(format!("· {} run{plural} · {window} ", visible.len()), dim),
+    ]);
+    let [title_row, body, axis_row] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(3),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    frame.render_widget(Paragraph::new(title), title_row);
+    if visible.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(" no runs in this window", dim))),
+            body,
         );
-    frame.render_widget(chart, plot);
+        return;
+    }
+    let dots = series::dots(&visible, from, until);
+    let values: Vec<f64> = dots.iter().map(|p| p.1).collect();
+    let lo_data = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi_data = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // A field of one speed has no IQR to fence: centre the dots with a
+    // run's worth of air, rounded out to whole numbers so the three
+    // labels still read as an axis and not one speed three times over.
+    let (y_lo, y_hi) = if (lo_data - hi_data).abs() < 1e-9 {
+        ((lo_data - 0.5).floor().max(0.0), (hi_data + 0.5).ceil())
+    } else {
+        series::robust_bounds(&values)
+    };
+    let [labels, cells] =
+        Layout::horizontal([Constraint::Length(5), Constraint::Min(1)]).areas(body);
+    // Fixed-width labels, so the plot's left edge sits in the same column
+    // whatever the axis reads (round 5, owner: "the graph should always
+    // show in the same place, not dependant if the WPM is 2 or 3 digit").
+    let label = |value: f64, y: u16, frame: &mut Frame| {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(format!("{value:>4.0}"), dim))),
+            Rect {
+                x: labels.x,
+                y,
+                width: labels.width,
+                height: 1,
+            },
+        );
+    };
+    label(y_hi, body.y, frame);
+    label(
+        f64::midpoint(y_lo, y_hi),
+        body.y + (body.height - 1) / 2,
+        frame,
+    );
+    label(y_lo, body.y + body.height - 1, frame);
+    if cells.width == 0 || cells.height == 0 {
+        return;
+    }
+    // Bucket the runs into cells and count how many stacked in each.
+    let cols = usize::from(cells.width);
+    let rows = usize::from(cells.height);
+    let days = (secs as f64 / DAY_SECS).max(f64::EPSILON);
+    let mut stacks = vec![0_usize; cols * rows];
+    for (day, wpm) in &dots {
+        let col = ((day / days).clamp(0.0, 1.0) * cols as f64) as usize;
+        let col = col.min(cols - 1);
+        let frac = (wpm - y_lo) / (y_hi - y_lo);
+        // Outliers run past the fence; clamping draws them on the top
+        // (or bottom) edge instead of losing them (owner-confirmed).
+        let row = ((1.0 - frac.clamp(0.0, 1.0)) * (rows - 1) as f64).round() as usize;
+        stacks[row * cols + col] += 1;
+    }
+    let buf = frame.buffer_mut();
+    for (i, &count) in stacks.iter().enumerate() {
+        if count == 0 {
+            continue;
+        }
+        let (col, row) = (
+            u16::try_from(i % cols).unwrap_or(u16::MAX),
+            u16::try_from(i / cols).unwrap_or(0),
+        );
+        buf[ratatui::layout::Position::new(cells.x + col, cells.y + row)]
+            .set_symbol("·")
+            .set_style(Style::new().fg(th.chart_stack(count)));
+    }
     // The edge dates always carry the year; a window of a day or two
     // would repeat the same date twice, so it shows the clock too.
     let (left, right) = if secs <= 2 * DAY_SECS as i64 {
@@ -2201,14 +2315,13 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),
-        note("chart: dots are runs — up to a year · dates name the edges"),
-        note("tabs in the panel's border · click · ←/→ switch · wheel scrolls"),
-        note("alt→/enter/o into a row · alt←/esc up · kinds ▸ langs ▸ texts"),
-        note("alt↑/↓ rows · ↑/↓ runs · enter menus · crumbs stack pops"),
-        note("menu: replay · text info · slice info · show text · show slice"),
-        note("text page: text + slice rows — enter shows a slice · esc closes"),
-        note("runs table: text fills the width · colours split the columns"),
-        note("replay: space play/pause · -/+ speed · end · esc back"),
+        note("chart: stacked dots glow brighter · flukes clamp · a year wide"),
+        note("runs table: wpm/acc grade red▸green over the scope · ids tinted"),
+        note("tabs in the panel's border · click · wheel scrolls"),
+        // Round 12 (owner: "The current help should be simplified -
+        // just write enter - menu, alt - sidebar"): the keys are the
+        // footer's job now — it names only what works.
+        note("enter — menu · alt — sidebar"),
         Line::from(""),
         head("texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),

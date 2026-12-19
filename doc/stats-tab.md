@@ -39,8 +39,14 @@ pipes, so it never reads like the arrowed location above it. Every
 entry is clickable and pops the stack to that depth: clicking a middle
 crumb closes the page and steps the chain back to it, clicking the tab
 crumb lands at the tab's root.
-`esc` steps back one place at a time too — page, then one chain level,
-then the tab, then the tab itself.
+`esc` steps back one place at a time too — page, then one chain level
+per press. At a tab's root `esc` (and `Alt+←`) steps **out** of the tab
+(round 11, owner: "Doing alt + left arrow on the root of the menu
+should bring you one step out with a single entry named `all runs`"):
+the sidebar becomes a single `▸ all runs` entry holding the whole log,
+the location reads `Statistics > All runs`, and `esc` there leaves the
+tab. The Alt chords **never switch the sidebar tabs**; `Alt+→` on the
+entry steps back into the tab.
 
 The whole tab is a **stack**: menus and views push a layer on top of
 the page below, and `esc` pops exactly one layer — back to the previous
@@ -49,39 +55,46 @@ option, never out of everything at once.
 ## Reading the screen
 
 - **The sidebar** (left): its tabs sit *inside* the panel's top border
-  — `by lang │ by type` — told apart by colour alone: the active tab
-  bold in the accent, the quiet one grey (no arrow mark next to
-  highlighted selections). Click a tab on the border, or `←/→`
-  (`h`/`l`) to switch. Inside a tab the **Alt chords navigate**:
-  `Alt+→`, `Alt+Enter` (or `o`, or a click) open the highlighted row,
-  `Alt+←` steps one place back, `Alt+↑/↓` move the row. The **by
-  lang** tab lists `all` and one row per language (most-run first).
-  The **by type** tab *steps down* the log: kinds
-  first, opening a kind lists its languages, opening a language lists
-  their texts, opening a text opens its page — and the root `all` row
-  answers the same keys by stepping one category *up*. Each level
-  remembers its own highlighted row, entering by type from the lang tab
-  starts clean at the kinds, and `Alt+←`/`esc` steps one level back.
-  The row's scope is the run list's scope at every level. More rows
-  than the panel can show scroll their window, `Alt+↑/↓` walking past
-  the end and the wheel over the sidebar scrolling it — the
-  same way the run list scrolls. The run count on each row sits flush
-  with the panel's right edge, so the numbers form one column. The rows
-  wear the runs table's hues — kinds and languages the tag sage, slices
-  the slice rose, `all` the accent, texts the plain ink, counts quiet
-  grey; the selected row is its colour in bold.
-- **The chart** (top right): one dot per finished run of the scope, at
-  its moment and its speed — dots only, nothing drawn through them.
-  Two dates under the plot name the window's ends, the left one at the
-  left edge, the right one at the right. The window is **up to a year**:
-  while your log is younger the axis stretches down to its own span (a
-  day, a week, …), so three hours of fresh practice fill the screen with
-  hours instead of 364 empty days — and a window of a day or two shows
-  the clock with the date, so the two edges never say the same thing
-  twice. Dots older than the window count in the EWPM but not on the
-  plot. The plot never moves: its axis labels keep a fixed width, so
-  the graph sits in the same columns whether the fastest run is `42`
-  or `107`.
+  — `by lang │ by type`, one space apart — told apart by colour alone:
+  the active tab bold in the accent, the quiet one grey (no arrow mark
+  next to the tabs; the *rows* carry a `▸` mark on their selected line).
+  Click a tab on the border, or `←/→` (`h`/`l`) to switch — switching
+  never carries a scope across. Inside a tab the **Alt chords
+  navigate**: `Alt+→` (or a click) opens the highlighted row,
+  `Alt+←` steps one place back, `Alt+↑/↓` move the row, and `Alt+Enter`
+  floats the row's *menu*. **Both tabs step down the same way** (round
+  10): **by type** goes kinds ▸ a kind's languages ▸ their texts,
+  **by lang** mirrors it with languages ▸ kinds ▸ texts — descending
+  never switches tabs, and neither does stepping back (round 11).
+  There is no `all` row *inside* a tab: the view opens scoped to the
+  first row. One step **out** of the root the list is replaced by a
+  single `▸ all runs` entry — the whole log, counted like any row —
+  and `Alt+→` steps back in. Each level remembers its own
+  highlighted row, and the row's scope is the run list's scope at every
+  level. More rows than the panel can show scroll their window,
+  `Alt+↑/↓` walking past the end and the wheel over the sidebar
+  scrolling it — the same way the run list scrolls. The run count on
+  each row sits flush with the panel's right edge, so the numbers form
+  one column. Every row wears a *stable hue of its own* — `Theme::tint`
+  hashes the identifier, so a language, kind or text keeps its colour
+  everywhere it appears; slices use the slice rose, counts quiet grey;
+  the selected row is its colour in bold with the `▸`.
+- **The chart** (top right): the caption names the dots — the scope, the
+  run count, the window (`English Songs · 31 runs · year`). One `·` dot
+  per finished run of the scope, at its moment and its speed, nothing
+  drawn through them; runs landing in the same cell **stack into one
+  brighter dot**. Two dates under the plot name the window's ends, the
+  left one at the left edge, the right one at the right. The window is
+  **up to a year**: while your log is younger the axis stretches down to
+  its own span (a day, a week, …), so three hours of fresh practice fill
+  the screen with hours instead of 364 empty days — and a window of a
+  day or two shows the clock with the date, so the two edges never say
+  the same thing twice. Dots older than the window count in the EWPM but
+  not on the plot. The speed axis is fenced around the bulk of the runs
+  (Tukey's fences), so one fluke fast run cannot flatten the field;
+  runs beyond the fence still draw, clamped to the top edge. The plot
+  never moves: its axis labels keep a fixed width, so the graph sits in
+  the same columns whether the fastest run is `42` or `107`.
 - **Runs** (below the chart, `↑/↓` or wheel): a table of the scope's
   runs, newest first, under a column heading — `date lang kind text
   mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
@@ -92,9 +105,16 @@ option, never out of everything at once.
   column wears a short alias — `javascript` becomes `js`, `python`
   `py`, `encyclopedic` `wiki` — everything that fits is spelled out.
   Elsewhere (sidebar, panel titles, navigation bars) kinds print in
-  full. The columns are colour-coded with quiet accents
-  — blue dates, sage language and kind, rose slices, grey mode and
-  accuracy, the wpm in the value ink. The count rides the panel border.
+  dictionary words — `encyclopedic-entries` reads *Encyclopedic
+  entries*. The columns are colour-coded: dates a quiet blue, the
+  language, kind and text cells the *stable hues* of their identifiers
+  (the same tint the sidebar rows wear), mode quiet grey — and the two
+  measured columns, `wpm` and `acc`, ride a **green-to-red gradient
+  spanning the whole scope**, not just the visible page, so scrolling
+  cannot change what green means. The selected row is bold, its date
+  in the accent, and it wears the same `▸` as every row selector —
+  arrows mark selections everywhere (round 12): the sidebar, the runs
+  table, the menu's chosen item. The count rides the panel border.
 
 ## A text's page
 
@@ -102,26 +122,49 @@ Opening a text gives it a *page*, not a folder: its sidebar lists the
 **text itself first** (every run of it), and under it **one row per
 practiced slice**. `Alt+↑/↓` (or a click) moves between the entries and
 the view follows — select a slice and the chart and the run list show
-the runs that overlapped it. Nothing is pushed, `esc` still pops the
-whole page at once.
+the runs that overlapped it. `v` on a slice row opens its reader,
+`Alt+Enter` floats its menu. Nothing is pushed when you move between
+entries, `esc` still pops the whole page at once.
 
-## The run menu
+## The run menu and the row menus
 
-`Enter` (or a click) on a highlighted run opens its menu — five actions.
-The menu dims the page; the popup itself stays at full brightness
-against it, colour-coded like the table its run came from (the info
-jumps in the date blue, the views in the tag sage):
+`Enter` (or a click) on a run — anywhere on the stats lists — opens the
+run's menu (round 10: the one menu a run gets). The menu dims the page;
+the popup itself stays at full brightness against it:
 
-- **replay** — see below.
-- **text info** — leaves the menu and moves the sidebar: the by-type
-  page of this text, its chain (`by type > kind > language`) filled
-  from the text's id so the location reads in full.
-- **slice info** — the same page, focused on that run's slice row.
-- **show text** / **show slice** — the text itself, wrapped to the
-  panel, the practiced range in reading ink and the rest dimmed; `↑/↓`
-  and the wheel scroll it. Under the title, a metadata line names what
-  the text carries — author, year, licence, kind, `#tags` — skipping
-  whatever the entry lacks. A text that left the corpus says so.
+- **Go to Text** — no view: the sidebar of the tab in view fills its
+  chain from the run's text id and highlights that text's own row, so
+  the chart, the list and the location all land on it.
+- **Replay** — see below; `esc` from the replay returns to the menu.
+
+`Alt+Enter` opens the *menu of the highlighted sidebar row* instead:
+**Open** for a kind or language row; **View Text** and **Open** for a
+text row; **View Slice** for a slice row. *View* items open the plain
+reader: the text wrapped to the panel, a slice's practiced range in
+reading ink and the rest dimmed; `↑/↓` and the wheel scroll it. Under
+the title, a metadata line names what the text carries — author, year,
+licence, kind, `#tags` — skipping whatever the entry lacks. A text that
+left the corpus says so.
+
+## Selection hotkeys and the footer
+
+The menus' actions answer plain keys right on the lists (round 12,
+owner: "Add hotkeys in the statistics menu"), so opening a menu is
+optional:
+
+- `v` — the plain reader for the **selected sidebar row**: the whole
+  text or the slice, whatever the row is; a facet row or `all runs`
+  answers with nothing.
+- `w` — replay the **selected run**.
+- `t` — jump to the selected run's text (the menu's *Go to Text*).
+- `s` — jump to the selected run's slice: its page opens with the run's
+  slice row selected; `v` reads it.
+
+The footer names **only the hotkeys that work with the current
+selection**: `v` appears only over a readable row, the run keys only
+while the list holds a run — and the help tab keeps the keys to one
+line: `enter — menu · alt — sidebar`. The old `o` key is removed;
+`Alt+→`, the row menus and these hotkeys carry its jobs.
 
 ## Replaying a run
 

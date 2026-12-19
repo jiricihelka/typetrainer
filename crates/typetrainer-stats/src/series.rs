@@ -83,6 +83,20 @@ pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], kind: &str) -> Vec<(Stri
     languages(&within)
 }
 
+/// The kinds typed within one language, most-run first — the by-lang
+/// tab's second level (the mirror of [`languages_in`], owner 2026-12-19:
+/// "the by language tab should be just the same as the by type, but the
+/// type and language are swapped").
+#[must_use]
+pub fn kinds_in<A: Borrow<Attempt>>(attempts: &[A], lang: &str) -> Vec<(String, usize)> {
+    let within: Vec<&Attempt> = attempts
+        .iter()
+        .map(Borrow::borrow)
+        .filter(|a| language_of(&a.text_id) == lang)
+        .collect();
+    kinds(&within)
+}
+
 /// Order a rollup most-run first, ties by name.
 fn by_runs(mut rows: Vec<(String, usize)>) -> Vec<(String, usize)> {
     rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -156,6 +170,39 @@ pub fn dots<A: Borrow<Attempt>>(attempts: &[A], since: i64, until: i64) -> Vec<(
         .filter(|a| a.finished_at >= since && a.finished_at <= until)
         .map(|a| ((a.finished_at - since) as f64 / SECS_PER_DAY, a.wpm))
         .collect()
+}
+
+/// Robust bounds for the chart's speed axis (owner, 2026-12-19: "an
+/// outlier removing algorithm should remove outliers, so the axies
+/// aren't overexpanded"): Tukey's fences — the range spans
+/// `[max(0, q1 − 1.5·iqr), q3 + 1.5·iqr]` over the quartiles, so one
+/// fluke run cannot flatten the field. Empty input yields `(0.0, 0.0)`;
+/// a degenerate range (all values equal) widens by one so the caller
+/// always divides. The points outside are *not* dropped — the chart
+/// clamps them to the edge and still draws them (owner-confirmed).
+#[must_use]
+pub fn robust_bounds(values: &[f64]) -> (f64, f64) {
+    if values.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable_by(f64::total_cmp);
+    let quantile = |q: f64| {
+        let at = q * (sorted.len() - 1) as f64;
+        let last = sorted.len() - 1;
+        let low = sorted[usize::try_from(at.floor() as i64).unwrap_or(0).min(last)];
+        let high = sorted[usize::try_from(at.ceil() as i64).unwrap_or(0).min(last)];
+        low + (high - low) * (at - at.floor())
+    };
+    let q1 = quantile(0.25);
+    let q3 = quantile(0.75);
+    let iqr = q3 - q1;
+    let lo = (q1 - 1.5 * iqr).max(0.0);
+    let mut hi = q3 + 1.5 * iqr;
+    if hi <= lo {
+        hi = lo + 1.0;
+    }
+    (lo, hi)
 }
 
 #[cfg(test)]

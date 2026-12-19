@@ -69,14 +69,17 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
     tab but `Practice` pauses the session clock — it stays frozen until the
     first keystroke back in practice. The Stats tab owns a **layer stack**
-    (`nav`): the text page, the run menu, the
+    (`nav`): the text page, a menu (the run's, or the highlighted row's), the
     keystroke replay and the plain text viewer each push a layer, `esc`
     pops exactly one. Below the stack sit **two sidebar tabs** —
     by lang and by type, switched by the tabs in the panel's top border
-    or plain `←/→` (the Alt chords navigate inside the list) —
-    where by type *steps down* a chain (`stats_type`: kinds ▸
-    languages ▸ texts, one remembered row per level); the open page (or
-    the highlighted row) scopes the chart and the run list. The event loop feeds the
+    or plain `←/→` (the Alt chords navigate inside the list) — each
+    *stepping down* a chain of its own (`stats_type` / `stats_lang`:
+    kinds ▸ languages ▸ texts by type, the mirror by lang, one remembered
+    row per level); the highlighted row scopes the chart and the run
+    list, and one step out of the root replaces the list with a single
+    `all runs` entry holding the whole log (`StatsScope`, round 11 —
+    the Alt chords never hop between the tabs). The event loop feeds the
     replay a frame-derived `dt`;
     leaving the tab drops the whole stack.
   - `ui` — stateless draw: a tab bar (active tab bold in the accent,
@@ -100,22 +103,26 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
     the key map, which palette loaded); the stats tab draws the attempt log —
-    a location line (`» Statistics > By Type > …`, capitalized human
+    a location line (`» Statistics > By Type > …`, dictionary human
     names) over the
     scoped EWPM with a
     clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
     a sidebar whose top border carries the tabs (by lang │ by type,
     the active one bold in the accent, its windowed list scrolling
-    like the run list, rows colour-coded
-    with the table's hues),
+    like the run list, each row a `▸` mark plus its
+    identifier's own stable hue),
     a chart whose window is up to a year
-    stretched down to the data's span while young (run dots only, its two
-    edge dates under the plot, its axis labels a fixed width so the plot
+    stretched down to the data's span while young (painted cell-by-cell:
+    `·` dots that stack brighter where runs overlap, a caption naming
+    scope · count · window, outlier-fenced axis bounds with the flukes
+    clamped to the edge, its two edge dates under the plot, its axis
+    labels a fixed width so the plot
     never moves), the scoped run table (full-width text
-    column, quiet per-column colour accents, aliased short names for
-    languages and kinds outgrowing their columns), a five-item run menu
-    popup — the one dialog that dims its page, coloured like the
-    table — and the replay /
+    column, per-identifier tints, `wpm`/`acc` graded red▸green across the
+    whole scope, aliased short names for
+    languages and kinds outgrowing their columns), the two-item run menu
+    and the sidebar row menus (`Alt+Enter`) — the run menu the one
+    dialog that dims its page — and the replay /
     plain-text viewers, each filling the whole headline-to-navbar
     region while open
     (`doc/stats-tab.md`) — and is the only tab
@@ -201,15 +208,21 @@ through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
 `s` stats (tab: the sidebar tabs in the panel border switch
 `by lang` · `by type` — plain `←/→`/`h`/`l` hop tabs; inside a tab the
-Alt chords navigate: `Alt+↑/↓` moves the row, `Alt+→`/`Alt+Enter`/`o`
-descends the kinds ▸
-languages ▸ texts chain (or steps up on the root row — a text opens its page, a slice opens
-the view), `Alt+←` steps one place back, `↑/↓` runs · `enter` menus a run — replay · text info · slice
-info · show text · show slice — ·
-`space` play/pause, `-`/`+` speed in a replay; clicks and the wheel work
-here only · `esc` pops one layer, `esc` at the root is back to typing) ·
+Alt chords navigate — **never switching tabs** (round 11): `Alt+↑/↓`
+moves the row, `Alt+→` descends the tab's own language ▸ kind ▸ text
+(or kind ▸ language ▸ text) chain — a text opens its page, a slice
+opens the view —, `Alt+Enter` menus the highlighted row (open · view
+text · view slice), `Alt+←` steps one place back and at the root steps
+*out* to the single `all runs` entry, `↑/↓` runs · `enter` menus a run
+— Go to Text · Replay —; the selection hotkeys act without a menu
+(round 12): `v` reads the selected sidebar text or slice, `w` replays
+the selected run, `t` and `s` jump to its text · its slice row; the
+footer shows only the hotkeys the current selection answers to;
+`space` play/pause, `-`/`+` speed in a replay; clicks and the wheel
+work here only · `esc` pops one layer, at the root steps out to
+`all runs`, then `esc` is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
-manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
+manual, the stats keys there one line: `enter — menu · alt — sidebar`. `Ctrl-C` always quits; on the end screen `enter` starts the next
 text. Nothing is silently refused while a run is live, and a run ends only
 when its text is typed **and** correct — the footer then counts what is left
 to fix. One whitespace keystroke writes a whole whitespace run (paragraph

@@ -192,3 +192,42 @@ fn the_rollups_group_by_id_segments() {
         "only the kind's languages, most-run first"
     );
 }
+
+#[test]
+fn kinds_in_mirrors_languages_in() {
+    let log = vec![
+        run("songs/en/love", 3, 10, 40.0),
+        run("songs/en/love", 2, 10, 40.0),
+        run("books/en/alice", 1, 10, 40.0),
+        run("songs/de/lied", 0, 10, 40.0),
+    ];
+    assert_eq!(
+        kinds_in(&log, "en"),
+        vec![("songs".to_owned(), 2), ("books".to_owned(), 1)],
+        "only that language's kinds, most-run first"
+    );
+    assert!(
+        kinds_in(&log, "sk").is_empty(),
+        "an unused language lists nothing"
+    );
+}
+
+#[test]
+fn robust_bounds_ignore_the_fluke() {
+    assert_eq!(robust_bounds(&[]), (0.0, 0.0), "nothing to bound");
+    // 19..22 wpm with one 300 wpm fluke: the Tukey fence sits below it,
+    // so the axis keeps the field's detail and the fluke clamps to the
+    // top edge instead of over-expanding it.
+    assert_eq!(
+        robust_bounds(&[20.0, 22.0, 21.0, 19.0, 300.0]),
+        (17.0, 25.0),
+        "q3 + 1.5 * iqr fences the fluke out of the axis"
+    );
+    assert_eq!(
+        robust_bounds(&[40.0, 40.0, 40.0]),
+        (40.0, 41.0),
+        "a zero IQR widens by one, so the caller never divides by zero"
+    );
+    let (lo, _) = robust_bounds(&[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 60.0]);
+    assert!(lo >= 0.0, "the floor never dips below zero: {lo}");
+}

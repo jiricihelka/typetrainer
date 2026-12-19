@@ -65,8 +65,8 @@ fn press_alt(app: &mut App, code: KeyCode) {
 }
 
 /// The one-word name of the current scope — the sidebar's selected row
-/// spelled for assertions (`all`, a kind, a language, or a text title;
-/// by type's `all` row answers with the chain it stands for). The UI
+/// spelled for assertions (a kind, a language, or a text title; `all`
+/// when the row-scope is released or the log has no rows). The UI
 /// carries the same words in the location bar.
 pub(crate) fn scope_of(app: &App) -> String {
     // A text page answers with its own focused row, even past the end of
@@ -79,16 +79,17 @@ pub(crate) fn scope_of(app: &App) -> String {
             _ => id.rsplit('/').next().unwrap_or(id).to_owned(),
         };
     }
+    if app.stats_scope == StatsScope::AllRuns {
+        return "all".to_owned();
+    }
     let row = app.selector_selected();
     match app.selector_rows().get(row).map(|(row, _)| row) {
         Some(SelectorRow::Text(id)) => id.rsplit('/').next().unwrap_or(id).to_owned(),
         Some(SelectorRow::Kind(kind)) => kind.clone(),
         Some(SelectorRow::Lang(lang)) => lang.clone(),
-        Some(SelectorRow::All) | None => match app.sidebar_tab {
-            SidebarTab::Lang => ALL_LANG.to_owned(),
-            SidebarTab::Type => app.all_label(),
-        },
         Some(SelectorRow::Slice(..)) => unreachable!("slices live on pages"),
+        // One step out, or nothing to highlight: the whole (empty) log.
+        Some(SelectorRow::All) | None => "all".to_owned(),
     }
 }
 
@@ -544,13 +545,13 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
         Screen::Stats,
         "s goes to the stats tab from config"
     );
-    assert_eq!(app.stats_lang, 0, "the whole log by default");
-    assert_eq!(scope_of(&app), ALL_LANG);
+    assert_eq!(app.lang_level(), 0, "the whole log by default");
+    assert_eq!(scope_of(&app), "all");
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(
         scope_of(&app),
-        ALL_LANG,
-        "a fresh user has only the `all` row to stand on"
+        "all",
+        "a fresh user has no rows to stand on"
     );
     press(&mut app, KeyCode::Char('l'));
     assert_eq!(app.sidebar_tab, SidebarTab::Type, "`l` opens the tabs");
@@ -649,12 +650,22 @@ fn stats_headline_and_list_follow_the_language() {
     assert_eq!(
         app.selector_rows(),
         vec![
-            (SelectorRow::All, 2),
             (SelectorRow::Lang("cs".to_owned()), 1),
             (SelectorRow::Lang("en".to_owned()), 1),
         ],
-        "the pseudo-row first, then the log's languages most-run first"
+        "the log's languages, most-run first — no `all` row leads them"
     );
+    // Round 10 opens scoped to the first row (`cs`, the tie broken by
+    // name); round 11 steps back *out* of the tab, to `all runs`.
+    assert_eq!(scope_of(&app), "cs");
+    assert_eq!(
+        app.stats_ewpm(),
+        Some(20.0),
+        "only the cs run counts at first"
+    );
+    assert_eq!(app.stats_runs().len(), 1);
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(scope_of(&app), "all", "a step back shows every run");
     assert_eq!(
         app.stats_runs()
             .iter()
@@ -666,19 +677,23 @@ fn stats_headline_and_list_follow_the_language() {
     // Length-weighted: the 400-char run out-weighs the short fast one.
     let all = app.stats_ewpm().expect("two runs");
     assert!(all < 30.0, "{all} sits near the long run, not the middle");
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.stats_selected, 1, "both runs are listable");
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(
+        scope_of(&app),
+        "cs",
+        "alt+right steps out of `all runs` back into the tab"
+    );
     press_alt(&mut app, KeyCode::Down);
-    assert_eq!(scope_of(&app), "cs");
-    assert_eq!(app.stats_ewpm(), Some(20.0), "only the cs run counts now");
-    assert_eq!(app.stats_runs().len(), 1);
+    assert_eq!(
+        scope_of(&app),
+        "en",
+        "moving the row scopes it again — skipping past `cs`"
+    );
+    assert_eq!(app.stats_ewpm(), Some(60.0));
     assert_eq!(
         app.stats_selected, 0,
         "the highlight starts over per language"
     );
-    press_alt(&mut app, KeyCode::Down);
-    assert_eq!(scope_of(&app), "en");
-    assert_eq!(app.stats_ewpm(), Some(60.0));
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(
         scope_of(&app),
@@ -686,8 +701,13 @@ fn stats_headline_and_list_follow_the_language() {
         "the tab's rows do not wrap — `en` is the last one"
     );
     press_alt(&mut app, KeyCode::Up);
-    press_alt(&mut app, KeyCode::Up);
-    assert_eq!(scope_of(&app), ALL_LANG, "and back up to the log");
+    assert_eq!(scope_of(&app), "cs", "and the top row stops the walk");
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(
+        scope_of(&app),
+        "all",
+        "stepping back off the row releases the scope"
+    );
     assert_eq!(app.stats_ewpm(), Some(all), "back to the whole log");
 }
 
@@ -1332,10 +1352,11 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let replay = replay_of(&app)
         .cloned()
-        .expect("enter opens the menu, enter runs replay");
+        .expect("enter opens the menu, its second item runs replay");
     assert_eq!(replay.text.as_deref(), Some("hello world"));
     assert!(
         replay.playing,
@@ -1413,15 +1434,19 @@ fn enter_menus_the_run_replays_it_and_esc_walks_the_stack_back() {
         .push(stored_attempt("songs/pl/oberek", 6_000, 30.0, Vec::new()));
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
+    // Release the first row's `en` scope so the Polish run is listed —
+    // it is the newest and starts highlighted.
+    press_alt(&mut app, KeyCode::Left);
     press(&mut app, KeyCode::Enter);
     assert!(
         matches!(app.top_layer(), Some(Layer::Menu { .. })),
         "enter on a run opens its menu, not the replay"
     );
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let replay = replay_of(&app)
         .cloned()
-        .expect("the menu's first item replays");
+        .expect("the menu's second item replays");
     assert_eq!(replay.text_id, "songs/pl/oberek", "the newest run");
     assert_eq!(
         replay.text, None,
@@ -1454,27 +1479,30 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     app.on_hit(Hit::Selector(1));
     assert_eq!(
         app.sidebar_tab,
-        SidebarTab::Type,
-        "the lang row opens by type"
+        SidebarTab::Lang,
+        "round 10: a language row opens its own chain on the spot"
     );
+    assert_eq!(app.lang_level(), 1);
     assert_eq!(
         scope_of(&app),
-        ALL_LANG,
-        "and the language is not carried over as a scope"
+        "books",
+        "the language's kinds scope the view"
     );
-    assert_eq!(app.stats_runs().len(), 2, "the view stays the whole log");
-    app.on_hit(Hit::Tab(SidebarTab::Lang));
-    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "the strip switches back");
-    assert_eq!(scope_of(&app), "cs", "remembering the row it left");
+    assert_eq!(app.stats_runs().len(), 1, "only the books·en run");
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(scope_of(&app), "en", "a step back remembers the row");
 
     app.on_hit(Hit::Run(0));
     assert_eq!(
         app.stats_selected, 0,
-        "the clicked row is the highlighted one — the cs scope lists only it"
+        "the clicked row is the highlighted one — the en scope lists only it"
     );
-    app.on_hit(Hit::MenuItem(0));
+    app.on_hit(Hit::MenuItem(1));
     let replay = replay_of(&app).cloned().expect("a menued run plays");
-    assert_eq!(replay.text_id, "books/cs/dva");
+    assert_eq!(
+        replay.text_id, "books/en/one",
+        "the menu's second item is Replay"
+    );
     app.on_hit(Hit::Selector(2));
     assert!(
         matches!(app.top_layer(), Some(Layer::Replay(_))),
@@ -1484,7 +1512,7 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "esc walks back: replay, menu, root");
     press(&mut app, KeyCode::Esc);
-    assert_eq!(scope_of(&app), ALL_LANG, "esc steps off the lang row");
+    assert_eq!(scope_of(&app), "all", "esc releases the lang row");
 
     app.attempts
         .push(stored_attempt("books/en/two", 3_000, 55.0, Vec::new()));
@@ -1514,41 +1542,38 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     app.attempts
         .push(stored_attempt("books/en/alice", 11 * day, 30.0, Vec::new()));
     app.screen = Screen::Stats;
-    // The Lang tab steps forward into by type — at its root: the
-    // language row is *not* carried over as a scope (round 6, owner).
+    // The Lang tab's own chain leads with the language (round 10);
+    // switching tabs is plain `←/→`.
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "en");
     press(&mut app, KeyCode::Char('l'));
     assert_eq!(app.sidebar_tab, SidebarTab::Type);
     assert_eq!(app.crumbs(), ["By Type"], "the tab is the first crumb");
-    assert_eq!(scope_of(&app), ALL_LANG, "entered unscoped");
-    assert_eq!(app.stats_runs().len(), 2, "the view stays the whole log");
-    // The kind rows scope the view; `o` descends into the kind, and the
-    // kind's own languages list below it (owner: "text types and then
-    // languages").
-    press_alt(&mut app, KeyCode::Down);
-    assert_eq!(scope_of(&app), "books");
-    assert_eq!(app.stats_runs().len(), 1, "a kind row scopes the kind");
-    press(&mut app, KeyCode::Char('o'));
-    assert_eq!(app.type_level(), 1, "`o` descends one level");
+    assert_eq!(
+        scope_of(&app),
+        "books",
+        "the tab opens scoped to its first row"
+    );
+    assert_eq!(app.stats_runs().len(), 1, "only that kind's run");
+    // `Alt+→` descends into the kind, and the kind's own languages
+    // list below it (owner: "text types and then languages").
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(app.type_level(), 1, "`alt+→` descends one level");
     assert_eq!(app.crumbs(), ["By Type", "Books"]);
-    assert_eq!(scope_of(&app), "books", "the `all` row names its scope");
-    press_alt(&mut app, KeyCode::Down);
-    assert_eq!(scope_of(&app), "en", "the kind's languages");
-    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(scope_of(&app), "en", "the kind's languages lead the view");
+    press_alt(&mut app, KeyCode::Right);
     assert_eq!(app.type_level(), 2);
     assert_eq!(app.crumbs(), ["By Type", "Books", "English"]);
-    assert_eq!(scope_of(&app), "en", "the pair's `all` row again");
-    press_alt(&mut app, KeyCode::Down);
-    assert_eq!(scope_of(&app), "alice");
-    // The text row opens its page — `Alt+Enter` opens like Enter.
-    press_alt(&mut app, KeyCode::Enter);
+    assert_eq!(scope_of(&app), "alice", "the pair's texts lead the view");
+    // The text row opens its page with `Alt+→` too; plain `Enter`
+    // belongs to the run list and `Alt+Enter` opens the row's menu.
+    press_alt(&mut app, KeyCode::Right);
     assert!(
         matches!(
             app.top_layer(),
             Some(Layer::Text { id, entry: 0 }) if id == "books/en/alice"
         ),
-        "alt+enter opens the selected row like enter"
+        "alt+right opens the selected text's page"
     );
     assert_eq!(
         app.crumbs(),
@@ -1568,14 +1593,26 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     // Crumb 0 is the chain's root.
     app.goto_crumb(0);
     assert_eq!(app.type_level(), 0, "and clears it");
-    assert_eq!(scope_of(&app), ALL_LANG, "its root releases the scope");
-    // Esc steps back through the whole model: tab, lang row, exit.
+    assert_eq!(scope_of(&app), "books", "its root scopes the first row");
+    // Esc steps back through the whole model: out to all runs, exit.
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "esc steps tab back");
+    assert_eq!(
+        scope_of(&app),
+        "all",
+        "esc at the type root steps out to all runs"
+    );
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Type,
+        "stepping out never switches tabs (round 11)"
+    );
+    assert_eq!(app.location(), ["Statistics", "All runs"]);
     press(&mut app, KeyCode::Esc);
-    assert_eq!(scope_of(&app), ALL_LANG, "then resets the lang row");
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Practice, "and home leaves the tab");
+    assert_eq!(
+        app.screen,
+        Screen::Practice,
+        "once out, home leaves the tab"
+    );
 }
 
 #[test]
@@ -1608,23 +1645,95 @@ fn the_alt_arrows_walk_the_chain_and_plain_arrows_hop_tabs() {
     press_alt(&mut app, KeyCode::Left);
     assert_eq!(
         app.sidebar_tab,
-        SidebarTab::Lang,
+        SidebarTab::Type,
+        "alt+left never switches the sidebar tabs (round 11)"
+    );
+    assert_eq!(
+        scope_of(&app),
+        "all",
         "at the chain's root alt+left steps out"
     );
+    assert_eq!(
+        app.selector_rows(),
+        [(SelectorRow::All, 2)],
+        "one step out is a single `all runs` entry"
+    );
+    assert_eq!(app.location(), ["Statistics", "All runs"]);
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(
+        scope_of(&app),
+        "books",
+        "alt+right on it steps back into the tab"
+    );
+    press_alt(&mut app, KeyCode::Left);
     press(&mut app, KeyCode::Left);
     assert_eq!(
         app.sidebar_tab,
         SidebarTab::Lang,
-        "plain left is already home"
+        "plain left hops the tab even from all runs"
     );
+    assert_eq!(scope_of(&app), "en", "a tab lands on its own root list");
     press(&mut app, KeyCode::Right);
     assert_eq!(app.sidebar_tab, SidebarTab::Type, "plain right comes back");
 }
 
 #[test]
-fn opening_the_root_row_steps_one_category_up() {
-    // Owner, 2026-12-19: "Alt enter should also go one category up, if
-    // the root is selected."
+fn the_selection_hotkeys_read_replay_jump_and_slice() {
+    // Owner, 2026-12-19 (round 12): "v - opens the view text/slice view
+    // of the item selected on the left bar, if text/slice is not
+    // selected, does nothing. w - starts the replay of the selected
+    // row. t - jumps to the text of the selected row. s - jumps to the
+    // slice of the selected row."
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.attempts
+        .push(stored_attempt("songs/en/love", 6_000, 30.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('v'));
+    assert!(app.nav.is_empty(), "a language row is not readable");
+    press(&mut app, KeyCode::Char('w'));
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Replay(_))),
+        "w replays the selected run"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "esc pops the replay back");
+    press(&mut app, KeyCode::Char('t'));
+    assert!(app.nav.is_empty(), "a jump opens no page");
+    assert_eq!(
+        scope_of(&app),
+        "love",
+        "t puts the selected run's text on the list"
+    );
+    press(&mut app, KeyCode::Char('s'));
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Text { entry, .. }) if *entry == 1),
+        "s opens the page with the run's slice row chosen"
+    );
+    press(&mut app, KeyCode::Char('v'));
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { slice: Some(_), .. })),
+        "v reads the selected slice"
+    );
+}
+
+#[test]
+fn the_o_hotkey_is_removed() {
+    // Owner, 2026-12-19 (round 12): "Remove the o hotkey."
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('o'));
+    assert!(app.nav.is_empty(), "o opens nothing any more");
+    assert_eq!(scope_of(&app), "en", "and changes no scope");
+}
+
+#[test]
+fn the_alt_enter_menu_opens_sidebar_rows() {
+    // Owner, 2026-12-19: "Alt + enter should open the interaction menu
+    // for the currently selected element in the left bar".
     let mut app = app();
     app.attempts
         .push(stored_attempt("songs/en/love", 100, 40.0, Vec::new()));
@@ -1633,19 +1742,45 @@ fn opening_the_root_row_steps_one_category_up() {
     app.screen = Screen::Stats;
     press(&mut app, KeyCode::Char('l'));
     press_alt(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('o'));
-    assert_eq!(app.type_level(), 1);
-    assert_eq!(scope_of(&app), "books", "`all` names its kind's scope");
     press_alt(&mut app, KeyCode::Enter);
-    assert_eq!(app.type_level(), 0, "alt+enter on the root steps up");
-    // At the chain's root the root row backs out to the Lang tab —
-    // `Home` first, since the level remembers the kind row it left.
-    press_alt(&mut app, KeyCode::Home);
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Menu { target: MenuTarget::Selector(SelectorRow::Kind(k)), item: 0 })
+                if k == "songs"
+        ),
+        "alt+enter floats a menu over the highlighted kind"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "esc retires the menu");
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(
+        app.type_level(),
+        1,
+        "the menu's subject descends like `alt+→`"
+    );
+    press_alt(&mut app, KeyCode::Right);
+    assert_eq!(app.type_level(), 2);
+    assert_eq!(scope_of(&app), "love", "the pair's texts lead");
     press_alt(&mut app, KeyCode::Enter);
-    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "one more steps out");
-    // And on the Lang tab's own `all` row there is nothing above.
-    press_alt(&mut app, KeyCode::Enter);
-    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "which is a no-op");
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Menu { target: MenuTarget::Selector(SelectorRow::Text(id)), .. })
+                if id == "songs/en/love"
+        ),
+        "a text row's menu offers View Text first"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Viewer { text_id, slice: None, .. }) if text_id == "songs/en/love"
+        ),
+        "item 0 is View Text: the plain reader"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "esc unwinds the viewer to the tab");
 }
 
 #[test]
@@ -1739,25 +1874,37 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    assert_eq!(app.location(), ["Statistics", "By Lang"]);
-    app.stats_lang = 1; // the only language row
-    assert_eq!(app.location(), ["Statistics", "By Lang", "English"]);
-    app.stats_lang = 0;
+    assert_eq!(
+        app.location(),
+        ["Statistics", "By Lang", "English"],
+        "the first row scopes the view at once"
+    );
+    app.stats_scope = StatsScope::AllRuns;
+    assert_eq!(
+        app.location(),
+        ["Statistics", "All runs"],
+        "one step out is the all runs entry (round 11)"
+    );
+    app.stats_scope = StatsScope::Row;
     // By type spells its step-down chain into the location (round 6),
     // the highlighted row naming the scope one level below it.
     press(&mut app, KeyCode::Char('l'));
-    assert_eq!(app.location(), ["Statistics", "By Type"]);
+    assert_eq!(
+        app.location(),
+        ["Statistics", "By Type", "Books"],
+        "the kind row names the scope"
+    );
     app.stats_type.kind = Some("books".to_owned());
-    assert_eq!(app.location(), ["Statistics", "By Type", "Books"]);
+    assert_eq!(
+        app.location(),
+        ["Statistics", "By Type", "Books", "English"],
+        "one down, the kind's languages lead"
+    );
     app.stats_type.lang = Some("en".to_owned());
     assert_eq!(
         app.location(),
-        ["Statistics", "By Type", "Books", "English"]
-    );
-    app.stats_type.sel[2] = 1; // the pair's only text
-    assert_eq!(
-        app.location(),
-        ["Statistics", "By Type", "Books", "English", "one"]
+        ["Statistics", "By Type", "Books", "English", "one"],
+        "two down, the pair's text row finishes it"
     );
     // Its page hangs under the chain, slice focus and all.
     app.nav.push(Layer::Text {
@@ -1783,97 +1930,73 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
         ],
         "the focused slice belongs to the location"
     );
-    // A full-body view appends its own word; the menu leaves the place
+    // The replay appends its own word; the menu leaves the place
     // where it is.
     press(&mut app, KeyCode::Esc);
     app.nav.clear();
     app.sidebar_tab = SidebarTab::Lang;
-    app.stats_type = TypeNav::default();
+    app.stats_type = ChainNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
-    assert_eq!(app.location(), ["Statistics", "By Lang"]);
-    for _ in 0..3 {
-        press(&mut app, KeyCode::Down); // to "show text"
-    }
+    assert_eq!(app.location(), ["Statistics", "By Lang", "English"]);
+    press(&mut app, KeyCode::Down); // to "Replay"
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.location(),
-        ["Statistics", "By Lang", "Text"],
-        "the viewer is the text page"
+        ["Statistics", "By Lang", "English", "Replay"],
+        "the replay appends its word"
     );
 }
 
 #[test]
-fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
+fn the_run_menu_replays_and_go_to_text_moves_the_sidebar() {
+    // Round 10 (owner: the run menu has "just options - Go to Text and
+    // Replay", and "The Go to Text option will focus the text (in the
+    // same left bar mode)").
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
     press(&mut app, KeyCode::Enter);
-    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
-    // Text info (item 1): not a view over the menu — it moves the sidebar
-    // (round 5): the by-type page of this text, its chain filled from the
-    // run's id (round 6).
+    assert!(matches!(
+        app.top_layer(),
+        Some(Layer::Menu {
+            target: MenuTarget::Run { .. },
+            item: 0
+        })
+    ));
+    // Item 0: Go to Text. No page opens — the chain of the tab in view
+    // (by lang here) fills from the run's id and highlights the text's
+    // own row.
+    press(&mut app, KeyCode::Enter);
+    assert!(app.nav.is_empty(), "the menu is gone, no page pushed");
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Lang,
+        "it stays on the open tab"
+    );
+    assert_eq!(scope_of(&app), "one", "the text's row is highlighted");
+    assert_eq!(app.lang_level(), 2, "the chain descends to the text");
+    assert_eq!(app.crumbs(), ["By Lang", "English", "Books"]);
+    // Item 1: Replay, pushed above the list it came from.
+    press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(scope_of(&app), "one");
-    assert_eq!(app.sidebar_tab, SidebarTab::Type);
     assert!(
-        matches!(
-            app.top_layer(),
-            Some(Layer::Text { id, entry: 0 }) if id == "books/en/one"
-        ),
-        "the page is the only layer left — info is a place, not a view"
+        matches!(app.top_layer(), Some(Layer::Replay(_))),
+        "the menu's second item plays the run"
     );
-    assert_eq!(
-        app.crumbs(),
-        ["By Type", "Books", "English", "one"],
-        "the info jump fills the chain from the run's id"
-    );
-    assert_eq!(
-        app.stats_type.sel,
-        [1, 1, 1],
-        "each level points at the row the id belongs to"
-    );
-    // Slice info (item 2): the same page, its focus on the run's slice.
-    press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Enter);
-    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
-    for _ in 0..2 {
-        press(&mut app, KeyCode::Down); // to "slice info"
-    }
-    press(&mut app, KeyCode::Enter);
-    assert!(
-        matches!(
-            app.top_layer(),
-            Some(Layer::Text { id, entry: 1 }) if id == "books/en/one"
-        ),
-        "slice info focuses the slice row, the text's one and only slice",
-    );
-    assert_eq!(scope_of(&app), "slice 0-11");
-    // Show slice (item 4): the plain text with the practiced range —
-    // a view, so it floats above the menu as before.
-    press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Enter);
-    for _ in 0..4 {
-        press(&mut app, KeyCode::Down); // to "show slice"
-    }
-    press(&mut app, KeyCode::Enter);
-    let Some(&Layer::Viewer {
-        ref text, slice, ..
-    }) = app.top_layer()
-    else {
-        panic!("show slice opens the viewer");
-    };
-    assert_eq!(slice, Some((0, 11)));
-    assert_eq!(text.as_deref(), Some("hello world"), "the installed text");
     assert_eq!(
         app.location().last().map(String::as_str),
-        Some("Text"),
-        "the navbar's place line names the view"
+        Some("Replay"),
+        "the navbar's place line names the replay"
     );
     press(&mut app, KeyCode::Esc);
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "esc pops the replay back to its menu"
+    );
     press(&mut app, KeyCode::Esc);
-    assert!(app.nav.is_empty(), "and the stack unwinds back to the root");
+    assert!(app.nav.is_empty(), "and esc walks back to the lists");
 }
 
 #[test]
@@ -1882,11 +2005,12 @@ fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    press(&mut app, KeyCode::Enter); // the menu
-    for _ in 0..3 {
-        press(&mut app, KeyCode::Down); // to show text
-    }
-    press(&mut app, KeyCode::Enter);
+    // The reader is reached through the row menu now: *Go to Text*
+    // first, then `Alt+Enter` floats the text row's *View Text*.
+    press(&mut app, KeyCode::Enter); // the run menu
+    press(&mut app, KeyCode::Enter); // Go to Text
+    press_alt(&mut app, KeyCode::Enter); // the row menu
+    press(&mut app, KeyCode::Enter); // View Text
     let scroll = |app: &App| match app.top_layer() {
         Some(Layer::Viewer { scroll, .. }) => *scroll,
         other => panic!("the viewer should be on top, got {other:?}"),
@@ -1917,5 +2041,8 @@ fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
         "a wheel-up from End stays past the last line, so the render stays pinned: {above}"
     );
     press(&mut app, KeyCode::Esc);
-    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 3, .. })));
+    assert!(
+        app.nav.is_empty(),
+        "esc pops the reader straight back to the lists — the menu retired itself"
+    );
 }

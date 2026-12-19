@@ -54,19 +54,34 @@ pub fn lang_name(lang: &str) -> &str {
     }
 }
 
-/// Upper-case first letter of every word for the navigation bars
-/// (owner, 2026-12-19: "the texts on the nav bar should be capitilized"
-/// — `Statistics`, `Songs`, `By Type`). The identifiers themselves stay
-/// as stored; only their display in the bars changes.
+/// The human name for a text kind, for the navigation bars (owner,
+/// 2026-12-19, round 10: "the human friendly text shouldn't be an
+/// autocapitalization, but a dictionary — encyclopedic enteries should
+/// be spelled with a space"). An unknown kind is shown as stored, like
+/// the language names.
 #[must_use]
-pub fn capitalize(text: &str) -> String {
-    text.split(' ')
-        .map(|word| match word.chars().next() {
-            Some(first) => format!("{}{}", first.to_uppercase(), &word[first.len_utf8()..]),
-            None => String::new(),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+pub fn kind_name(kind: &str) -> &str {
+    match kind {
+        "algorithms" => "Algorithms",
+        "books" => "Books",
+        "encyclopedic" => "Encyclopedic",
+        "encyclopedic-entries" => "Encyclopedic entries",
+        "letters" => "Letters",
+        "poetry" => "Poetry",
+        "songs" => "Songs",
+        other => other,
+    }
+}
+
+/// The sidebar tab's name in the navigation bars: `By Lang`, `By Type`
+/// (the panel's border strip keeps the quiet lower-case labels).
+#[must_use]
+pub fn tab_name(label: &str) -> &str {
+    match label {
+        "by lang" => "By Lang",
+        "by type" => "By Type",
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -89,8 +104,14 @@ mod tests {
         assert_eq!(short_kind("algorithms"), "algorithms");
         assert_eq!(lang_name("en"), "English");
         assert_eq!(lang_name("konradd"), "konradd");
-        assert_eq!(capitalize("by type"), "By Type");
-        assert_eq!(capitalize("songs"), "Songs");
-        assert_eq!(capitalize(""), "");
+        assert_eq!(kind_name("books"), "Books");
+        assert_eq!(
+            kind_name("encyclopedic-entries"),
+            "Encyclopedic entries",
+            "the plural id reads with a space"
+        );
+        assert_eq!(kind_name("konraddings"), "konraddings", "unknown as stored");
+        assert_eq!(tab_name("by type"), "By Type");
+        assert_eq!(tab_name("by lang"), "By Lang");
     }
 }

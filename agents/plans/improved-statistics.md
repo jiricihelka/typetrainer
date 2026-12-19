@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 9 implemented 2026-12-19 (M19); rounds 1–9 await owner review + merge
+Status: round 12 implemented 2026-12-19 (M21); rounds 1–10 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -892,3 +892,90 @@ should be capitilized (Statistics, Songs, By Type)".
   word) decorates `crumbs()` and `location()`: `Statistics`, `By
   Type`, `Books`, `Slice 0-11`, `Replay`/`Text`. Identifiers stay as
   stored; the border tabs, table and titles print raw.
+
+---
+
+# Round 10: mirrored chains, row menus, graded colours, stacked dots (owner, 2026-12-19)
+
+Ten items, one round (owner's batch of 2026-12-19, clarifications the
+same day): sidebar rows get their `▸` back (column entries stay
+arrow-less); the border tabs come closer together; the chart gains a
+title describing its rows (`English Songs`, `The Tyger`,
+`The Tyger: Slice 0-11` — then run count, then window) and loses the
+`dots are runs` legend; the run menu shrinks to **Go to Text** and
+**Replay**; `Alt+Enter` opens an interaction menu on the sidebar row
+(Lang/Kind: *Open*; Text: *View Text*, *Open*; Slice: *View Slice*);
+**by lang mirrors by type** as a full chain (language ▸ kind ▸ text,
+descending never leaves the tab); the `all` row is **gone at every
+level** — all-runs is the root with its row-scope released
+(owner-confirmed); human names come from a **dictionary**
+(`encyclopedic-entries` → `Encyclopedic entries`), not auto-capitalisation;
+wpm/acc cells ride a **green→red gradient** over the whole scope
+(owner-confirmed), lang/kind/text cells a stable **hue per identifier**;
+chart dots **brighten when stacked** and the speed axis uses **robust
+bounds** with outliers clamped to the top edge and still drawn
+(owner-confirmed).
+
+**Milestone status.**
+
+| # | milestone | status |
+|---|---|---|
+| 20a | stats crate: `kinds_in`, `robust_bounds` (+ tests) | done |
+| 20b | chains: `stats_lang: ChainNav`, `StatsScope` (row/all-runs), no `all` row, mirrored rows/scope/crumbs/goto_crumb | done |
+| 20c | menus: `MenuTarget` (Run / Selector), two-item run menu, `Alt+Enter` row menu, `focus_text` | done |
+| 20d | dictionary names (`kind_name`), chart caption | done |
+| 20e | colours: `Theme::tint`/`grade`/`chart_stack`, table + sidebar, arrows back, tighter strip | done |
+| 20f | hand-painted bucketed chart: `·` dots, stacked brightness, robust y-bounds | done |
+| 20g | tests, help/footer, docs, tape, screenshots, gate | done (superseded by M21) |
+
+**Design.**
+
+- `TypeNav` renames to `ChainNav` and both tabs keep one each
+  (`stats_type`, `stats_lang`); `level = kind.is_some() + lang.is_some()`
+  serves both since each tab just lists the other facet at its first
+  level. New `stats_unscoped: bool` — `Alt+←`/`Esc` at both chains'
+  roots releases it once (scope = all runs) before `Esc` leaves the tab;
+  any row move or open re-scopes.
+- Scope: `App::scope_parts()` returns the (kind, lang, text) triple the
+  highlighted row names (or all-`None` when unscoped/a page is open);
+  `stats_runs` filters it exactly as before and `chart_scope()` spells
+  it into words.
+- `Layer::Menu { target, item }` with `MenuTarget::Run` (Go to Text /
+  Replay) or `MenuTarget::Selector(SelectorRow)` — the popup, its
+  geometry, keys and clicks all size off `target.items()`.
+  *Go to Text* clears the stack and fills the **active tab's** chain
+  from the run id (no page opens).
+- Chart: `series::robust_bounds` (Tukey: `max(0, q1−1.5·iqr)` …
+  `q3+1.5·iqr`) sets the y-bounds; dots are bucketed per cell
+  (`·` glyphs painted straight into the buffer) and `Theme::chart_stack`
+  brightens the ink with the stack count.
+- `Theme::tint` = FNV-1a over the stored identifier into an eight-hue
+  palette (sidebar rows and the lang/kind/text table cells share it, so
+  `en` is the same blue everywhere); `Theme::grade` interpolates the
+  theme's red→peach→green over the scope's min/max.
+- Strip tightens to ` by lang │ by type` (one padding column per tab,
+  `TAB_COLS` 8), sidebar rows are `▸ label` again — column entries
+  (runs table, tabs, menus) stay arrow-less.
+
+## M21 — Rounds 11 + 12 (owner, 2026-12-19)
+
+| # | milestone | status |
+|---|---|---|
+| 21a | `SelectorRow::All` + `StatsScope::AllRuns`: step *out* of either tab's root = one `▸ all runs` entry (crumb/location `All runs`), `Alt+←` never switches tabs, `Alt+→` steps back in | done |
+| 21b | selection hotkeys `v`/`w`/`t`/`s` (view row · replay run · jump to text · jump to slice row); `o` removed | done |
+| 21c | footer shows only the hotkeys the current selection answers to; help keys line = `enter — menu · alt — sidebar` | done |
+| 21d | `▸` on every row selector: menu items + runs table join the sidebar (round 10's "columns arrow-less" rule superseded) | done |
+| 21e | tests (app + TestBackend), docs, tapes `13`/`14` reworked for the plain-key flows, screenshots, gate | in progress |
+
+**Design.**
+
+- `sidebar_back` pops facets, then at a root sets `AllRuns` (nav row 0,
+  crumb path collapses to `All runs`); on `AllRuns` it refuses, so root
+  `Esc` leaves the tab. `select_tab` re-enters (`Row` scope).
+- Hotkeys act on the two selections: `v` reads the top sidebar row
+  (Text → whole text, Slice → the slice; facets answer nothing);
+  `w`/`t`/`s` take the selected run — `t` = *Go to Text* clearing the
+  stack, `s` = `focus_text` + page pushed with the run's slice row
+  selected (`entry = 1 + position`).
+- Footer `stats_hints` list branch: `v` only over a readable row;
+  `w`/`t`/`s` only when the run list is non-empty; nothing else.

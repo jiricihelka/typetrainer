@@ -123,9 +123,6 @@ Format: `- [ ] item` — check off when done, add date when finished.
   user help lives in-app, see AGENTS.md "Documentation")
 - [ ] No-repeat trial sampling (Typre-style bag) if repetition annoys in
   practice — see plans/text-corpus.md notes
-- [ ] Stats counts read `1 runs` for a single run (chart title, runs
-  panel border, headline line) — singular/plural wording, noticed in the
-  round-5 PNGs (2026-12-19, `14-page.png`)
 - [ ] Themes / config file (TOML) once settings exist worth persisting
 - [ ] Command palette (keyboard-first config, monkeytype-style)
 
