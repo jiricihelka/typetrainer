@@ -696,6 +696,10 @@ pub struct App {
     pub session: Session,
     pub overlay: Overlay,
     pub screen: Screen,
+    /// The last drawn frame's area, set by the event loop: the key
+    /// handler scrolls the Texts preview at the size the renderer wraps
+    /// it at (plan `texts-tab`). Zero until the first frame.
+    pub viewport: ratatui::layout::Rect,
     pub draft: Draft,
     /// Ids of previous texts, newest last (`F3` walks back).
     pub history: Vec<String>,
@@ -829,6 +833,7 @@ impl App {
             session,
             overlay: Overlay::default(),
             screen: Screen::default(),
+            viewport: ratatui::layout::Rect::ZERO,
             draft: Draft {
                 window_words,
                 rows: config.for_kind(kind),

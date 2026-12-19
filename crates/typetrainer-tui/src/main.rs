@@ -319,6 +319,9 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
             area = frame.area();
             ui::draw(frame, app);
         })?;
+        // The Texts preview scrolls at the size just drawn (plan
+        // `texts-tab`): hand the frame's geometry to the key handler.
+        app.viewport = area;
 
         // 100 ms poll keeps the elapsed/time-left readouts ticking smoothly
         // and a replay frame-fluent enough to read.

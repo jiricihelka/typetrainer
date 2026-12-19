@@ -20,8 +20,8 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 1 | Screen + tab bar + explorer sidebar (corpus ▸ Built in ▸ dir tree, alt-arrows) + top location bar + crumb strip | planned |
-| 2 | Text page: metadata panel + preview (arrows scroll, `s` slice map, slice rows in the sidebar) | planned |
+| 1 | Screen + tab bar + explorer sidebar (corpus ▸ Built in ▸ dir tree, alt-arrows) + top location bar + crumb strip | done |
+| 2 | Text page: metadata panel + preview (arrows scroll, `s` slice map, slice rows in the sidebar) | done |
 | 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | planned |
 | 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | planned |
 
@@ -114,13 +114,13 @@ existing crates.
 
 ## Steps
 
-- [ ] M1: `Screen::Texts` (+ TABS/index/label, tab bar, `goto`),
+- [x] M1: `Screen::Texts` (+ TABS/index/label, tab bar, `goto`),
       `ExplorerNav` + `explore_rows()` in `app/texts.rs`, sidebar panel
       rendering (counts column, highlight), alt-arrow + `Enter`/`o`
       navigation incl. back/forward, location bar + crumb strip, body
       placeholder. Test: rows per level + counts, chain step in/out,
       TestBackend smoke render.
-- [ ] M2: `Layer::TextsPage`, page sidebar rows (text + full tree),
+- [x] M2: `Layer::TextsPage`, page sidebar rows (text + full tree),
       metadata panel, preview via `viewer_lines` with map + highlight
       + scroll, `on_texts_key` dispatch (alt chords → sidebar, plain
       arrows → scroll, `s`, Enter focuses slice). Test: multi-paragraph

@@ -38,7 +38,7 @@ use crate::app::{
     App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
     SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
-use crate::ui::short::{kind_name, short_kind, short_lang};
+use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -1021,7 +1021,7 @@ fn draw_texts(frame: &mut Frame, app: &App, area: Rect) {
     let rects = texts_layout(area);
     frame.render_widget(texts_headline(app), rects.headline);
     frame.render_widget(texts_tree_panel(app, rects.tree.height), rects.tree);
-    texts_body(frame, app, rects.preview);
+    texts_body(frame, app, &rects);
     frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
 }
 
@@ -1036,7 +1036,9 @@ struct TextsRects {
     crumbs: Rect,
     /// The corpus tree, left.
     tree: Rect,
-    /// The preview, right.
+    /// The identity card, right column top — inside `right`.
+    meta: Rect,
+    /// The preview, right column bottom — inside `right`.
     preview: Rect,
 }
 
@@ -1046,14 +1048,32 @@ fn texts_layout(area: Rect) -> TextsRects {
     let [headline, rest] =
         Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
     let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
-    let [tree, preview] =
-        Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
+    let [tree, right] =
+        Layout::horizontal([Constraint::Length(TREE_COLS), Constraint::Min(16)]).areas(body);
+    let [meta, preview] =
+        Layout::vertical([Constraint::Length(META_ROWS), Constraint::Min(4)]).areas(right);
     TextsRects {
         headline,
         crumbs,
         tree,
+        meta,
         preview,
     }
+}
+
+/// The tree column's width — the same 40 columns the Stats selector
+/// claims, so the pair of tabs line up.
+pub(crate) const TREE_COLS: u16 = 40;
+
+/// The identity card's height: two borders and the sidecar's three
+/// lines — author, kind, tags.
+const META_ROWS: u16 = 5;
+
+/// The preview rectangle for a whole frame's area: the key handler
+/// scrolls a focused slice into view at exactly the width and height
+/// the renderer will wrap it at.
+pub(crate) fn texts_preview_rect(frame: Rect) -> Rect {
+    texts_layout(shell_rows(frame)[1]).preview
 }
 
 /// The Texts location line and its detail row: the path in the corpus,
@@ -1146,7 +1166,7 @@ fn texts_tree_panel(app: &App, height: u16) -> Paragraph<'static> {
 /// The Texts body pane: the open page shows its preview — the wrapped
 /// text with the slice map over it (plan `named-slices` M7/M8) and the
 /// focused slice marked — while the explorer root shows the way in.
-fn texts_body(frame: &mut Frame, app: &App, area: Rect) {
+fn texts_body(frame: &mut Frame, app: &App, rects: &TextsRects) {
     let th = &app.theme;
     let page = app.top_layer().and_then(|layer| match layer {
         Layer::TextsPage {
@@ -1158,12 +1178,19 @@ fn texts_body(frame: &mut Frame, app: &App, area: Rect) {
         _ => None,
     });
     let Some((id, entry, scroll, map)) = page else {
+        // No page: the whole right column is the way in.
+        let whole = Rect {
+            x: rects.meta.x,
+            y: rects.meta.y,
+            width: rects.meta.width,
+            height: rects.meta.height + rects.preview.height,
+        };
         let note = Paragraph::new(Line::from(Span::styled(
             " the corpus — alt+↑/↓ walks the tree, enter opens a text ",
             th.muted(),
         )))
         .block(panel(app).title(" preview "));
-        frame.render_widget(note, area);
+        frame.render_widget(note, whole);
         return;
     };
     let title = format!(" preview · {} ", app.text_title(&id));
@@ -1174,20 +1201,64 @@ fn texts_body(frame: &mut Frame, app: &App, area: Rect) {
         )))
         .wrap(Wrap { trim: false })
         .block(panel(app).title(title));
-        frame.render_widget(note, area);
+        frame.render_widget(note, rects.preview);
         return;
     };
+    // Metadata above the reading pane: the sidecar's identity, then the
+    // text itself with the slice map and the focused slice marked.
+    frame.render_widget(texts_meta_panel(app, found), rects.meta);
     let slice = app.texts_slice(&id, entry);
-    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let width = usize::from(rects.preview.width.saturating_sub(2)).max(1);
     let lines = viewer_lines(&found.text, slice, &found.meta.slices, map, width, th);
-    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let visible = usize::from(rects.preview.height.saturating_sub(2)).max(1);
     let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
     frame.render_widget(
         Paragraph::new(lines)
             .scroll((u16::try_from(first).unwrap_or(0), 0))
             .block(panel(app).title(title)),
-        area,
+        rects.preview,
     );
+}
+
+/// The page's identity card: who wrote it and when, what kind of text
+/// it is and in what tongue, and what it carries as tags — the fields
+/// the sidecar holds, absent ones simply omitted (plan `texts-tab`).
+fn texts_meta_panel(app: &App, found: &typetrainer_core::corpus::TextEntry) -> Paragraph<'static> {
+    let th = &app.theme;
+    let meta = &found.meta;
+    let mut who: Vec<String> = Vec::new();
+    if let Some(author) = &meta.author {
+        who.push(author.clone());
+    }
+    if let Some(year) = meta.year {
+        who.push(year.to_string());
+    }
+    let who_line = if who.is_empty() {
+        "—".to_owned()
+    } else {
+        who.join(" · ")
+    };
+    let kind = kind_name(&meta.category).to_owned();
+    let lang = lang_name(&meta.language).to_owned();
+    let licence = meta.license.clone().unwrap_or_else(|| "—".to_owned());
+    let tags = if meta.tags.is_empty() {
+        "no tags".to_owned()
+    } else {
+        meta.tags
+            .iter()
+            .map(|tag| format!("#{tag}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    Paragraph::new(vec![
+        Line::from(Span::styled(format!(" {who_line} "), th.value())),
+        Line::from(Span::styled(
+            format!(" {kind} · {lang} · {licence} "),
+            th.muted(),
+        )),
+        Line::from(Span::styled(format!(" {tags} "), th.faint())),
+    ])
+    .block(panel(app).title(" meta "))
 }
 
 /// The Texts key language: `Alt` chords steer the tree everywhere;
@@ -2096,6 +2167,32 @@ fn viewer_lines(
     width: usize,
     th: &Theme,
 ) -> Vec<Line<'static>> {
+    viewer_rows(text, slice, tree, map, width, th)
+        .into_iter()
+        .map(|row| row.line)
+        .collect()
+}
+
+/// One rendered line of the reader: the spans, the **char index** the
+/// row's text starts at (marker rows start where their node starts),
+/// and whether the row is a marker rule rather than text. [`viewer_
+/// lines`] is this without the bookkeeping; `viewer_row_of` needs it.
+struct ViewRow {
+    line: Line<'static>,
+    start: usize,
+    marker: bool,
+}
+
+/// Wrap the text once, tracking what row each new line began at — the
+/// single source of truth every reader view draws and scrolls by.
+fn viewer_rows(
+    text: &str,
+    slice: Option<(usize, usize)>,
+    tree: &[typetrainer_core::corpus::SliceNode],
+    map: SliceMap,
+    width: usize,
+    th: &Theme,
+) -> Vec<ViewRow> {
     let range = slice.map(|(s, l)| s..s + l);
     let marks = if map.marks() {
         marker_rules(tree, 0, slice, width, th)
@@ -2114,16 +2211,23 @@ fn viewer_lines(
     let mut open: Vec<&NodeSpan> = Vec::new();
     let mut ri = 0;
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut starts: Vec<usize> = vec![0];
+    let mut marker_rows: Vec<usize> = Vec::new();
     let mut mi = 0;
     for (i, c) in text.chars().enumerate() {
         while mi < marks.len() && marks[mi].0 == i {
             let spans = marks[mi].1.spans.clone();
             if rows.len() == 1 && rows[0].is_empty() {
                 rows[0] = spans;
+                starts[0] = i;
+                marker_rows.push(0);
             } else {
                 rows.push(spans);
+                starts.push(i);
+                marker_rows.push(rows.len() - 1);
             }
             rows.push(Vec::new());
+            starts.push(i);
             mi += 1;
         }
         while ri < ranges.len() && ranges[ri].start <= i {
@@ -2135,6 +2239,7 @@ fn viewer_lines(
         }
         if c == '\n' {
             rows.push(Vec::new());
+            starts.push(i + 1);
             continue;
         }
         if rows.last().is_some_and(|row| row.len() >= width) {
@@ -2146,6 +2251,7 @@ fn viewer_lines(
                 .map_or(row.len(), |i| i + 1);
             let tail = row.split_off(split_at);
             rows.push(tail);
+            starts.push(i);
         }
         // "Inside" only ever means *inside the viewed slice* — with no
         // slice nothing is inside, so the map applies to the whole
@@ -2174,8 +2280,40 @@ fn viewer_lines(
     }
     if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
         rows.pop();
+        starts.pop();
     }
-    rows.into_iter().map(Line::from).collect()
+    rows.into_iter()
+        .enumerate()
+        .map(|(idx, spans)| ViewRow {
+            line: Line::from(spans),
+            start: starts[idx],
+            marker: marker_rows.contains(&idx),
+        })
+        .collect()
+}
+
+/// The line a wrapped reader of this exact text/map/width shows for
+/// the char at `target`: the last row that started at or before it (a
+/// word wrap carries a tail whose row *starts* at the break — the
+/// answer can name the row above, one line off, which is honest for a
+/// scroll target). Not clamped for visibility: every reader clamps
+/// the stored scroll to its own window as it draws.
+pub(crate) fn viewer_row_of(
+    text: &str,
+    slice: Option<(usize, usize)>,
+    tree: &[typetrainer_core::corpus::SliceNode],
+    map: SliceMap,
+    width: usize,
+    th: &Theme,
+    target: usize,
+) -> u16 {
+    let rows = viewer_rows(text, slice, tree, map, width, th);
+    let at = rows
+        .iter()
+        .rposition(|row| !row.marker && row.start <= target)
+        .or_else(|| rows.iter().rposition(|row| row.start <= target))
+        .unwrap_or(0);
+    u16::try_from(at).unwrap_or(u16::MAX)
 }
 
 /// One node's span with its palette address (plan `named-slices` M8):

@@ -257,9 +257,42 @@ impl App {
                     });
                 }
             }
-            // The page's own rows answer to selecting alone: `set`
-            // above moved the focus, the highlight and location follow.
-            TextsRow::Slice(..) => {}
+            // The page's own rows: `set` above moved the focus (the
+            // highlight and location follow), and a slice also scrolls
+            // its first line to the top of the preview.
+            TextsRow::Slice(start, _) => self.texts_focus(start),
+        }
+    }
+
+    /// Scroll the open page's preview so the char at `start` heads the
+    /// reading pane — `Enter` on a slice row. The wrap is the
+    /// renderer's own (`viewer_row_of`) at the last frame's geometry,
+    /// so the line named is the line shown; before the first frame
+    /// there is no geometry to ask and the scroll simply stays.
+    fn texts_focus(&mut self, start: usize) {
+        let rect = crate::ui::texts_preview_rect(self.viewport);
+        if rect.width < 3 || rect.height < 3 {
+            return;
+        }
+        let Some(Layer::TextsPage { id, entry, map, .. }) = self.nav.last().cloned() else {
+            return;
+        };
+        let slice = self.texts_slice(&id, entry);
+        let Some(found) = self.corpus.find(&id) else {
+            return;
+        };
+        let width = usize::from(rect.width.saturating_sub(2)).max(1);
+        let target = crate::ui::viewer_row_of(
+            &found.text,
+            slice,
+            &found.meta.slices,
+            map,
+            width,
+            &self.theme,
+            start,
+        );
+        if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
+            *scroll = target;
         }
     }
 

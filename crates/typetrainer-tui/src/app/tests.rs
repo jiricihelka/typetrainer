@@ -2423,10 +2423,7 @@ fn texts_explorer_walks_the_corpus_tree() {
         vec![(TextsRow::Category("books".to_owned()), 3)]
     );
     press(&mut app, KeyCode::Enter);
-    assert_eq!(
-        app.texts_rows(),
-        vec![(TextsRow::Lang("en".to_owned()), 3)]
-    );
+    assert_eq!(app.texts_rows(), vec![(TextsRow::Lang("en".to_owned()), 3)]);
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.texts_rows(),
@@ -2486,7 +2483,10 @@ fn the_shared_stack_survives_tabbing_between_the_pair() {
     assert!(app.texts_page().is_some());
     press(&mut app, KeyCode::Tab);
     assert_eq!(app.screen, Screen::Stats);
-    assert!(!app.nav.is_empty(), "tabbing to stats keeps the shared stack");
+    assert!(
+        !app.nav.is_empty(),
+        "tabbing to stats keeps the shared stack"
+    );
     press(&mut app, KeyCode::BackTab);
     assert_eq!(app.screen, Screen::Texts);
     assert!(app.texts_page().is_some(), "the page waits where it was");
@@ -2495,5 +2495,73 @@ fn the_shared_stack_survives_tabbing_between_the_pair() {
     assert!(
         app.nav.is_empty(),
         "crossing out of the Stats/Texts pair clears the stack"
+    );
+}
+
+#[test]
+fn texts_page_lists_the_tree_and_enter_scrolls_to_the_slice() {
+    // M2 (plan `texts-tab`): the page lists the whole named tree, and
+    // Enter on a slice row scrolls its first line to the top of the
+    // preview — at the renderer's own wrap, once a frame has set the
+    // viewport.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(1),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ books ▸ en
+    }
+    assert_eq!(
+        app.texts_rows(),
+        vec![(TextsRow::Text("books/en/t".to_owned()), 4)]
+    );
+    press(&mut app, KeyCode::Enter); // open the text
+    assert_eq!(
+        app.texts_rows(),
+        vec![
+            (TextsRow::Text("books/en/t".to_owned()), 4),
+            (TextsRow::Slice(0, 5), 2),
+            (TextsRow::Slice(7, 5), 2),
+        ],
+        "row 0 is the text, then both nodes, each counted by its own words"
+    );
+    // No frame yet: focus cannot know the wrap and leaves the scroll.
+    press_alt(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 1,
+                scroll: 0,
+                ..
+            })
+        ),
+        "without a drawn frame the scroll simply stays put"
+    );
+    // A 100x24 frame: the preview wraps "aa bb / (blank) / cc dd" at
+    // its width, so P2 (char 7) begins on rendered line 2.
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    press_alt(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 2,
+                scroll: 2,
+                ..
+            })
+        ),
+        "enter scrolls P2's first line to the top: {:?}",
+        app.nav.last()
     );
 }
