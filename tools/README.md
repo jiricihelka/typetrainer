@@ -15,11 +15,26 @@ scripted session and writes one PNG. It exists because the UI is a visual
 artifact: a `TestBackend` assertion can prove a string is on screen but not
 that the screen looks good, and this repo's agent can *look at* a PNG.
 
-The script builds first, then points `$XDG_DATA_HOME` at a wiped
-`target/screenshots/data` and exports it — VHS passes its own environment to
-the shell it runs, so the app writes its attempt log and `recommendation.json`
-there. A recording therefore never reads your real history and never appends
-junk to it, and the stats screen looks the same on every run.
+The script builds first, then gives **each tape its own wiped data dir**
+under `target/screenshots/data/<tape>` via `$XDG_DATA_HOME` — VHS passes its
+own environment to the shell it runs, so the app writes its attempt log and
+`recommendation.json` there. A recording therefore never reads your real
+history, never appends junk to it, and never sees another tape's runs: every
+PNG is reproducible on its own. Tapes are independent and render
+**concurrently** — one per core by default (`JOBS=n` adapts/throttles;
+the count comes from `nproc`), a failing tape prints its VHS log and
+fails the script. Afterwards the script prints a per-tape wall-time
+table (kept in `target/screenshots/timings.txt`).
+
+**The batch is the slowest tape's wall clock, not CPU.** A tape is a
+real-time recording: its seconds are `Sleep` lines and keystrokes typed
+at `TypingSpeed`, so with every tape running at once the machine still
+looks nearly idle — measured on a 24-core box: 34 s batch wall at ~2.5 %
+total CPU, because `14-drilldown` takes 33.8 s of wall for 6 s of CPU
+(all other tapes finish under 6 s). Nothing serialises it; making
+screenshots faster means shortening that tape's sleeps or its two typed
+runs — and a tape's typed runs are *content*: their tempo is the wpm
+the screenshots display, so `TypingSpeed` is not overhead to trim.
 
 ### The contract a tape obeys
 
@@ -53,6 +68,22 @@ junk to it, and the stats screen looks the same on every run.
 - Inside typetrainer, `Space` and `Enter` both write a whitespace gap while a run
   is live, but `Enter` also means *next text* on the end screen — so tapes seal
   a line break with `Space` and reserve `Enter` for advancing.
+- **Arrows through `Type` are unreliable**: `Type "Right"` moves the selector,
+  but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
+  (verified against a live menu, M13). Where a tape must move a selection,
+  prefer the keys the app binds as literals — `j` / `k` walk the run menu,
+  `h` / `l` the sidebar tabs.
+- **`Alt` chords cannot be sent**: there is no `Key` command, and
+  `Type "{alt+down}"` types the letters `{alt+down}` literally (their `l`
+  even lands the stats tab on Texts — verified against a live app, M14).
+  There is no `Click` either, so the mouse the Stats tab honours is out of
+  reach too. Whatever a feature can only do through Alt chords or clicks
+  (the sidebar rows' `Alt+↑/↓`) is verified by `TestBackend` tests, not by
+  a tape; the tape tells the story with plain literal keys.
+- **`\"` inside `Type` parses only mid-string**: `Type "a\"b"` is fine, but
+  a string *starting* with a quote (`Type "\"\"\"doc…"`) fails with a
+  cascade of `Invalid command:`. Tapes therefore avoid texts whose first
+  characters are quotes — `#!/bin/sh` beats `"""` for a code run (M14).
 - `vhs validate <tape>` only parses; a tape can validate and still fail at run
   time (that is how the theme syntax bit us). The real check is the PNG.
 - `Env <NAME> <value>` sets the PTY's environment, which the typed command
@@ -64,5 +95,6 @@ junk to it, and the stats screen looks the same on every run.
 
 Copy a tape, change the `Run` line to the flags that reach the screen, drive
 to it with `Type`/key commands, add the `Screenshot` path, and look at the
-result. Name the file `NN-<screen>.tape`: the number is the order the script
-renders them in and roughly the order of a session.
+result. Name the file `NN-<screen>.tape`: the number is the order they are
+listed in and roughly the order of a session — tapes must not depend on each
+other, they render in parallel with their own data dirs.

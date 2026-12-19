@@ -45,7 +45,54 @@ Format: `- [ ] item` — check off when done, add date when finished.
   non-TTY creates), `-p` + file override refused at exit 2, panels name a
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
   awaits review + merge; rebase onto `main` after the
-  history-binary merge lands. The
+  history-binary merge lands. `plans/improved-statistics.md` implemented
+  2026-12-19 on `feat/improved-statistics`, stacked on profiles (14/14:
+  round 1 — Stats main tab, length-weighted EWPM headline, language
+  selector, year chart of dots + EWPM line, run list, keystroke replay
+  viewer, mouse (`series`, `stamp.rs`, `13-stats`); round 2 — adaptive
+  chart window (≤ 1y stretched to the data span), breadcrumb location bar,
+  stack-based nav (`Esc` pops one layer), By-Texts drill-down category ▸
+  language ▸ text ▸ slice, five-item run menu (replay · text info · slice
+  info · show text · show slice), text/slice viewer, `o` drills a
+  selector row; tape `14-drilldown`, `doc/stats-tab.md` reworked); round 3
+  — languages by run count, dots-only chart with the two edge dates,
+  `YYYY-MM-DD` dates, runs table (heading + lang/kind/slice columns),
+  40-wide selector, text page = text + one row per slice switching the
+  view (slice info focuses one), top location line + bottom clickable
+  escape stack, dialogs dim the page behind them, viewer metadata line);
+  round 4 — right-aligned selector counts, full-width text column in the
+  runs table, quiet per-column colour accents (new theme roles table_date
+  / table_tag / table_slice), replay and show-text as own pages (the stats
+  page is not drawn behind them), run-menu popup full brightness over the
+  dimmed page); round 5 — the drill-down tree replaced by two sidebar tabs
+  (by lang · texts) on Alt chords (Alt+←/→ tabs, Alt+↑/↓ rows, Alt+Enter
+  opens a row), per-tab selections, `Layer::Text` the only list layer,
+  `series::texts_by` rollups, short names in table + sidebar
+  (`js · py · algo · wiki`), sidebar + run menu wear the table hues,
+  replay/view fill headline→navbar, chart plot fixed whatever the WPM
+  digits; round 6 — clickable tab strip atop the sidebar (`Hit::Tab`
+  closes a page first), the sidebar list windowed and scrolling like the
+  run list incl. the wheel over it (`ui::stats_wheel`), and the Texts
+  tab renamed `by type`, stepping down kinds ▸ languages ▸ texts
+  (`TypeNav` chain with a remembered row per level, crumbs/location
+  over the chain, info jumps fill it from the run's id, entering is
+  unscoped); round 7 — the tabs set inside the sidebar panel's top
+  border (`▸ by lang │ by type`, active tab bold in the accent, the
+  border row clickable, the level title moved to the bottom border;
+  `rule_fill`/`tab_notch` from the first cut rejected by the owner and
+  removed), Alt+←/→ only switch tabs, and Alt+Enter on the root `all`
+  row steps one category up; round 8 — the runs-table kind column is
+  ten wide (`short_kind` aliases only what will not fit), kind and
+  text names print in full everywhere else (`App::text_title` = the
+  metadata title, `short::lang_name` = English…), the crumb strip
+  joins with ` │ ` and the location line says `statistics`; round 9 —
+  the `▸` marks left the colour-highlighted selections (shell tabs,
+  border tabs, sidebar, runs, menu; the f-screen cursor keeps its `▸`),
+  plain `←/→`/`h`/`l` only switch tabs while the Alt arrows navigate
+  inside the menu with `Alt+Enter`, and both bars print capitalized
+  names (`Statistics`, `By Type`, `Songs`) —
+  awaits review + merge; merge order history-binary →
+  profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
@@ -63,6 +110,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Product
 
+- [ ] Re-typing a stored run: type along a replay and mark the slice to
+  practice with `Shift` — the owner deferred it beyond `improved-statistics`
+  (2026-12-18); the replay viewer there is the foundation (playback only)
 - [ ] `Tab` jumps to the next mistake (consumes the new
   `Session::first_mistake()`): under free editing a slip can sit anywhere
   behind the cursor, and fixing an early one currently means backspacing over

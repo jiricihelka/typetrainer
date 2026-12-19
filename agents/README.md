@@ -30,7 +30,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | --- | --- | --- | --- |
 | `notes/decisions.md` | Log of project decisions (why things are the way they are) | 1 | 2026-12-16 |
 | `notes/agent-tooling.md` | Host/tooling gotchas: edit-tool drops long params, use perl; no python; one-LLM-slot cost model | 0 | — |
-| `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 1 | 2026-12-15 |
+| `notes/ratatui-0.30.md` | ratatui 0.30 API gotchas learned while scaffolding | 2 | 2026-12-18 |
 | `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes; probing a package needs `legacyPackages` | 2 | 2026-12-16 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
 | `notes/rust-gotchas.md` | pinned-nightly traps: no `FRAC_1_E`, the `App` bool budget, doc examples in a bin crate | 0 | — |
@@ -46,4 +46,5 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/source-selection.md` | MERGED 2026-12-18 (PR #2): source-selection plan/log — sources tab chips, per-kind prose/code profiles, config file v2, `k` profile switch | 1 | 2026-12-18 |
 | `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
 | `plans/profiles.md` | PLAN **done** 2026-12-18 on `feat/profiles` (6/6): `-p/--profile` isolated data+config roots, `$TYPETRAINER_ROOT` layout root, `list-profiles`/`delete-profile`, create-prompt, file-override refusal — awaits owner review/merge | 0 | — |
+| `plans/improved-statistics.md` | PLAN round 10 in progress 2026-12-19 on `feat/improved-statistics` (stacked on profiles, M1–M19 done, rounds 1–9 await review; round 10: mirrored chains on both tabs, `StatsScope` replaces the `all` rows, two-item run menu + `Alt+Enter` row menus, dictionary names, per-identifier tints, graded wpm/acc, hand-painted `·` chart with stacked brightness and outlier fences): Stats main tab — EWPM headline, adaptive chart, by lang · by type sidebar tabs, run menu, replay/text viewers, mouse | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

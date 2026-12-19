@@ -25,3 +25,17 @@ Everything about the tool (contract, how to add a tape) is in
 - A colour change is **two** images: `02-typing` and `09-ansi-fallback` are the
   same session with and without `COLORTERM`, which is the only way to see the
   ANSI-16 half of `ui/theme.rs`. Read them as a pair (2026-12-17, M2).
+- **No Alt chords, no clicks in VHS** (2026-12-19, improved-statistics r5):
+  there is no `Key`/`Click` command and `Type "{alt+down}"` types the letters
+  literally (the `l` even fires the app's `l` binding). Anything reachable
+  only via Alt chords or the mouse is verified by `TestBackend` tests, never
+  by a tape; a full syntax list lives in `tools/README.md`.
+- **The batch wall is the slowest tape, not serialisation** (2026-12-19,
+  measured with `perf`-free timing + per-tape wall logs): 16 tapes at
+  `JOBS=nproc` finish in 34 s on 24 cores — exactly `14-drilldown`'s solo
+  wall (33.8 s, only 6 s of it CPU). Tapes are real-time recordings, so
+  ~2.5 % total CPU is the *expected* profile, and `TypingSpeed` is content
+  (it is the wpm the shots display), not overhead. Speed-ups must shorten
+  the sleeps/number of keystrokes inside the long tapes. `screenshots.sh`
+  now prints the per-tape table (`target/screenshots/timings.txt`) so the
+  floor is always named.

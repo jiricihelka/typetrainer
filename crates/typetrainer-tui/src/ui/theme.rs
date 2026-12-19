@@ -104,6 +104,10 @@ pub struct Theme {
     gauge_track: Ink,
     chart_speed: Ink,
     chart_avg: Ink,
+    chart_dot: Ink,
+    table_date: Ink,
+    table_tag: Ink,
+    table_slice: Ink,
 }
 
 impl Theme {
@@ -122,6 +126,28 @@ impl Theme {
     const GAUGE_TRACK: Ink = Ink::new((88, 91, 112), Color::DarkGray); // 585b70
     const CHART_SPEED: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
     const CHART_AVG: Ink = Ink::new((249, 226, 175), Color::Yellow); // f9e2af
+    const CHART_DOT: Ink = Ink::new((108, 112, 134), Color::DarkGray); // 6c7086
+    // The runs table's column accents: quiet hues, one per column family,
+    // never louder than the wpm value they sit beside.
+    const TABLE_DATE: Ink = Ink::new((116, 199, 236), Color::Blue); // 74c7ec
+    const TABLE_TAG: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
+    const TABLE_SLICE: Ink = Ink::new((225, 178, 190), Color::Red); // e1b2be
+
+    /// The per-identifier hues (owner, round 10: "Text languages and
+    /// types should also have their respective color"): a hash of the
+    /// stored id picks one of these, so `en` wears the same colour in the
+    /// sidebar row and the runs table's language column. Mid luminances
+    /// in the palette's family; the ANSI column keeps eight names apart.
+    const TINTS: [Ink; 8] = [
+        Ink::new((203, 166, 247), Color::Magenta), // mauve    cba6f7
+        Ink::new((148, 226, 213), Color::Cyan),    // teal     94e2d5
+        Ink::new((250, 179, 135), Color::Yellow),  // peach    fab387
+        Ink::new((137, 180, 250), Color::Blue),    // blue     89b4fa
+        Ink::new((166, 227, 161), Color::Green),   // green    a6e3a1
+        Ink::new((243, 139, 169), Color::Red),     // red      f38ba8
+        Ink::new((180, 190, 254), Color::LightMagenta), // lavender b4befe
+        Ink::new((245, 194, 231), Color::LightCyan), // pink     f5c2e7
+    ];
 
     /// Palette for the terminal this process is attached to.
     #[must_use]
@@ -146,6 +172,10 @@ impl Theme {
             gauge_track: Self::GAUGE_TRACK,
             chart_speed: Self::CHART_SPEED,
             chart_avg: Self::CHART_AVG,
+            chart_dot: Self::CHART_DOT,
+            table_date: Self::TABLE_DATE,
+            table_tag: Self::TABLE_TAG,
+            table_slice: Self::TABLE_SLICE,
         }
     }
 
@@ -234,6 +264,94 @@ impl Theme {
         Style::new().fg(self.chart_avg.at(self.depth))
     }
 
+    /// The runs table's date column: a soft blue, quiet under the headline.
+    #[must_use]
+    pub const fn table_date(&self) -> Style {
+        Style::new().fg(self.table_date.at(self.depth))
+    }
+
+    /// The runs table's language and kind columns: a sage accent, the same
+    /// family as the chart's speed trace.
+    #[must_use]
+    pub const fn table_tag(&self) -> Style {
+        Style::new().fg(self.table_tag.at(self.depth))
+    }
+
+    /// The runs table's slice column: a dusty rose, distinct from both the
+    /// green tags and the blue dates at every depth.
+    #[must_use]
+    pub const fn table_slice(&self) -> Style {
+        Style::new().fg(self.table_slice.at(self.depth))
+    }
+
+    /// The stable hue for one stored identifier — a language code, a
+    /// kind, a whole text id (round 10): FNV-1a over the id keeps the
+    /// same identifier the same colour wherever it is named.
+    #[must_use]
+    pub const fn tint(&self, ident: &str) -> Color {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let bytes = ident.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            i += 1;
+        }
+        Self::TINTS[(hash % Self::TINTS.len() as u64) as usize].at(self.depth)
+    }
+
+    /// The grade ink for a run's wpm or accuracy: `t` in `0.0..=1.0`
+    /// walks the theme's red ▸ peach ▸ green ramp (round 10, owner: "the
+    /// WPM and accuracy stats in the rows should be colorcoded (green to
+    /// red gradient)" — `1.0` is the best of the scope, `0.0` the worst;
+    /// the caller normalises over the scope's extremes). The warm middle
+    /// keeps a truecolour blend from going muddy; 16 colours grade in
+    /// three honest bands.
+    #[must_use]
+    pub fn grade(&self, t: f64) -> Color {
+        let t = t.clamp(0.0, 1.0);
+        if self.depth == Depth::Ansi16 {
+            return if t < 1.0 / 3.0 {
+                Color::Red
+            } else if t < 2.0 / 3.0 {
+                Color::Yellow
+            } else {
+                Color::Green
+            };
+        }
+        let mix = |a: (u8, u8, u8), b: (u8, u8, u8), at: f64| {
+            let c = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * at) as u8;
+            (c(a.0, b.0), c(a.1, b.1), c(a.2, b.2))
+        };
+        let peach = (250, 179, 135);
+        let rgb = if t < 0.5 {
+            mix(Self::ERROR.rgb, peach, t * 2.0)
+        } else {
+            mix(peach, Self::OK.rgb, t * 2.0 - 1.0)
+        };
+        Color::Rgb(rgb.0, rgb.1, rgb.2)
+    }
+
+    /// The ink for a chart cell where `count` runs stacked (round 10,
+    /// owner: "brightness should be utilized to show stacked dots"): one
+    /// run stays the faint dot colour, and each further run mixes the
+    /// ink toward white; 16 colours stack in `DarkGray` ▸ `Gray` ▸ `White`.
+    #[must_use]
+    pub fn chart_stack(&self, count: usize) -> Color {
+        if self.depth == Depth::Ansi16 {
+            return match count {
+                0 | 1 => Color::DarkGray,
+                2..=4 => Color::Gray,
+                _ => Color::White,
+            };
+        }
+        let base = self.chart_dot.rgb;
+        let white = (242, 243, 248);
+        let at = f64::from(count.saturating_sub(1).min(8) as u8) / 8.0;
+        let c = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * at) as u8;
+        Color::Rgb(c(base.0, white.0), c(base.1, white.1), c(base.2, white.2))
+    }
+
     /// A value standing out from its label: text, bold.
     #[must_use]
     pub const fn value(&self) -> Style {
@@ -268,6 +386,23 @@ mod tests {
         for depth in [Depth::Truecolour, Depth::Ansi16] {
             let th = Theme::at(depth);
             let roles = [th.ok().fg, th.error().fg, th.warn().fg, th.accent().fg];
+            for (i, a) in roles.iter().enumerate() {
+                assert!(a.is_some(), "a role must name a colour");
+                for b in &roles[i + 1..] {
+                    assert_ne!(a, b, "{depth:?} collides {a:?} with {b:?}");
+                }
+            }
+        }
+    }
+
+    /// The three runs-table column accents must stay tellable apart, at both
+    /// depths: the table's colour coding is decoration, but three columns in
+    /// one colour would be no coding at all.
+    #[test]
+    fn the_table_accents_are_distinct_at_both_depths() {
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            let roles = [th.table_date().fg, th.table_tag().fg, th.table_slice().fg];
             for (i, a) in roles.iter().enumerate() {
                 assert!(a.is_some(), "a role must name a colour");
                 for b in &roles[i + 1..] {

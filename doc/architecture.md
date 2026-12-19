@@ -63,14 +63,27 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
   - `loader` — pairs `<name>.json` + `<name>.<ext>` across embedded
     (`include_dir`) / `$TYPETRAINER_TEXTS` / `--texts` roots (later wins
     per id); broken entries warn, never fail.
-  - `app` — `App` state machine: a three-tab shell (`Practice` · `Config` ·
-    `Help`) plus an `Overlay` (`Reco`, `Stats`), a `Filter` draft, history
+  - `app` — `App` state machine: a four-tab shell (`Practice` · `Config` ·
+    `Stats` · `Help`) plus an `Overlay` (`Reco`), a `Filter` draft, history
     stack, mode cycling, caps-lock heuristic, clock expiry in `on_tick`.
     `Tab`/`Shift-Tab` walk the bar (never a keystroke while typing); every
     tab but `Practice` pauses the session clock — it stays frozen until the
-    first keystroke back in practice.
-  - `ui` — stateless draw: a tab bar (active tab marked with `▸`, not colour
-    alone), rounded panels with a stats row (dim labels, bold values) and a
+    first keystroke back in practice. The Stats tab owns a **layer stack**
+    (`nav`): the text page, a menu (the run's, or the highlighted row's), the
+    keystroke replay and the plain text viewer each push a layer, `esc`
+    pops exactly one. Below the stack sit **two sidebar tabs** —
+    by lang and by type, switched by the tabs in the panel's top border
+    or plain `←/→` (the Alt chords navigate inside the list) — each
+    *stepping down* a chain of its own (`stats_type` / `stats_lang`:
+    kinds ▸ languages ▸ texts by type, the mirror by lang, one remembered
+    row per level); the highlighted row scopes the chart and the run
+    list, and one step out of the root replaces the list with a single
+    `all runs` entry holding the whole log (`StatsScope`, round 11 —
+    the Alt chords never hop between the tabs). The event loop feeds the
+    replay a frame-derived `dt`;
+    leaving the tab drops the whole stack.
+  - `ui` — stateless draw: a tab bar (active tab bold in the accent,
+    no glyph), rounded panels with a stats row (dim labels, bold values) and a
     `Gauge` progress bar, and one footer on every tab — key caps
     (`[esc] config`) on the left, run status on the right. No colour is named
     outside `ui::theme`: the palette is resolved once at startup into **role**
@@ -89,8 +102,38 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     whose average-WPM line is painted by hand as one row of cell-centred `⠶`
     glyphs, and an auto-sized "words you missed" panel listing every miss;
     the help tab is the app's manual (colours, free editing, the finish gate,
-    the key map, which palette loaded); overlays (all tested via
-    `TestBackend`).
+    the key map, which palette loaded); the stats tab draws the attempt log —
+    a location line (`» Statistics > Books > English > …`, dictionary human
+    names) over the
+    scoped EWPM with a
+    clickable navigation bar (`Statistics`, then the descended facets,
+    then the page — no tab names, round 14) at the foot,
+    a sidebar whose top border carries the tabs (by lang │ by type,
+    the active one bold in the accent, its windowed list scrolling
+    like the run list, each row a `▸` mark plus its
+    identifier's own stable hue) and whose bottom border carries the
+    row-order chips (` runs ▸ name ▸ recent`, round 14, the current
+    one bold in the accent),
+    a chart whose window is up to a year
+    stretched down to the data's span while young (painted cell-by-cell:
+    `·` dots that stack brighter where runs overlap, a caption naming
+    scope · count · window, outlier-fenced axis bounds with the flukes
+    clamped to the edge, its two edge dates under the plot, its axis
+    labels a fixed width so the plot
+    never moves), the scoped run table (full-width text
+    column, per-identifier tints, `wpm`/`acc` graded red▸green across the
+    whole scope, aliased short names for
+    languages and kinds outgrowing their columns), the two-item run menu
+    and the sidebar row menus (`Alt+Enter`) — the run menu the one
+    dialog that dims its page — and the replay /
+    plain-text viewers, each filling the whole headline-to-navbar
+    region while open
+    (`doc/stats-tab.md`) — and is the only tab
+    that honours the mouse (`ui::stats_hit` shares its layout so a click
+    hits what was drawn — navigation-bar crumbs, the sidebar border's
+    tabs, sidebar rows, runs, menu items — and `ui::stats_wheel`
+    scrolls whatever list the pointer is over);
+    overlays (all tested via `TestBackend`).
 
 ## Data and profiles
 
@@ -166,9 +209,27 @@ the session clock pauses) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
 `f` recommendation configuration (esc applies and saves; inside it `tab`
 walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats ·
+`s` stats (tab: the sidebar tabs in the panel border switch
+`by lang` · `by type` — plain `←/→`/`h`/`l` hop tabs; inside a tab the
+Alt chords navigate — **never switching tabs** (round 11): `Alt+↑/↓`
+moves the row, `Alt+→` descends the tab's own language ▸ kind ▸ text
+(or kind ▸ language ▸ text) chain — a text opens its page, a slice
+opens the view —, `Alt+Enter` menus the highlighted row (open · view
+text · view slice), `Alt+←` steps one place back and at the root steps
+*out* to the single `all runs` entry, `↑/↓` runs · `enter` menus a run
+— Go to Text · Replay —; the selection hotkeys act without a menu
+(round 12): `v` reads the selected sidebar text or slice, `w` replays
+the selected run, `t` and `s` jump to its text · its slice row; the
+footer shows only the hotkeys the current selection answers to;
+`o`/`O` cycles the row order — runs · name · recent (round 14, run
+count first by default), the current one named on the sidebar's bottom
+border; the navigation bar carries `Statistics` and the descended
+facets only — no tab names;
+`space` play/pause, `-`/`+` speed in a replay; clicks and the wheel
+work here only · `esc` pops one layer, at the root steps out to
+`all runs`, then `esc` is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
-manual. `Ctrl-C` always quits; on the end screen `enter` starts the next
+manual, the stats keys there one line: `enter — menu · alt — sidebar`. `Ctrl-C` always quits; on the end screen `enter` starts the next
 text. Nothing is silently refused while a run is live, and a run ends only
 when its text is typed **and** correct — the footer then counts what is left
 to fix. One whitespace keystroke writes a whole whitespace run (paragraph

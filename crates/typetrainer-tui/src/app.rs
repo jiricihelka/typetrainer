@@ -11,17 +11,18 @@ use typetrainer_core::select::{
     Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
-use typetrainer_stats::aggregate::{self, CategoryStat, WeekStat};
-use typetrainer_stats::history::Attempt;
+use typetrainer_stats::history::{Attempt, KeyRecord};
 use typetrainer_stats::keyboard::KeyboardProfile;
-use typetrainer_stats::model::{Model, SituationStat};
+use typetrainer_stats::model::Model;
 use typetrainer_stats::score::{
     self, Candidate, Prefs, TextHistory, TextSituations, band_chars, dominant_factor,
     selection_weights,
 };
+use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
+use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -32,8 +33,6 @@ pub enum Overlay {
     None,
     /// The recommendation configuration screen (`f` from the config screen).
     Reco,
-    /// The attempt-log stats view (`s` from config or the end screen).
-    Stats,
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -46,6 +45,9 @@ pub enum Screen {
     Practice,
     /// Config: hotkeys for text/mode/restart/configuration, the run's identity.
     Config,
+    /// Stats: the headline EWPM, the language it was typed in, the year of
+    /// runs and a replay of any one of them. `s` from anywhere lands here.
+    Stats,
     /// Help: how to read the screens — colours, free editing, the finish gate,
     /// the whole key map (the app's only user manual, per root `AGENTS.md`).
     Help,
@@ -53,7 +55,7 @@ pub enum Screen {
 
 impl Screen {
     /// The tabs, left to right in the tab bar.
-    pub const TABS: [Self; 3] = [Self::Practice, Self::Config, Self::Help];
+    pub const TABS: [Self; 4] = [Self::Practice, Self::Config, Self::Stats, Self::Help];
 
     /// The tab's word in the tab bar.
     #[must_use]
@@ -61,6 +63,7 @@ impl Screen {
         match self {
             Self::Practice => "practice",
             Self::Config => "config",
+            Self::Stats => "stats",
             Self::Help => "help",
         }
     }
@@ -71,7 +74,8 @@ impl Screen {
         match self {
             Self::Practice => 0,
             Self::Config => 1,
-            Self::Help => 2,
+            Self::Stats => 2,
+            Self::Help => 3,
         }
     }
 
@@ -80,6 +84,377 @@ impl Screen {
     pub const fn shifted(self, forward: bool) -> Self {
         let len = Self::TABS.len();
         Self::TABS[(self.index() + if forward { 1 } else { len - 1 }) % len]
+    }
+}
+
+/// One day / one year, in the seconds the attempt log stores.
+pub(crate) const DAY_SECS: i64 = 86_400;
+pub(crate) const YEAR_SECS: i64 = 365 * DAY_SECS;
+
+/// Round window sizes (days) the chart axis snaps up to — `1` so a fresh
+/// log stretches to a day, `365` capping it at a year.
+const WINDOW_DAYS: [i64; 10] = [1, 2, 3, 7, 14, 30, 60, 90, 182, 365];
+
+/// The chart's window `(from, until)` for a log spanning `oldest..=until`:
+/// **up to a year**, but stretched down to the data's own span when the
+/// data is younger (owner: "if not enough data is available, stretch the
+/// time axis") — one hour-old runs fill the screen with hours instead of
+/// 364 empty days. The span is padded up to the next round step
+/// ([`WINDOW_DAYS`]) so the axis ends on a tick worth naming.
+fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
+    let span = (until - oldest).clamp(DAY_SECS, YEAR_SECS);
+    let padded = WINDOW_DAYS
+        .iter()
+        .map(|days| days * DAY_SECS)
+        .find(|&unit| unit >= span)
+        .unwrap_or(YEAR_SECS);
+    (until - padded, until)
+}
+
+/// What a mouse press on the Stats tab was aimed at, already resolved to a
+/// row of the app's own lists by [`crate::ui::stats_hit`]: the geometry
+/// lives with the renderer, the meaning lives here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    /// The sidebar column's row `n` of whichever tab or text page is in
+    /// view (row `0` is the busiest entry, or the text's own row on a
+    /// page).
+    Selector(usize),
+    /// The run list's row `n` of the window it is showing.
+    Run(usize),
+    /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
+    Crumb(usize),
+    /// One of the sidebar's tabs (round 6): switch the list it
+    /// shows, closing a text page first.
+    Tab(SidebarTab),
+    /// The run menu's item `n` while the menu is up.
+    MenuItem(usize),
+    /// A press anywhere else while the run menu floats — it pops the menu.
+    MenuOutside,
+    /// Border, chart: nothing to act on.
+    Nothing,
+}
+
+/// Which of the two sidebar tabs the Stats tab shows (plan round 5, owner:
+/// "the sidebar should have two options, the first one is by language and
+/// the second is by texts"; round 6 renamed the second to *by type* and
+/// made it step down kinds ▸ languages ▸ texts). The tab is an applied
+/// scope, not a view filter: the Lang tab scopes everything to the
+/// selected language, the by-type tab to its chain plus the highlighted
+/// row.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarTab {
+    /// The languages of the log, most-run first (round 10 dropped the
+    /// `all` row — see [`StatsScope`]).
+    #[default]
+    Lang,
+    /// The log stepped down: kinds, then a kind's languages, then those
+    /// texts — the round-6 "Texts should be split into text types and
+    /// then languages".
+    Type,
+}
+
+impl SidebarTab {
+    /// The tab's word in the panel's border tabs and the navigation bar
+    /// (both labels are seven columns wide, which the border's
+    /// hit-test uses).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Lang => "by lang",
+            Self::Type => "by type",
+        }
+    }
+}
+
+/// What the Stats view scopes to (round 11, owner: "Alt + arrow should
+/// never switch left sidebar tabs. Doing alt + left arrow on the root
+/// of the menu should bring you one step out with a single entry named
+/// 'all runs'"). While [`Self::Row`] the highlighted sidebar row names
+/// the scope; [`Self::AllRuns`] is one step *out* of the tab's root —
+/// the sidebar holds the single `all runs` entry and the lists show the
+/// whole log. `Alt+←` there is home; any row move or open steps back
+/// into the tab.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StatsScope {
+    /// The highlighted sidebar row names the scope.
+    #[default]
+    Row,
+    /// One step out of the tab: the single `all runs` entry, the whole
+    /// log in the lists and the headline.
+    AllRuns,
+}
+
+/// Where a sidebar tab stands in its step-down chain (plan round 6;
+/// round 10 mirrors it onto both tabs, owner: "the by language tab
+/// should be just the same as the by type, but the type and language
+/// are swapped"). By type steps kind ▸ language ▸ text, by lang
+/// language ▸ kind ▸ text; the level is derived from what is set — the
+/// count of descended fields — and both tabs reach their texts at the
+/// last level. An open text page sits above the whole chain, and each
+/// level remembers its own highlighted row.
+#[derive(Debug, Default, Clone)]
+pub struct ChainNav {
+    /// The descended kind (by type's first level, by lang's second).
+    pub kind: Option<String>,
+    /// The descended language (by lang's first level, by type's second).
+    pub lang: Option<String>,
+    /// Each level's remembered row, in the tab's own order.
+    pub sel: [usize; 3],
+}
+
+/// One layer of the Stats navigation stack (`App::nav`). The top layer is
+/// what the screen shows; `Esc` pops **exactly one** layer and returns to
+/// the option below (owner: "all the menu navigation should be stack
+/// based and esc should pop one layer").
+#[derive(Debug, Clone)]
+pub enum Layer {
+    /// The page of one text (round 5: what the old drill-down tree came
+    /// to): row 0 is the text itself (every run of it), row `k > 0` the
+    /// `k`th practiced slice (runs overlapping it). `entry` is the row in
+    /// view — switching rows switches the scope in place.
+    Text {
+        /// The corpus id.
+        id: String,
+        /// The highlighted row: `0` the text, `k` the `k`th slice.
+        entry: usize,
+    },
+    /// The interaction menu: an actions popup floating above the run or
+    /// the sidebar row it belongs to (round 10, owner: "Alt + enter
+    /// should open the interaction menu for the currently selected
+    /// element in the left bar"). A run is matched by id and timestamp,
+    /// because the scoped list can re-sort underneath the menu — a run
+    /// that scrolled out retires the menu.
+    Menu {
+        /// What the popup is about, and the actions it offers.
+        target: MenuTarget,
+        /// The highlighted item into [`MenuTarget::items`].
+        item: usize,
+    },
+    /// The keystroke replay (a leaf view; the stack keeps what opened it).
+    Replay(Replay),
+    /// The text shown plainly — all of it, or with the run's slice
+    /// highlighted (the row menu's *View Text* / *View Slice*, or `o`
+    /// on a slice row).
+    Viewer {
+        /// The corpus id whose text is displayed.
+        text_id: String,
+        /// The text, resolved when the layer was pushed. `None` = the
+        /// text is no longer installed, which the viewer says out loud.
+        text: Option<String>,
+        /// The text's metadata, resolved with it — author, year, licence,
+        /// kind, tags — shown as the viewer's header line.
+        meta: Option<typetrainer_core::corpus::Metadata>,
+        /// The highlighted `(start, len)`; `None` = the whole text.
+        slice: Option<(usize, usize)>,
+        /// The first visible line of the wrapped text.
+        scroll: u16,
+    },
+}
+
+/// The run menu's actions (round 10, owner: "The row interaction menu
+/// should have just options - Go to Text and Replay").
+pub const RUN_MENU_ITEMS: [&str; 2] = ["Go to Text", "Replay"];
+
+/// What a [`Layer::Menu`] popup is about, and which actions it offers
+/// (round 10, owner: the sidebar rows get an interaction menu on
+/// `Alt+Enter` — a language or kind has *Open*, a text adds *View
+/// Text*, a slice has *View Slice*).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MenuTarget {
+    /// One run of the list, its identity as id plus finish time.
+    Run {
+        /// The run's corpus id.
+        text_id: String,
+        /// The run's finish time — together with `text_id`, its identity.
+        finished_at: i64,
+    },
+    /// The sidebar's highlighted row.
+    Selector(SelectorRow),
+}
+
+impl MenuTarget {
+    /// The popup's actions, in order; the renderer, the keys and the
+    /// clicks all size off this one list.
+    #[must_use]
+    pub fn items(&self) -> &'static [&'static str] {
+        match self {
+            Self::Run { .. } => &RUN_MENU_ITEMS,
+            Self::Selector(SelectorRow::Slice(..)) => &["View Slice"],
+            Self::Selector(SelectorRow::Text(_)) => &["View Text", "Open"],
+            Self::Selector(_) => &["Open"],
+        }
+    }
+}
+
+/// One row of the Stats sidebar — its shape follows the active tab's
+/// chain level (languages or kinds at the first two levels, their texts
+/// at the last), and a text page offers the text itself beside its
+/// practiced slices. The tab's own root list has no `all` pseudo-row
+/// (round 10, owner: "the top most entry with the name of the category
+/// ... is no longer needed, since the information is in the nav bar")
+/// — but one step *out* of the root is a single [`SelectorRow::All`]
+/// entry named `all runs` (round 11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectorRow {
+    /// A kind row, the id's first segment (by type's first level, by
+    /// lang's second).
+    Kind(String),
+    /// A language row (by lang's first level, by type's second).
+    Lang(String),
+    /// A text row, by whole id.
+    Text(String),
+    /// A slice row `(start, len)` of the text page.
+    Slice(usize, usize),
+    /// The single `all runs` entry one step out of either tab's root
+    /// (round 11, owner: "Doing alt + left arrow on the root of the
+    /// menu should bring you one step out with a single entry named
+    /// 'all runs'"). Its scope is the whole log; opening it steps back
+    /// into the tab.
+    All,
+}
+
+/// One character of a replayed slice at the playback time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Played {
+    /// The hands had not reached it yet (or never touched it).
+    Pending,
+    /// The expected character was hit there.
+    Right,
+    /// The last keystroke there was a miss: shows what was pressed.
+    Wrong(char),
+}
+
+/// The rates `+`/`-` walk: half speed to eight times. A ten-minute run at
+/// 1× is why the fast end exists; learning the rhythm wants the slow end.
+pub const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
+
+/// A finished run, played back. The recorded keystrokes unroll against a
+/// clock the event loop feeds — `Session` is not involved, nothing is
+/// typed, and a replay is never recorded (owner: re-typing is a later,
+/// separate feature).
+#[derive(Debug, Clone)]
+pub struct Replay {
+    /// The corpus id it was typed in, named on the panel even when the
+    /// text itself is gone.
+    pub text_id: String,
+    /// The practiced slice, resolved from the corpus. `None` = that text is
+    /// no longer installed, which the viewer says instead of crashing.
+    pub text: Option<String>,
+    /// Playback rate: 1.0 is the speed the run was typed at.
+    pub speed: f64,
+    /// Whether the clock advances on each frame.
+    pub playing: bool,
+    /// Whole-text index the slice starts at; keylog positions map onto it
+    /// by subtracting this.
+    start: usize,
+    /// The recording, oldest keystroke first.
+    keys: Vec<KeyRecord>,
+    /// Seconds of the recording played so far.
+    t: f64,
+}
+
+impl Replay {
+    /// A replay of a stored attempt; `text` is the slice it practiced
+    /// (`None` when the corpus no longer carries the text).
+    #[must_use]
+    pub fn new(attempt: &Attempt, text: Option<String>) -> Self {
+        Self {
+            text_id: attempt.text_id.clone(),
+            text,
+            speed: 1.0,
+            playing: true,
+            start: attempt.start,
+            keys: attempt.keys.clone(),
+            t: 0.0,
+        }
+    }
+
+    /// The recording's length: its last keystroke.
+    #[must_use]
+    pub fn duration(&self) -> f64 {
+        self.keys.iter().map(|key| key.at).fold(0.0, f64::max)
+    }
+
+    /// Seconds played so far.
+    #[must_use]
+    pub fn at(&self) -> f64 {
+        self.t
+    }
+
+    /// Advance the recording by `dt` real seconds at the current rate, and
+    /// stop at the end so the last frame is the finished run.
+    pub fn tick(&mut self, dt: f64) {
+        if !self.playing {
+            return;
+        }
+        let end = self.duration();
+        self.t = (self.t + dt * self.speed).min(end);
+        self.playing = self.t < end;
+    }
+
+    /// `Space`: play or pause. At the end it restarts — the run is over, so
+    /// the only thing left to do is watch it again.
+    pub fn toggle(&mut self) {
+        if !self.playing && self.t >= self.duration() {
+            self.t = 0.0;
+        }
+        self.playing = !self.playing;
+    }
+
+    /// `+` / `-`: one step along [`SPEEDS`], clamped at both ends.
+    pub fn change_speed(&mut self, faster: bool) {
+        let here = SPEEDS
+            .iter()
+            .position(|rate| (rate - self.speed).abs() < f64::EPSILON)
+            .unwrap_or(1);
+        let next = if faster {
+            here + 1
+        } else {
+            here.saturating_sub(1)
+        };
+        self.speed = SPEEDS[next.min(SPEEDS.len() - 1)];
+    }
+
+    /// `End`: the finished run, paused.
+    pub fn jump_end(&mut self) {
+        self.t = self.duration();
+        self.playing = false;
+    }
+
+    /// The slice as it stood at `t`. A later keystroke at the same position
+    /// overwrites an earlier one, so a corrected miss shows its fix — the
+    /// rule the practice screen follows, read off the log instead of a live
+    /// engine.
+    #[must_use]
+    pub fn played(&self) -> Vec<Played> {
+        let Some(text) = &self.text else {
+            return Vec::new();
+        };
+        let mut cells = vec![Played::Pending; text.chars().count()];
+        for key in self.keys.iter().take_while(|key| key.at <= self.t) {
+            let Some(relative) = key.pos.checked_sub(self.start) else {
+                continue;
+            };
+            if let Some(cell) = cells.get_mut(relative) {
+                *cell = match key.typed {
+                    Some(typed) if !key.ok => Played::Wrong(typed),
+                    _ => Played::Right,
+                };
+            }
+        }
+        cells
+    }
+
+    /// Where the hands go next: the expected position of the first
+    /// keystroke after `t` in slice coordinates (`None` once the recording
+    /// has run out).
+    #[must_use]
+    pub fn cursor(&self) -> Option<usize> {
+        self.keys
+            .iter()
+            .find(|key| key.at > self.t)
+            .and_then(|key| key.pos.checked_sub(self.start))
     }
 }
 
@@ -193,35 +568,6 @@ fn difficulty_step(mods: KeyModifiers) -> f64 {
     }
 }
 
-/// Weeks of history the stats overlay's trend covers.
-const TREND_WEEKS: usize = 8;
-/// Recent attempts listed on the stats overlay.
-const RECENT_COUNT: usize = 8;
-/// Situations ranked on the stats overlay.
-const WEAKEST_COUNT: usize = 10;
-
-/// Everything the stats overlay shows, rebuilt from the attempt log
-/// every time the overlay opens (the decay cutoffs keep training the
-/// model on the whole log bounded).
-#[derive(Debug, Clone, Default)]
-pub struct StatsSnapshot {
-    /// Weekly WPM trend, newest bucket first (`TREND_WEEKS` buckets).
-    pub trend: Vec<WeekStat>,
-    /// Per-category rollups, most attempts first.
-    pub categories: Vec<CategoryStat>,
-    /// Situations ranked by need (`W + speed_gain·V`), strongest first.
-    pub weakest: Vec<SituationStat>,
-    /// Reference speed `R` (decay-weighted median correct-key latency,
-    /// secs); `None` until enough correct keystrokes exist.
-    pub baseline: Option<f64>,
-    /// Newest finished attempts, newest first (≤ `RECENT_COUNT`).
-    pub recent: Vec<Attempt>,
-    /// Total attempts in the log when the snapshot was taken.
-    pub total: usize,
-    /// Wall time the snapshot was taken (unix secs) — for "how long ago".
-    pub now: i64,
-}
-
 /// One-line explanation of why the recommender chose the current trial
 /// (shown on the results screen when selection ran through the model).
 #[derive(Debug, Clone)]
@@ -273,11 +619,31 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
-    /// The stats overlay content, rebuilt on every `open_stats`.
-    pub stats: Option<StatsSnapshot>,
-    /// Vertical scroll of the stats overlay (the renderer clamps it to
-    /// the visible content, so overshoot is harmless).
-    pub stats_scroll: u16,
+    /// Where the by-lang tab stands in its step-down chain (languages ▸
+    /// kinds ▸ texts, round 10) — the mirror of [`App::stats_type`]; a
+    /// text page overrides both with its own row.
+    pub stats_lang: ChainNav,
+    /// Where the by-type tab stands in its step-down chain (kinds ▸
+    /// languages ▸ texts), each level with its highlighted row.
+    pub stats_type: ChainNav,
+    /// Which sidebar tab is open (plan round 5, owner: the sidebar has
+    /// two options, `Alt+←/→` and the border's tabs switch between them).
+    pub sidebar_tab: SidebarTab,
+    /// Whether the run list follows the highlighted sidebar row or the
+    /// whole log (round 10 — [`StatsScope`]).
+    pub stats_scope: StatsScope,
+    /// The order the sidebar's rows cycle through with `o` / `Shift+O`
+    /// (round 14, owner: "ordered by number of runs. There should be a
+    /// 'o' hotkey that cycles the order, 'shift + o' cycles the opposite
+    /// way"); named on the sidebar's bottom border.
+    pub sort: Order,
+    /// The highlighted row of the Stats tab's run list, within the current
+    /// scope (accessors clamp it to the list length).
+    pub stats_selected: usize,
+    /// The Stats drill-down stack (plan `improved-statistics` round 2):
+    /// breadcrumb layers pushed by selecting, empty at the root. The top
+    /// layer is what the screen shows; `Esc` pops exactly one.
+    pub nav: Vec<Layer>,
     /// Wall clock at the last tick — the app never reads the clock
     /// itself; the event loop feeds it (`on_tick`, `take_finished_attempt`).
     pub now: i64,
@@ -373,8 +739,13 @@ impl App {
             attempts: Vec::new(),
             warning: None,
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
-            stats: None,
-            stats_scroll: 0,
+            stats_lang: ChainNav::default(),
+            stats_type: ChainNav::default(),
+            stats_scope: StatsScope::default(),
+            sort: Order::default(),
+            sidebar_tab: SidebarTab::default(),
+            stats_selected: 0,
+            nav: Vec::new(),
             now: 0,
             model: Model::new(KeyboardProfile::default_us(), Tunables::default()),
             seqs: TextSituations::default(),
@@ -430,10 +801,10 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
             Overlay::Reco => self.on_reco_key(key),
-            Overlay::Stats => self.on_stats_key(key.code),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
+                Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
         }
@@ -449,12 +820,16 @@ impl App {
     /// keystroke** (`Session::on_char` unpauses), mirroring how a fresh
     /// run only starts its clock on first type.
     fn goto_practice(&mut self) {
+        self.nav.clear();
         self.screen = Screen::Practice;
     }
 
     /// Move to another tab. Anything but practice is "away from typing", so it
-    /// pauses the clock exactly the way `Esc` to config always did.
+    /// pauses the clock exactly the way `Esc` to config always did. The Stats
+    /// drill-down is the Stats tab's own stack, so it does not travel: the
+    /// tab bar can leave it behind, never carry it along.
     fn goto(&mut self, screen: Screen) {
+        self.nav.clear();
         if screen == Screen::Practice {
             self.goto_practice();
         } else {
@@ -487,7 +862,7 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            KeyCode::Char('s') if self.session.is_finished() => self.open_stats(),
+            KeyCode::Char('s') if self.session.is_finished() => self.goto(Screen::Stats),
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -536,7 +911,7 @@ impl App {
                 };
                 self.overlay = Overlay::Reco;
             }
-            KeyCode::Char('s') => self.open_stats(),
+            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -549,7 +924,7 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('s') => self.open_stats(),
+            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -609,48 +984,1303 @@ impl App {
             })
     }
 
-    /// Rebuild [`StatsSnapshot`] from the attempt log and open the
-    /// overlay. Training the model on the spot is bounded work (decay
-    /// cutoffs drop stale events), so this stays a cheap key press.
-    fn open_stats(&mut self) {
-        // The overlay reads the *live* model — the same one that drives
-        // selection — so "weakest spots" always show what the next pick
-        // was based on (a fresh `Model::train` here drifted after every
-        // finished trial until restart).
-        let now = self.now as f64;
-        let mut recent = self.attempts.clone();
-        recent.sort_by_key(|a| std::cmp::Reverse(a.finished_at));
-        recent.truncate(RECENT_COUNT);
-        self.stats = Some(StatsSnapshot {
-            trend: aggregate::weekly(&self.attempts, now, TREND_WEEKS),
-            categories: aggregate::by_category(&self.attempts),
-            weakest: self.model.weakest(now, WEAKEST_COUNT),
-            baseline: self.model.baseline(now),
-            recent,
-            total: self.attempts.len(),
-            now: self.now,
-        });
-        self.stats_scroll = 0;
-        self.overlay = Overlay::Stats;
+    /// The sidebar column's rows for the strip's active tab or a text
+    /// page, each with its run count. Both tabs mirror one chain (round
+    /// 10): by type lists the log's kinds, then a kind's languages, then
+    /// those texts; by lang lists the log's languages, then a language's
+    /// kinds, then those texts; a text page lists the text itself above
+    /// its practiced slices — the focused row scopes the view. Lists
+    /// start at their first real entry, the busiest — there is no `all`
+    /// row to lead them any more.
+    #[must_use]
+    pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
+        if let Some((id, _)) = self.stats_page() {
+            let mut rows = vec![(
+                SelectorRow::Text(id.clone()),
+                self.attempts.iter().filter(|a| a.text_id == *id).count(),
+            )];
+            rows.extend(self.slices_of(id));
+            return rows;
+        }
+        // One step out of the root: a single `all runs` entry, whole
+        // log counted (round 11 — it *is* the released scope, drawn).
+        if self.stats_scope == StatsScope::AllRuns {
+            return vec![(SelectorRow::All, self.attempts.len())];
+        }
+        let chain = self.chain();
+        match (self.sidebar_tab, self.level()) {
+            (SidebarTab::Lang, 0) => series::languages(&self.attempts, self.sort)
+                .into_iter()
+                .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
+                .collect(),
+            (SidebarTab::Lang, 1) => chain
+                .lang
+                .iter()
+                .flat_map(|lang| series::kinds_in(&self.attempts, lang, self.sort))
+                .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
+                .collect(),
+            (SidebarTab::Type, 0) => series::kinds(&self.attempts, self.sort)
+                .into_iter()
+                .map(|(kind, runs)| (SelectorRow::Kind(kind), runs))
+                .collect(),
+            (SidebarTab::Type, 1) => chain
+                .kind
+                .iter()
+                .flat_map(|kind| series::languages_in(&self.attempts, kind, self.sort))
+                .map(|(lang, runs)| (SelectorRow::Lang(lang), runs))
+                .collect(),
+            _ => self.chain_texts(),
+        }
     }
 
-    /// Stats overlay keys: `q`/`s`/`Esc` close (quitting stays one `q`
-    /// away on the config screen behind), arrows and `j`/`k` scroll.
-    fn on_stats_key(&mut self, code: KeyCode) {
-        match code {
-            KeyCode::Esc | KeyCode::Char('q' | 's') => self.overlay = Overlay::None,
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.stats_scroll = self.stats_scroll.saturating_add(1);
+    /// The last level's rows for either tab: the texts of the descended
+    /// kind *and* language, both tabs ending on the same pair.
+    fn chain_texts(&self) -> Vec<(SelectorRow, usize)> {
+        let chain = self.chain();
+        match (chain.kind.as_deref(), chain.lang.as_deref()) {
+            (Some(kind), Some(lang)) => {
+                series::texts_by(&self.attempts, Some(kind), Some(lang), self.sort)
+                    .into_iter()
+                    .map(|(id, runs)| (SelectorRow::Text(id), runs))
+                    .collect()
             }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.stats_scroll = self.stats_scroll.saturating_sub(1);
+            _ => Vec::new(),
+        }
+    }
+
+    /// The distinct practiced slices of one text, oldest start first, with
+    /// run counts — the selector under a text.
+    fn slices_of(&self, id: &str) -> Vec<(SelectorRow, usize)> {
+        let mut counts: std::collections::BTreeMap<(usize, usize), (usize, i64)> =
+            std::collections::BTreeMap::new();
+        for attempt in self.attempts.iter().filter(|a| a.text_id == id) {
+            let entry = counts.entry((attempt.start, attempt.len)).or_default();
+            entry.0 += 1;
+            entry.1 = entry.1.max(attempt.finished_at);
+        }
+        // Ordered like every other sidebar list (round 14); a slice's
+        // "name" is its range, so name order reads numerically.
+        let range = |row: &SelectorRow| match row {
+            SelectorRow::Slice(start, len) => (*start, *len),
+            _ => (0, 0),
+        };
+        let mut rows: Vec<(SelectorRow, usize, i64)> = counts
+            .into_iter()
+            .map(|((start, len), (runs, newest))| (SelectorRow::Slice(start, len), runs, newest))
+            .collect();
+        rows.sort_by(|a, b| match self.sort {
+            Order::Runs => b.1.cmp(&a.1).then_with(|| range(&a.0).cmp(&range(&b.0))),
+            Order::Name => range(&a.0).cmp(&range(&b.0)),
+            Order::Recent => b.2.cmp(&a.2).then_with(|| range(&a.0).cmp(&range(&b.0))),
+        });
+        rows.into_iter().map(|(row, runs, _)| (row, runs)).collect()
+    }
+
+    /// The open text page *with its focused row*, if any (a menu or a
+    /// view may float above it). The focused row scopes the chart and the
+    /// run list: row 0 the whole text, row `k` the `k`th slice.
+    pub(crate) fn stats_page(&self) -> Option<(&String, usize)> {
+        self.nav.iter().rev().find_map(|layer| match layer {
+            Layer::Text { id, entry } => Some((id, *entry)),
+            _ => None,
+        })
+    }
+
+    /// The descended chain of the active tab.
+    fn chain(&self) -> &ChainNav {
+        match self.sidebar_tab {
+            SidebarTab::Lang => &self.stats_lang,
+            SidebarTab::Type => &self.stats_type,
+        }
+    }
+
+    /// The active tab's chain, mutably.
+    fn chain_mut(&mut self) -> &mut ChainNav {
+        match self.sidebar_tab {
+            SidebarTab::Lang => &mut self.stats_lang,
+            SidebarTab::Type => &mut self.stats_type,
+        }
+    }
+
+    /// How deep the active tab's chain has descended: its two facets
+    /// first, the pair's texts last — the count of descended fields,
+    /// which serves both tabs since one descends `kind` first and the
+    /// other `lang`.
+    fn level(&self) -> usize {
+        let chain = self.chain();
+        usize::from(chain.kind.is_some()) + usize::from(chain.lang.is_some())
+    }
+
+    /// How deep by type has stepped: `0` lists the log's kinds, `1` a
+    /// kind's languages, `2` that pair's texts. Test-facing: the UI
+    /// reads the chain fields themselves, the assertions want a number.
+    #[cfg(test)]
+    #[must_use]
+    pub fn type_level(&self) -> usize {
+        usize::from(self.stats_type.kind.is_some()) + usize::from(self.stats_type.lang.is_some())
+    }
+
+    /// How deep by lang has stepped: `0` lists the log's languages, `1`
+    /// a language's kinds, `2` that pair's texts (the round-10 mirror,
+    /// owner: descending it "shouldn't move you to the by type tab").
+    /// Test-facing, like [`Self::type_level`].
+    #[cfg(test)]
+    #[must_use]
+    pub fn lang_level(&self) -> usize {
+        usize::from(self.stats_lang.kind.is_some()) + usize::from(self.stats_lang.lang.is_some())
+    }
+
+    /// The tab the strip and the crumb strip show: a text page belongs
+    /// to the tab it was opened from (round 10), so its crumbs and its
+    /// location read in that tab's order.
+    #[must_use]
+    pub fn tab_in_view(&self) -> SidebarTab {
+        self.sidebar_tab
+    }
+
+    /// The language the log's root lists at row `row`, read off the
+    /// same order the lists show it.
+    fn row_lang_at(&self, row: usize) -> Option<String> {
+        series::languages(&self.attempts, self.sort)
+            .into_iter()
+            .nth(row)
+            .map(|(lang, _)| lang)
+    }
+
+    /// The kind the log's root lists at row `row`.
+    fn row_kind_at(&self, row: usize) -> Option<String> {
+        series::kinds(&self.attempts, self.sort)
+            .into_iter()
+            .nth(row)
+            .map(|(kind, _)| kind)
+    }
+
+    /// The kind the by-lang tab's second level lists at row `row`,
+    /// within the descended language.
+    fn lang_kind_at(&self, row: usize) -> Option<String> {
+        let lang = self.stats_lang.lang.as_deref()?;
+        series::kinds_in(&self.attempts, lang, self.sort)
+            .into_iter()
+            .nth(row)
+            .map(|(kind, _)| kind)
+    }
+
+    /// The language the by-type tab's second level lists at row `row`,
+    /// within the descended kind.
+    fn kind_lang_at(&self, row: usize) -> Option<String> {
+        let kind = self.stats_type.kind.as_deref()?;
+        series::languages_in(&self.attempts, kind, self.sort)
+            .into_iter()
+            .nth(row)
+            .map(|(lang, _)| lang)
+    }
+
+    /// The text the active tab's last level lists at row `row`, within
+    /// the descended kind-and-language pair (both chains end alike).
+    fn chain_text_at(&self, row: usize) -> Option<String> {
+        let chain = self.chain();
+        series::texts_by(
+            &self.attempts,
+            chain.kind.as_deref(),
+            chain.lang.as_deref(),
+            self.sort,
+        )
+        .into_iter()
+        .nth(row)
+        .map(|(id, _)| id)
+    }
+
+    /// The slice the Text page's `selected` row focuses: row 0 is the
+    /// text itself (`None` = every run of it), row `k > 0` the `k`th
+    /// practiced slice. A selection past the end (the log changed under
+    /// the page) falls back to the text.
+    fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
+        if selected == 0 {
+            return None;
+        }
+        self.slices_of(id)
+            .into_iter()
+            .nth(selected - 1)
+            .and_then(|(row, _)| match row {
+                SelectorRow::Slice(start, len) => Some((start, len)),
+                _ => None,
+            })
+    }
+
+    /// The sidebar's highlighted row: the text page's own focus when one
+    /// is open, else the active tab's stored selection.
+    #[must_use]
+    pub fn selector_selected(&self) -> usize {
+        self.stats_page()
+            .map_or(self.chain().sel[self.level()], |(_, entry)| entry)
+    }
+
+    /// Move the highlighted row of whatever list is in view. The run list
+    /// belongs to the row, so a new row starts it at the top; choosing a
+    /// row scopes the view again (round 10: only stepping back off the
+    /// root releases the scope to all runs).
+    fn set_selector_selected(&mut self, row: usize) {
+        if let Some(Layer::Text { entry, .. }) = self
+            .nav
+            .iter_mut()
+            .rev()
+            .find(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            *entry = row;
+        } else {
+            let level = self.level();
+            self.chain_mut().sel[level] = row;
+        }
+        self.stats_selected = 0;
+        self.stats_scope = StatsScope::Row;
+    }
+
+    /// The navigation bar at the foot of the Stats tab (round 14,
+    /// owner: "The navigator bar should not show the By Types or By
+    /// languages — that is clear from the type of text that follows. For
+    /// all runs it should show just 'Statistics'"): `Statistics` first,
+    /// then only what the chain has actually descended (kind then
+    /// language on by type, language then kind on by lang) and the open
+    /// text page's name — dictionary human names throughout. The tab
+    /// itself is no crumb; a root, inside the tab or one step out at
+    /// `all runs`, reads as the lone `Statistics`. It is also the
+    /// escape stack — clicking a crumb pops to it.
+    #[must_use]
+    pub fn crumbs(&self) -> Vec<String> {
+        let mut out = vec!["Statistics".to_owned()];
+        let chain = self.chain();
+        // The chain's facets read in descent order: by lang leads with
+        // the language, by type with the kind.
+        let facets = [
+            chain.lang.as_deref().map(|lang| lang_name(lang).to_owned()),
+            chain.kind.as_deref().map(|kind| kind_name(kind).to_owned()),
+        ];
+        for at in if self.tab_in_view() == SidebarTab::Lang {
+            [0, 1]
+        } else {
+            [1, 0]
+        } {
+            if let Some(name) = &facets[at] {
+                out.push(name.clone());
             }
-            KeyCode::PageDown => self.stats_scroll = self.stats_scroll.saturating_add(5),
-            KeyCode::PageUp => self.stats_scroll = self.stats_scroll.saturating_sub(5),
-            KeyCode::Home => self.stats_scroll = 0,
-            KeyCode::End => self.stats_scroll = u16::MAX / 2, // renderer clamps
+        }
+        if let Some((id, _)) = self.stats_page() {
+            out.push(self.text_title(id));
+        }
+        out
+    }
+
+    /// The text's human name for the navigation bar: its metadata
+    /// title (owner, 2026-12-19: "full names of texts from metadata"),
+    /// falling back to the id's last segment when the text left the
+    /// corpus.
+    #[must_use]
+    pub fn text_title(&self, id: &str) -> String {
+        self.corpus.find(id).map_or_else(
+            || id.rsplit('/').next().unwrap_or(id).to_owned(),
+            |entry| entry.meta.title.clone(),
+        )
+    }
+
+    /// A breadcrumb click: pop to that crumb's depth — crumb 0 is
+    /// `Statistics`, the tab's root, crumb 1 its first descended facet,
+    /// crumb 2 the second; the open page is popped by any crumb above
+    /// it. The deepest crumb names where you already are, so it asks
+    /// for nothing.
+    pub fn goto_crumb(&mut self, i: usize) {
+        let crumbs = self.crumbs();
+        if i >= crumbs.len() || i == crumbs.len() - 1 {
+            return;
+        }
+        // Pop the page and whatever floated above it; at the root, pop
+        // the whole stack (a menu or view can sit there too).
+        match self
+            .nav
+            .iter()
+            .rposition(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            Some(at) => self.nav.truncate(at),
+            None => self.nav.clear(),
+        }
+        match i {
+            0 => *self.chain_mut() = ChainNav::default(),
+            1 => {
+                // Drop the *second* descended facet, keep the first.
+                let lang_tab = self.sidebar_tab == SidebarTab::Lang;
+                let chain = self.chain_mut();
+                if lang_tab {
+                    chain.kind = None;
+                } else {
+                    chain.lang = None;
+                }
+                chain.sel[2] = 0;
+            }
             _ => {}
         }
+        self.stats_selected = 0;
+        self.stats_scope = StatsScope::Row;
+    }
+
+    /// The *logical location* shown in the headline: `Statistics > English`,
+    /// `Statistics > Poetry > English > The Tyger`, `Statistics > The
+    /// Tyger > Slice 0-11`, `Statistics > All runs` one step out — the
+    /// crumb path (whose leading `Statistics` is this line's own first
+    /// word), then the highlighted row's name (the scope one level below
+    /// the chain) or the open page's slice, all in dictionary human
+    /// names (owner, 2026-12-19; round 14 dropped the redundant `By
+    /// Type`/`By lang` word — the names below say which tab it is). A
+    /// released scope (round 10: the root stepped back) stops at `All
+    /// runs`. The run menu is not a place, so it leaves the location at
+    /// the page below; replay and the text view append theirs. A plain
+    /// label — escaping is the bottom strip's job.
+    #[must_use]
+    pub fn location(&self) -> Vec<String> {
+        let mut parts = vec!["Statistics".to_owned()];
+        parts.extend(self.crumbs().into_iter().skip(1));
+        if let Some((id, entry)) = self.stats_page() {
+            if let Some((start, len)) = self.text_slice(id, entry) {
+                parts.push(format!("Slice {start}-{}", start + len));
+            }
+        } else if self.stats_scope == StatsScope::AllRuns {
+            parts.push("All runs".to_owned());
+        } else if self.stats_scope == StatsScope::Row {
+            let row = self.selector_selected();
+            let named = match (self.tab_in_view(), self.level()) {
+                (SidebarTab::Lang, 0) => self.row_lang_at(row).map(|l| lang_name(&l).to_owned()),
+                (SidebarTab::Lang, 1) => self.lang_kind_at(row).map(|k| kind_name(&k).to_owned()),
+                (SidebarTab::Type, 0) => self.row_kind_at(row).map(|k| kind_name(&k).to_owned()),
+                (SidebarTab::Type, 1) => self.kind_lang_at(row).map(|l| lang_name(&l).to_owned()),
+                _ => self.chain_text_at(row).map(|id| self.text_title(&id)),
+            };
+            parts.extend(named);
+        }
+        match self.nav.last() {
+            Some(Layer::Replay(_)) => parts.push("Replay".to_owned()),
+            Some(Layer::Viewer { .. }) => parts.push("Text".to_owned()),
+            _ => {}
+        }
+        parts
+    }
+
+    /// The (kind, language, text) triple the current scope names: the
+    /// highlighted sidebar row one level below the descended chain, or
+    /// all `None` when a text page is open (it filters by its own id)
+    /// or the row-scope is released (round 10: stepping back off the
+    /// root shows the whole log).
+    #[must_use]
+    pub fn scope_parts(&self) -> (Option<String>, Option<String>, Option<String>) {
+        if self.stats_page().is_some() || self.stats_scope == StatsScope::AllRuns {
+            return (None, None, None);
+        }
+        let sel = self.selector_selected();
+        match (self.sidebar_tab, self.level()) {
+            (SidebarTab::Lang, 0) => (None, self.row_lang_at(sel), None),
+            (SidebarTab::Lang, 1) => (self.lang_kind_at(sel), self.stats_lang.lang.clone(), None),
+            (SidebarTab::Type, 0) => (self.row_kind_at(sel), None, None),
+            (SidebarTab::Type, 1) => (self.stats_type.kind.clone(), self.kind_lang_at(sel), None),
+            _ => {
+                let chain = self.chain();
+                (
+                    chain.kind.clone(),
+                    chain.lang.clone(),
+                    self.chain_text_at(sel),
+                )
+            }
+        }
+    }
+
+    /// The runs the Stats tab shows: the current scope's attempts, newest
+    /// first — the highlighted one is what `Enter` puts a menu on. The
+    /// scope is the open text page's focused row, or the highlighted
+    /// sidebar row ([`App::scope_parts`] on either tab's chain). Borrowed
+    /// so a frame costs a filter and a sort, not a copy of every keylog.
+    #[must_use]
+    pub fn stats_runs(&self) -> Vec<&Attempt> {
+        let page = self.stats_page().map(|(id, _)| id.clone());
+        let (kind, lang, text) = self.scope_parts();
+        let page = page.as_deref();
+        let slice = self
+            .stats_page()
+            .and_then(|(id, entry)| self.text_slice(id, entry));
+        let mut runs: Vec<&Attempt> = self
+            .attempts
+            .iter()
+            .filter(|attempt| {
+                let id = attempt.text_id.as_str();
+                kind.as_deref()
+                    .is_none_or(|want| series::category_of(id) == want)
+                    && lang
+                        .as_deref()
+                        .is_none_or(|want| series::language_of(id) == want)
+                    && page.or(text.as_deref()).is_none_or(|want| id == want)
+                    && slice.is_none_or(|(start, len)| {
+                        // "Runs of this text that overlap the focused slice."
+                        start < attempt.start + attempt.len && attempt.start < start + len
+                    })
+            })
+            .collect();
+        runs.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
+        runs
+    }
+
+    /// The chart's selection: the runs inside its window, and the window's
+    /// `(from, until)`. The window is [`chart_window`] — a year at most,
+    /// stretched to the log's span while the data is young. The right edge
+    /// is the app's clock, or the newest run when the clock has not been
+    /// fed yet — a year ending in 1970 is not a year of anything.
+    #[must_use]
+    pub fn stats_window(&self) -> (Vec<&Attempt>, (i64, i64)) {
+        let all = self.stats_runs();
+        let until = all
+            .first()
+            .map_or(self.now, |attempt| attempt.finished_at.max(self.now));
+        let oldest = all.last().map_or(until, |attempt| attempt.finished_at);
+        let (from, until) = chart_window(oldest, until);
+        let runs = all
+            .into_iter()
+            .filter(|attempt| attempt.finished_at >= from && attempt.finished_at <= until)
+            .collect();
+        (runs, (from, until))
+    }
+
+    /// What the chart's dots are, in words (round 10, owner: "on the
+    /// top of the graph there should be a text that describes what runs
+    /// are included — for example *English Songs* or *<song name>* or
+    /// *<song name>: <slice>*"): the open page names its text (and the
+    /// focused slice), the highlighted row names its language, its kind
+    /// or the pair — a released scope says `All runs`.
+    #[must_use]
+    pub fn chart_scope(&self) -> String {
+        if let Some((id, entry)) = self.stats_page() {
+            let title = self.text_title(id);
+            return match self.text_slice(id, entry) {
+                Some((start, len)) => format!("{title}: Slice {start}-{}", start + len),
+                None => title,
+            };
+        }
+        let (kind, lang, text) = self.scope_parts();
+        match (text, kind, lang) {
+            (Some(id), ..) => self.text_title(&id),
+            (None, Some(kind), Some(lang)) => {
+                format!("{} {}", lang_name(&lang), kind_name(&kind))
+            }
+            (None, Some(kind), None) => kind_name(&kind).to_owned(),
+            (None, None, Some(lang)) => lang_name(&lang).to_owned(),
+            (None, None, None) => "All runs".to_owned(),
+        }
+    }
+
+    /// The headline: the length-weighted exponential average of the
+    /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
+    /// screen, which renders a dash rather than a zero.
+    #[must_use]
+    pub fn stats_ewpm(&self) -> Option<f64> {
+        series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
+    }
+
+    /// The top layer of the stack, if any — what the screen shows.
+    #[must_use]
+    pub fn top_layer(&self) -> Option<&Layer> {
+        self.nav.last()
+    }
+
+    fn replay_mut(&mut self) -> Option<&mut Replay> {
+        match self.nav.last_mut() {
+            Some(Layer::Replay(replay)) => Some(replay),
+            _ => None,
+        }
+    }
+
+    /// The whole installed text of `id`, or `None` once it has left the
+    /// corpus — the viewers say so rather than showing an empty panel.
+    fn text_of(&self, id: &str) -> Option<String> {
+        self.corpus.find(id).map(|entry| entry.text.clone())
+    }
+
+    /// The slice a run actually practiced, resolved out of the corpus.
+    fn slice_text(&self, attempt: &Attempt) -> Option<String> {
+        self.text_of(&attempt.text_id)
+            .map(|text| text.chars().skip(attempt.start).take(attempt.len).collect())
+    }
+
+    /// `Enter` on a highlighted run, or a click on its row: open its
+    /// actions popup — *Go to Text* and *Replay* (round 10, owner).
+    fn open_run_menu(&mut self) {
+        let runs = self.stats_runs();
+        let Some(attempt) = runs
+            .get(self.stats_selected.min(runs.len().saturating_sub(1)))
+            .copied()
+        else {
+            return;
+        };
+        self.nav.push(Layer::Menu {
+            target: MenuTarget::Run {
+                text_id: attempt.text_id.clone(),
+                finished_at: attempt.finished_at,
+            },
+            item: 0,
+        });
+    }
+
+    /// `Alt+Enter` on the sidebar (round 10, owner: "Alt + enter should
+    /// open the interaction menu for the currently selected element in
+    /// the left bar"): a popup of what the highlighted row can do —
+    /// *Open* for a kind or language, *View Text* and *Open* for a text,
+    /// *View Slice* for a slice. `o`/`Alt+→` keep opening the row
+    /// directly; plain `Enter` belongs to the run list's menu while the
+    /// scope has runs.
+    fn open_selector_menu(&mut self) {
+        let Some((row, _)) = self.selector_rows().get(self.selector_selected()).cloned() else {
+            return;
+        };
+        self.nav.push(Layer::Menu {
+            target: MenuTarget::Selector(row),
+            item: 0,
+        });
+    }
+
+    /// The run the menu is floating over, matched by id and timestamp —
+    /// the scoped list can re-sort underneath, a run that vanished
+    /// retires the menu.
+    fn menu_attempt(&self, text_id: &str, finished_at: i64) -> Option<Attempt> {
+        self.attempts
+            .iter()
+            .find(|a| a.text_id == text_id && a.finished_at == finished_at)
+            .cloned()
+    }
+
+    /// Run the highlighted menu item. Each action of a run menu **pushes
+    /// a layer above the menu**, so `Esc` from any of them lands back on
+    /// the menu (owner: "esc should pop one layer of the stack and
+    /// return you to the previous option"); *Go to Text* instead clears
+    /// the stack and moves the sidebar (round 10: "The Go to Text option
+    /// will focus the text (in the same left bar mode)"). A selector
+    /// menu pops itself first and then does what the row's keys do.
+    fn run_menu_item(&mut self) {
+        let Some(&Layer::Menu { item, ref target }) = self.nav.last() else {
+            return;
+        };
+        match target.clone() {
+            MenuTarget::Run {
+                text_id,
+                finished_at,
+            } => {
+                let Some(attempt) = self.menu_attempt(&text_id, finished_at) else {
+                    self.nav.pop();
+                    return;
+                };
+                match item {
+                    0 => {
+                        self.nav.clear();
+                        self.focus_text(&attempt.text_id);
+                    }
+                    1 => {
+                        let replay = Replay::new(&attempt, self.slice_text(&attempt));
+                        self.nav.push(Layer::Replay(replay));
+                    }
+                    _ => {}
+                }
+            }
+            MenuTarget::Selector(row) => {
+                self.nav.pop();
+                match (row, item) {
+                    // *View Text*: the plain reader of the whole text,
+                    // pushed above where the menu was.
+                    (SelectorRow::Text(id), 0) => {
+                        let text = self.text_of(&id);
+                        self.nav.push(Layer::Viewer {
+                            meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                            text_id: id,
+                            text,
+                            slice: None,
+                            scroll: 0,
+                        });
+                    }
+                    // *Open* — and the slice's only action, *View
+                    // Slice* — is what the row's own open keys do, so it
+                    // runs through the same door, at the row's current
+                    // index.
+                    (row, _) => {
+                        let index = self.selector_rows().iter().position(|(r, _)| *r == row);
+                        if let Some(index) = index {
+                            self.open_selector_row(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// *Go to Text*: focus the run's text in the sidebar list **the
+    /// tab currently open** (round 10, owner) — that tab's chain filled
+    /// from the id, the text's own row highlighted, no page opened. The
+    /// run list scopes to the text itself.
+    fn focus_text(&mut self, id: &str) {
+        let kind = series::category_of(id).to_owned();
+        let lang = series::language_of(id).to_owned();
+        let position = |at: Option<usize>| at.unwrap_or(0);
+        let kind_row = position(
+            series::kinds(&self.attempts, self.sort)
+                .iter()
+                .position(|(k, _)| *k == kind),
+        );
+        let lang_row = position(
+            series::languages(&self.attempts, self.sort)
+                .iter()
+                .position(|(l, _)| *l == lang),
+        );
+        match self.sidebar_tab {
+            SidebarTab::Type => {
+                let lang_in_kind = position(
+                    series::languages_in(&self.attempts, &kind, self.sort)
+                        .iter()
+                        .position(|(l, _)| *l == lang),
+                );
+                let text_row = position(
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
+                        .iter()
+                        .position(|(t, _)| t == id),
+                );
+                self.stats_type = ChainNav {
+                    kind: Some(kind),
+                    lang: Some(lang),
+                    sel: [kind_row, lang_in_kind, text_row],
+                };
+            }
+            SidebarTab::Lang => {
+                let kind_in_lang = position(
+                    series::kinds_in(&self.attempts, &lang, self.sort)
+                        .iter()
+                        .position(|(k, _)| *k == kind),
+                );
+                let text_row = position(
+                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
+                        .iter()
+                        .position(|(t, _)| t == id),
+                );
+                self.stats_lang = ChainNav {
+                    kind: Some(kind),
+                    lang: Some(lang),
+                    sel: [lang_row, kind_in_lang, text_row],
+                };
+            }
+        }
+        self.stats_scope = StatsScope::Row;
+        self.stats_selected = 0;
+    }
+
+    /// Open (Enter / `o` / `Alt+→` / click / the row menu's *Open*)
+    /// sidebar row `row`: a kind or language row descends one level of
+    /// the **active tab's own** chain (round 10: by lang walks language
+    /// ▸ kind ▸ text on the spot — opening a language no longer hops
+    /// into by type); a text row opens its page; on the page a slice row
+    /// opens the plain view of that slice. Selecting is part of opening —
+    /// the row is highlighted before it acts.
+    fn open_selector_row(&mut self, row: usize) {
+        // Read the row before selecting it: selecting re-scopes from
+        // `all runs` to the tab, which would replace the row read.
+        let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
+            return;
+        };
+        self.set_selector_selected(row);
+        match kind {
+            // `set_selector_selected` above has already stepped back
+            // into the tab: the `all runs` entry *is* the step in.
+            SelectorRow::All => {}
+            SelectorRow::Kind(name) => {
+                let type_tab = self.sidebar_tab == SidebarTab::Type;
+                let chain = self.chain_mut();
+                chain.kind = Some(name);
+                if type_tab {
+                    // by type leads with the kind: its languages start fresh.
+                    chain.lang = None;
+                    chain.sel[1] = 0;
+                }
+                chain.sel[2] = 0;
+                self.stats_selected = 0;
+            }
+            SelectorRow::Lang(name) => {
+                let type_tab = self.sidebar_tab == SidebarTab::Type;
+                let chain = self.chain_mut();
+                chain.lang = Some(name);
+                if !type_tab {
+                    // by lang leads with the language: its kinds start fresh.
+                    chain.kind = None;
+                    chain.sel[1] = 0;
+                }
+                chain.sel[2] = 0;
+                self.stats_selected = 0;
+            }
+            SelectorRow::Text(id) => {
+                if self.stats_page().is_none() {
+                    self.nav.push(Layer::Text { id, entry: 0 });
+                    self.stats_selected = 0;
+                }
+                // The page's own text row is already in view.
+            }
+            SelectorRow::Slice(start, len) => {
+                let Some((id, _)) = self.stats_page() else {
+                    return;
+                };
+                let id = id.clone();
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id.clone(),
+                    text: self.text_of(&id),
+                    slice: Some((start, len)),
+                    scroll: 0,
+                });
+            }
+        }
+    }
+
+    /// Switch the sidebar to `tab` (a click on its tab in the border, or
+    /// plain `←/→` / `h` / `l`, owner 2026-12-19 round 9: the plain
+    /// arrows *only* switch tabs, the Alt chords navigate inside the
+    /// menu): a text page belongs to the old list, so it closes first.
+    fn select_tab(&mut self, tab: SidebarTab) {
+        if self.sidebar_tab == tab {
+            return;
+        }
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.sidebar_tab = tab;
+        self.stats_selected = 0;
+        // A tab always lands on its root list, even one step out
+        // (round 11): switching tabs *by name* steps back in.
+        self.stats_scope = StatsScope::Row;
+    }
+
+    /// `Alt+←` / root `Esc`: one step back (owner, round 6: "esc
+    /// should go back"). Closes a text page, steps the active tab's
+    /// chain up one level, or — at either tab's root — steps *out* of
+    /// the tab to the single `all runs` entry (round 11, owner: "Alt +
+    /// arrow should never switch left sidebar tabs"; the Alt chord no
+    /// longer hops between tabs, and the released scope is a drawn
+    /// entry, not an invisible flag). `false` when already out, so
+    /// `Esc` there can leave the tab instead.
+    fn sidebar_back(&mut self) -> bool {
+        if self.stats_page().is_some() {
+            self.close_text_page();
+            return true;
+        }
+        match self.sidebar_tab {
+            SidebarTab::Type => {
+                if self.stats_type.lang.take().is_some() {
+                    self.stats_type.sel[2] = 0;
+                } else if self.stats_type.kind.take().is_some() {
+                    self.stats_type.sel[1] = 0;
+                } else if self.stats_scope != StatsScope::AllRuns && !self.attempts.is_empty() {
+                    self.stats_scope = StatsScope::AllRuns;
+                    self.stats_type.sel[0] = 0;
+                } else {
+                    return false;
+                }
+                self.stats_selected = 0;
+                true
+            }
+            SidebarTab::Lang => {
+                if self.stats_lang.kind.take().is_some() {
+                    self.stats_lang.sel[2] = 0;
+                } else if self.stats_lang.lang.take().is_some() {
+                    self.stats_lang.sel[1] = 0;
+                } else if self.stats_scope != StatsScope::AllRuns && !self.attempts.is_empty() {
+                    // The row-scope only exists when there are rows to
+                    // stand on: an empty log steps out of the tab at
+                    // once, like any other home.
+                    self.stats_scope = StatsScope::AllRuns;
+                    self.stats_lang.sel[0] = 0;
+                } else {
+                    return false;
+                }
+                self.stats_selected = 0;
+                true
+            }
+        }
+    }
+
+    /// `Alt+→`: forward — opens the highlighted row wherever the cursor
+    /// stands: a kind or language descends one level of the tab's own
+    /// chain (round 10: by lang walks its own chain, it no longer hops
+    /// into by type), a text opens its page, a slice opens its view.
+    fn sidebar_forward(&mut self) {
+        if self.stats_page().is_some() {
+            return;
+        }
+        let row = self.selector_selected();
+        self.open_selector_row(row);
+    }
+
+    /// The selection hotkeys (round 12, owner: "Add hotkeys in the
+    /// statistics menu: `v` opens the view text/slice view of the item
+    /// selected on the left bar, if text/slice is not selected, does
+    /// nothing. `w` starts the replay of the selected row. `t` jumps to
+    /// the text of the selected row. `s` jumps to the slice of the
+    /// selected row"). `v` reads the highlighted sidebar row; `w`, `t`
+    /// and `s` run, jump to the text of, and jump to the slice of the
+    /// selected run — the same actions the run menu offers, without the
+    /// menu. `true` when the char was one of them.
+    fn on_selection_hotkey(&mut self, c: char) -> bool {
+        match c {
+            'v' => self.view_selected_row(),
+            'w' => self.replay_selected_run(),
+            't' | 's' => {
+                let Some(attempt) = self.selected_run() else {
+                    return true;
+                };
+                // A jump clears the stack, exactly like *Go to Text*.
+                self.nav.clear();
+                if c == 't' {
+                    self.focus_text(&attempt.text_id);
+                } else {
+                    self.focus_slice(&attempt);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `o` / `Shift+O` (round 14, owner: "All the elements in the left
+    /// bar should be by default ordered by number of runs. There should
+    /// be a 'o' hotkey that cycles the order, 'shift + o' cycles the
+    /// opposite way"): cycle [`App::sort`] and carry the highlighted row
+    /// along — the held row is looked up again in the new order, so the
+    /// same language/kind/text/slice stays selected while it moves;
+    /// a row that left the log lands on the nearest index. The write
+    /// goes straight to the page entry or the chain (not through
+    /// [`App::set_selector_selected`], which would reset the run
+    /// highlight and re-scope the view — neither is cycling's business).
+    fn cycle_sort(&mut self, back: bool) {
+        let held = self
+            .selector_rows()
+            .get(self.selector_selected())
+            .map(|(row, _)| row.clone());
+        self.sort = self.sort.next(back);
+        if let Some(held) = held {
+            let rows = self.selector_rows();
+            let at = rows
+                .iter()
+                .position(|(row, _)| *row == held)
+                .unwrap_or_else(|| self.selector_selected().min(rows.len().saturating_sub(1)));
+            if let Some(Layer::Text { entry, .. }) = self
+                .nav
+                .iter_mut()
+                .rev()
+                .find(|layer| matches!(layer, Layer::Text { .. }))
+            {
+                *entry = at;
+            } else {
+                let level = self.level();
+                self.chain_mut().sel[level] = at;
+            }
+        }
+    }
+
+    /// The run the selection hotkeys act on: the highlighted row of the
+    /// scope's run list.
+    fn selected_run(&self) -> Option<Attempt> {
+        let runs = self.stats_runs();
+        let at = self.stats_selected.min(runs.len().saturating_sub(1));
+        runs.get(at).map(|attempt| (*attempt).clone())
+    }
+
+    /// `v`: the plain reader for the highlighted sidebar row — the
+    /// whole text or the slice, whatever the row is. A facet row (or
+    /// `all runs`) answers with nothing.
+    fn view_selected_row(&mut self) {
+        match self
+            .selector_rows()
+            .get(self.selector_selected())
+            .map(|(row, _)| row.clone())
+        {
+            Some(SelectorRow::Text(id)) => {
+                let text = self.text_of(&id);
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id,
+                    text,
+                    slice: None,
+                    scroll: 0,
+                });
+            }
+            Some(SelectorRow::Slice(start, len)) => {
+                let Some((id, _)) = self.stats_page() else {
+                    return;
+                };
+                let id = id.clone();
+                let text = self.text_of(&id);
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id,
+                    text,
+                    slice: Some((start, len)),
+                    scroll: 0,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// `w`: replay the selected run, the menu's *Replay* without the
+    /// menu.
+    fn replay_selected_run(&mut self) {
+        let Some(attempt) = self.selected_run() else {
+            return;
+        };
+        let replay = Replay::new(&attempt, self.slice_text(&attempt));
+        self.nav.push(Layer::Replay(replay));
+    }
+
+    /// `s`: the sidebar on the run's own slice — *Go to Text* (the
+    /// chain filled from the id), then its page opened with the run's
+    /// slice row highlighted.
+    fn focus_slice(&mut self, attempt: &Attempt) {
+        self.focus_text(&attempt.text_id);
+        let id = attempt.text_id.clone();
+        self.nav.push(Layer::Text {
+            id: id.clone(),
+            entry: 0,
+        });
+        // Row 0 is the text itself; the slices follow in run order.
+        let at = self
+            .slices_of(&id)
+            .iter()
+            .position(|(row, _)| *row == SelectorRow::Slice(attempt.start, attempt.len));
+        if let Some(at) = at
+            && let Some(Layer::Text { entry, .. }) = self.nav.last_mut()
+        {
+            *entry = at + 1;
+        }
+    }
+
+    /// Pop the text page and anything floating above it.
+    fn close_text_page(&mut self) {
+        if let Some(at) = self
+            .nav
+            .iter()
+            .rposition(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            self.nav.truncate(at);
+        }
+        self.stats_selected = 0;
+    }
+
+    /// `Alt+↑/↓`: move the sidebar's highlighted row, clamped to the
+    /// rows on screen. The run list follows the row, so it restarts.
+    pub(crate) fn move_selector_row(&mut self, steps: usize, forward: bool) {
+        let last = self.selector_rows().len().saturating_sub(1);
+        let current = self.selector_selected().min(last);
+        let next = if forward {
+            (current + steps).min(last)
+        } else {
+            current.saturating_sub(steps)
+        };
+        self.set_selector_selected(next);
+    }
+
+    /// A click on the Stats tab: a breadcrumb crumb pops to that depth, a
+    /// selector row selects (root) or drills (tree), a run row selects and
+    /// opens its menu. While the menu floats, every click either picks an
+    /// item or pops it.
+    pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen != Screen::Stats {
+            return;
+        }
+        if let Some(Layer::Menu { .. }) = self.nav.last() {
+            match hit {
+                Hit::MenuItem(item) => {
+                    if let Some(Layer::Menu { item: slot, .. }) = self.nav.last_mut() {
+                        *slot = item;
+                    }
+                    self.run_menu_item();
+                }
+                _ => {
+                    self.nav.pop();
+                }
+            }
+            return;
+        }
+        // A full-body leaf (replay, viewer) only answers to the location
+        // bar — the lists behind it cannot be clicked through it.
+        if matches!(
+            self.nav.last(),
+            Some(Layer::Replay(_) | Layer::Viewer { .. })
+        ) {
+            if let Hit::Crumb(i) = hit {
+                self.goto_crumb(i);
+            }
+            return;
+        }
+        match hit {
+            Hit::Crumb(i) => self.goto_crumb(i),
+            Hit::Tab(tab) => self.select_tab(tab),
+            Hit::Selector(row) => {
+                // A click highlights the row it lands on before acting,
+                // so the tab switch or page it opens shows the trail.
+                let rows = self.selector_rows().len().max(1);
+                self.open_selector_row(row.min(rows - 1));
+            }
+            Hit::Run(row) => {
+                let last = self.stats_runs().len().saturating_sub(1);
+                self.stats_selected = row.min(last);
+                self.open_run_menu();
+            }
+            _ => {}
+        }
+    }
+
+    /// The wheel over the Stats tab: the scrollable thing under the cursor
+    /// — the viewer scrolls lines, the run list three runs, the menu one
+    /// item. Over a replay there is nothing to scroll: its text follows
+    /// the cursor by itself.
+    pub fn on_scroll(&mut self, up: bool) {
+        if self.screen != Screen::Stats {
+            return;
+        }
+        match self.nav.last() {
+            Some(Layer::Replay(_)) => {}
+            Some(Layer::Viewer { .. }) => {
+                if let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() {
+                    let step = if up { -3 } else { 3 };
+                    let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
+                    *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
+                }
+            }
+            Some(Layer::Menu { .. }) => {
+                let last = self.menu_len().saturating_sub(1);
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = if up {
+                        item.saturating_sub(1)
+                    } else {
+                        (*item + 1).min(last)
+                    };
+                }
+            }
+            _ => self.move_stats_run(3, !up),
+        }
+    }
+
+    /// The replay's own clock: the event loop hands over the seconds since
+    /// the last frame, so the app still never reads a clock itself.
+    pub fn on_replay_tick(&mut self, dt: f64) {
+        if let Some(replay) = self.replay_mut() {
+            replay.tick(dt);
+        }
+    }
+
+    /// Stats tab keys: the tab shell (`Tab`, `?`, `q`) stays global, and
+    /// the top stack layer owns everything else — `Esc` pops exactly one
+    /// layer, wherever it lands the same two lists answer: plain `←/→`
+    /// switch the sidebar tabs, `Alt+←/→` walk the chain back and
+    /// forward, `Alt+↑/↓` its rows, `↑/↓` the run list.
+    fn on_stats_key(&mut self, key: KeyEvent) {
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        match self.nav.last() {
+            // A view or dialog floats above the lists; the one chord it
+            // owes the sidebar is the way out, like `Esc`.
+            Some(Layer::Replay(_) | Layer::Viewer { .. } | Layer::Menu { .. })
+                if alt && key.code == KeyCode::Left =>
+            {
+                self.nav.pop();
+            }
+            Some(Layer::Replay(_)) => self.on_replay_key(key.code),
+            Some(Layer::Viewer { .. }) => self.on_viewer_key(key.code),
+            Some(Layer::Menu { .. }) => self.on_menu_key(key.code),
+            Some(Layer::Text { .. }) | None if alt => self.on_sidebar_alt(key.code),
+            Some(Layer::Text { .. }) | None => self.on_sidebar_key(key.code),
+        }
+    }
+
+    /// The sidebar's `Alt` chords (plan round 5, revised 2026-12-19 by
+    /// the owner: "make alt arrows navigate inside the menu (together
+    /// with alt enter)"): `Alt+←` steps one place back, `Alt+→` opens
+    /// the highlighted row down the tab's own chain, `Alt+↑/↓` move the
+    /// row, `Alt+Enter` opens its interaction menu. The tabs themselves
+    /// switch on plain `←/→`.
+    fn on_sidebar_alt(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Left => {
+                self.sidebar_back();
+            }
+            KeyCode::Right => self.sidebar_forward(),
+            KeyCode::Up => self.move_selector_row(1, false),
+            KeyCode::Down => self.move_selector_row(1, true),
+            KeyCode::PageUp => self.move_selector_row(10, false),
+            KeyCode::PageDown => self.move_selector_row(10, true),
+            KeyCode::Home => self.set_selector_selected(0),
+            KeyCode::End => {
+                let last = self.selector_rows().len().saturating_sub(1);
+                self.set_selector_selected(last);
+            }
+            KeyCode::Enter => self.open_selector_menu(),
+            _ => {}
+        }
+    }
+
+    /// The Stats shell keys, valid at every layer. `Esc` is deliberately
+    /// *not* one of them — it pops the stack instead of leaving the tab.
+    /// `true` when the code was a shell key.
+    fn stats_shell_key(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('?') => self.goto(Screen::Help),
+            KeyCode::Char('q') => self.should_quit = true,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The lists — sidebar tab or text page, same two lists everywhere:
+    /// `←/→` (`h`/`l`) switch the sidebar tabs, `↑/↓` (`j`/`k`)
+    /// the run list, `Enter` on a run opens its menu (on an empty list it
+    /// opens the highlighted sidebar row), `Esc` steps back — leaving
+    /// the tab once home — and `v`/`w`/`t`/`s` act on the selection
+    /// ([`App::on_selection_hotkey`], round 12). `o` / `O` cycle the
+    /// row order ([`App::cycle_sort`], round 14).
+    fn on_sidebar_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc => {
+                if !self.sidebar_back() {
+                    self.goto_practice();
+                }
+            }
+            KeyCode::Enter => {
+                if self.stats_runs().is_empty() {
+                    let row = self.selector_selected();
+                    self.open_selector_row(row);
+                } else {
+                    self.open_run_menu();
+                }
+            }
+            KeyCode::Char(c @ ('v' | 'w' | 't' | 's')) => {
+                self.on_selection_hotkey(c);
+            }
+            KeyCode::Char('o') => self.cycle_sort(false),
+            KeyCode::Char('O') => self.cycle_sort(true),
+            KeyCode::Left | KeyCode::Char('h') => {
+                self.select_tab(SidebarTab::Lang);
+            }
+            KeyCode::Right | KeyCode::Char('l') => self.select_tab(SidebarTab::Type),
+            KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
+            KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
+            KeyCode::PageUp => self.move_stats_run(10, false),
+            KeyCode::PageDown => self.move_stats_run(10, true),
+            KeyCode::Home => self.stats_selected = 0,
+            KeyCode::End => self.stats_selected = self.stats_runs().len().saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    /// The floating menu popup (a run's or a sidebar row's): `↑/↓` walk
+    /// its items, `Enter` runs one, `Esc`/`←` pop just the menu.
+    fn on_menu_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                self.nav.pop();
+            }
+            KeyCode::Enter => self.run_menu_item(),
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = item.saturating_sub(1);
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let last = self.menu_len().saturating_sub(1);
+                if let Some(Layer::Menu { item, .. }) = self.nav.last_mut() {
+                    *item = (*item + 1).min(last);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// How many actions the floating menu offers — the keys and the
+    /// clicks clamp the cursor to this (round 10: the run menu and the
+    /// row menus are different sizes, each from [`MenuTarget::items`]).
+    fn menu_len(&self) -> usize {
+        match self.nav.last() {
+            Some(Layer::Menu { target, .. }) => target.items().len(),
+            _ => 0,
+        }
+    }
+
+    /// The text viewer: a reading pane — `↑/↓` and `PgUp`/`PgDn` scroll,
+    /// `Home`/`End` jump (the renderer clamps to the wrapped text), `Esc`
+    /// pops back to the menu that opened it.
+    fn on_viewer_key(&mut self, code: KeyCode) {
+        if self.stats_shell_key(code) {
+            return;
+        }
+        match code {
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                self.nav.pop();
+            }
+            _ => {
+                let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() else {
+                    return;
+                };
+                match code {
+                    KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        *scroll = scroll.saturating_add(1);
+                    }
+                    KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
+                    KeyCode::PageDown => *scroll = scroll.saturating_add(10),
+                    KeyCode::Home => *scroll = 0,
+                    KeyCode::End => *scroll = u16::MAX,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The replay viewer owns the keyboard while it is up: `Space` plays or
+    /// pauses, `+`/`-` step the rate, `End` jumps to the finished run, `Esc`
+    /// closes it back onto the list (whose highlight never moved). The shell
+    /// keys still work, so a viewer is never a trap.
+    fn on_replay_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => {
+                self.nav.pop();
+            }
+            KeyCode::Tab => self.cycle_tab(true),
+            KeyCode::BackTab => self.cycle_tab(false),
+            KeyCode::Char('?') => self.goto(Screen::Help),
+            KeyCode::Char('q') => self.should_quit = true,
+            code => {
+                let Some(replay) = self.replay_mut() else {
+                    return;
+                };
+                match code {
+                    KeyCode::Char(' ') => replay.toggle(),
+                    KeyCode::Char('+' | '=') => replay.change_speed(true),
+                    KeyCode::Char('-' | '_') => replay.change_speed(false),
+                    KeyCode::End => replay.jump_end(),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// `↑/↓`: move the highlighted run, clamped to the runs on screen —
+    /// an empty list stays at 0, so `End` on a fresh log cannot overshoot.
+    fn move_stats_run(&mut self, steps: usize, forward: bool) {
+        let last = self.stats_runs().len().saturating_sub(1);
+        let current = self.stats_selected.min(last);
+        self.stats_selected = if forward {
+            (current + steps).min(last)
+        } else {
+            current.saturating_sub(steps)
+        };
     }
 
     /// Rebuild the session from the current trial text (also used when the

@@ -1,7 +1,8 @@
-# typetrainer — the stats overlay (`s`) with an empty history: what a first run
-# looks like before there is anything to show. Reproducible because the script
-# wipes the private data dir it points $XDG_DATA_HOME at.
-Set Width 1000
+# typetrainer — the stats tab (`s`) at its very start: a single logged run
+# (the one `05-results` just finished — the data dir is wiped only once per
+# script run, so this is what day one really looks like). With a real log,
+# see 13-stats.tape.
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18
@@ -19,4 +20,7 @@ Sleep 0.8s
 Screenshot "target/screenshots/06-stats.png"
 
 Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
 Type "q"
