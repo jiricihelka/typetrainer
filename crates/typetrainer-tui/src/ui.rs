@@ -1875,8 +1875,9 @@ fn metadata_line(meta: &typetrainer_core::corpus::Metadata, th: &Theme) -> Parag
 /// that: `marks()` adds a `── Verse 1 ──…` rule before each node
 /// (children indented two columns per level, the viewed node's marker
 /// accented); `colours()` dresses each node's text in the recursive
-/// palette (a hue per sibling, darker per level of nesting,
-/// [`Theme::slice_ink`]) with the viewed slice's chars **bold**. A node
+/// family palette (a hue per top-level sibling, each child a lighter
+/// or darker variant of its parent's, [`Theme::slice_ink`]) with the
+/// viewed slice's chars **bold**. A node
 /// starting mid-line breaks the line.
 fn viewer_lines(
     text: &str,
@@ -1897,7 +1898,7 @@ fn viewer_lines(
     // before its children, containment nested) lets one running stack
     // answer it per char.
     let ranges = if map.colours() {
-        colour_ranges(tree, 0)
+        colour_ranges(tree, &[])
     } else {
         Vec::new()
     };
@@ -1945,7 +1946,7 @@ fn viewer_lines(
         let style = match open.last() {
             // The deepest containing node sits on top of the stack.
             Some(span) => {
-                let ink = Style::new().fg(th.slice_ink(span.depth, span.sibling));
+                let ink = Style::new().fg(th.slice_ink(&span.path));
                 if inside {
                     ink.add_modifier(Modifier::BOLD)
                 } else {
@@ -1969,28 +1970,28 @@ fn viewer_lines(
 }
 
 /// One node's span with its palette address (plan `named-slices` M8):
-/// the `[start, end)` range plus the `(depth, sibling)` pair the
-/// recursive palette reads — the sibling walks the hue ring, the depth
-/// darkens it, so the tree reads from the colours.
+/// the `[start, end)` range plus the node's index trail from the root,
+/// which the recursive family palette reads — the root's position
+/// picks the hue, each child below it splits its parent's.
 struct NodeSpan {
     start: usize,
     end: usize,
-    depth: usize,
-    sibling: usize,
+    path: Vec<usize>,
 }
 
 /// Every node's span in document order — parents before children,
 /// siblings ascending, the tree's own order.
-fn colour_ranges(list: &[typetrainer_core::corpus::SliceNode], depth: usize) -> Vec<NodeSpan> {
+fn colour_ranges(list: &[typetrainer_core::corpus::SliceNode], path: &[usize]) -> Vec<NodeSpan> {
     let mut out = Vec::new();
     for (sibling, node) in list.iter().enumerate() {
+        let mut path = path.to_vec();
+        path.push(sibling);
         out.push(NodeSpan {
             start: node.start,
             end: node.start.saturating_add(node.len).max(node.start),
-            depth,
-            sibling,
+            path: path.clone(),
         });
-        out.extend(colour_ranges(&node.subs, depth + 1));
+        out.extend(colour_ranges(&node.subs, &path));
     }
     out
 }

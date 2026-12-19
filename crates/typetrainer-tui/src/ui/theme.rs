@@ -301,28 +301,48 @@ impl Theme {
     }
 
     /// One section's ink in the viewer's slice map (plan `named-slices`
-    /// M8) — the recursive palette. Siblings walk the [`Theme::TINTS`]
-    /// ring, so neighbours never share a hue, and nesting recurses on
-    /// it: at truecolour the hue blends toward the faint ink, each
-    /// level keeping 78 % of the one before, and at the fallback depth
-    /// the ring simply starts one step further on per level. A child
-    /// therefore never wears its parent's colour, while a whole subtree
-    /// sits one shade deeper than its parent's level.
+    /// M8) — the recursive *family* palette. A top-level node takes its
+    /// hue from the [`Theme::TINTS`] ring (successive hues per sibling);
+    /// each node's children then split **their** parent's hue into two
+    /// variants of it, one lighter and one darker, alternating by child
+    /// index so neighbours never share a colour while the split parts
+    /// still read as the parent's one colour. The variant splits the
+    /// same way one level further (level three) — and no further: level
+    /// four and below keep their level-three colour. `path` is the
+    /// node's index trail from the root (`[sibling]` alone is a
+    /// top-level node). The ANSI palette cannot express families, so
+    /// the fallback walks the ring two steps per level and swaps twins
+    /// for their opposites.
     #[must_use]
-    pub fn slice_ink(&self, depth: usize, sibling: usize) -> Color {
+    pub fn slice_ink(&self, path: &[usize]) -> Color {
         let ring = Self::TINTS.len();
-        if self.depth == Depth::Ansi16 {
-            return Self::TINTS[(sibling + depth) % ring].at(self.depth);
+        let root = *path.first().unwrap_or(&0) % ring;
+        let mut levels = 0_usize;
+        let mut split = 0.0_f64;
+        for &child in path.iter().skip(1).take(2) {
+            levels += 1;
+            // A child halves its parent's offset and adds its own full
+            // step, so twins always sit two steps apart while every
+            // colour stays inside the family.
+            split = split / 2.0 + if child % 2 == 1 { 1.0 } else { -1.0 };
         }
-        let tint = Self::TINTS[sibling % ring];
-        let keep = 0.78_f64.powf(f64::from(depth.min(255) as u8));
+        if self.depth == Depth::Ansi16 {
+            let twin = usize::from(split > 0.0) * (ring / 2);
+            return Self::TINTS[(root + twin + levels * 2) % ring].at(self.depth);
+        }
+        let tint = Self::TINTS[root].rgb;
+        let white = (242, 243, 248);
         let faint = Self::FAINT.rgb;
-        let at = |hue: u8, back: u8| (f64::from(hue) * keep + f64::from(back) * (1.0 - keep)) as u8;
-        Color::Rgb(
-            at(tint.rgb.0, faint.0),
-            at(tint.rgb.1, faint.1),
-            at(tint.rgb.2, faint.2),
-        )
+        // The blend stays inside the family: at most 35 % toward the
+        // lightest variant, 50 % toward the darkest — clearly apart,
+        // never another colour.
+        let (back, f) = if split >= 0.0 {
+            (white, split * (0.35 / 1.5))
+        } else {
+            (faint, -split * (0.5 / 1.5))
+        };
+        let at = |hue: u8, to: u8| (f64::from(hue) + (f64::from(to) - f64::from(hue)) * f) as u8;
+        Color::Rgb(at(tint.0, back.0), at(tint.1, back.1), at(tint.2, back.2))
     }
 
     /// The grade ink for a run's wpm or accuracy: `t` in `0.0..=1.0`
@@ -488,36 +508,52 @@ mod tests {
     }
 
     #[test]
-    fn slice_hues_keep_siblings_apart_at_both_depths() {
+    fn top_level_hues_stay_distinct_at_both_depths() {
         // The palette is the slice map's separator (plan `named-slices`
-        // M8): no two siblings of one level may share a colour.
+        // M8): no two top-level siblings may share a colour.
         for depth in [Depth::Truecolour, Depth::Ansi16] {
             let th = Theme::at(depth);
-            for level in 0..4_usize {
-                let hues: std::collections::HashSet<Color> =
-                    (0..8).map(|s| th.slice_ink(level, s)).collect();
-                assert_eq!(
-                    hues.len(),
-                    8,
-                    "siblings share a hue at {depth:?} level {level}"
+            let hues: std::collections::HashSet<Color> =
+                (0..8).map(|s| th.slice_ink(&[s])).collect();
+            assert_eq!(hues.len(), 8, "top-level siblings share a hue at {depth:?}");
+        }
+    }
+
+    #[test]
+    fn children_split_their_parent_hue_into_a_family() {
+        // The recursion is a *family*: a node's children are variants
+        // of its own colour, the two twins light and dark clearly
+        // apart — and everything below still belongs to the root's
+        // hue, at both depths.
+        for depth in [Depth::Truecolour, Depth::Ansi16] {
+            let th = Theme::at(depth);
+            for root in 0..8 {
+                let parent = th.slice_ink(&[root]);
+                let dark = th.slice_ink(&[root, 0]);
+                let light = th.slice_ink(&[root, 1]);
+                assert_ne!(dark, light, "twins share a colour at {depth:?} root {root}");
+                assert_ne!(dark, parent, "a child wears its parent's colour");
+                assert_ne!(light, parent, "a child wears its parent's colour");
+                // One level further the same split recurses, and the
+                // twins there are distinct too.
+                assert_ne!(
+                    th.slice_ink(&[root, 0, 0]),
+                    th.slice_ink(&[root, 0, 1]),
+                    "level-three twins share a colour at {depth:?}"
                 );
             }
         }
     }
 
     #[test]
-    fn nesting_recolours_a_child_away_from_its_parent() {
-        // …and the recursion must be visible: a child never wears its
-        // parent's colour, at either depth.
+    fn the_palette_freezes_below_level_three() {
+        // The owner's limit: level four and deeper keep their
+        // level-three colour — depth past three recolsours nothing.
         for depth in [Depth::Truecolour, Depth::Ansi16] {
             let th = Theme::at(depth);
-            for sibling in 0..8 {
-                assert_ne!(
-                    th.slice_ink(0, sibling),
-                    th.slice_ink(1, sibling),
-                    "level 1 repeats level 0's hue at {depth:?}"
-                );
-            }
+            let three = th.slice_ink(&[0, 0, 0]);
+            assert_eq!(th.slice_ink(&[0, 0, 0, 3, 1]), three);
+            assert_eq!(th.slice_ink(&[0, 0, 0, 0, 0, 0, 0]), three);
         }
     }
 }

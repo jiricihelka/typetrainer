@@ -266,8 +266,8 @@ pub enum SliceMap {
     /// Only the `──── Verse 1 ────` marker rules over each node.
     Markings,
     /// Only the recursive palette: every node's text in its hue —
-    /// successive hues per sibling, darker per level of nesting
-    /// (`Theme::slice_ink`).
+    /// a hue per top-level sibling, each child a lighter or darker
+    /// variant of its parent's (`Theme::slice_ink`).
     Colours,
     /// Marker rules and palette together.
     Both,

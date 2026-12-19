@@ -2367,8 +2367,8 @@ fn the_viewer_cycles_the_map_through_four_states() {
     });
     app.on_key(KeyCode::Char('v').into()); // View Text — the plain reader
     let th = app.theme;
-    let aa = th.slice_ink(0, 0);
-    let cc = th.slice_ink(0, 1);
+    let aa = th.slice_ink(&[0]);
+    let cc = th.slice_ink(&[1]);
     assert!(
         !lines(&buffer(&app, 100, 20)).join("\n").contains("── P1"),
         "the reader opens as plain as it ever was"
@@ -2432,11 +2432,11 @@ fn a_viewed_slice_opens_in_both_wearing_hue_and_bold() {
         for x in 0..buf.area().width {
             let cell = &buf[(x, y)];
             accented |= cell.symbol() == "─" && cell.fg == accent;
-            if cell.symbol() == "h" && cell.fg == th.slice_ink(0, 0) {
+            if cell.symbol() == "h" && cell.fg == th.slice_ink(&[0]) {
                 head_hued = true;
                 head_bold |= cell.modifier.contains(Modifier::BOLD);
             }
-            if cell.symbol() == "w" && cell.fg == th.slice_ink(0, 1) {
+            if cell.symbol() == "w" && cell.fg == th.slice_ink(&[1]) {
                 tail_hued = true;
                 tail_bold |= cell.modifier.contains(Modifier::BOLD);
             }
@@ -2456,8 +2456,8 @@ fn a_viewed_slice_opens_in_both_wearing_hue_and_bold() {
 #[test]
 fn nested_nodes_overpaint_their_parent_deeper() {
     // The recursion the palette promises (M8): a child repaints its
-    // parent's span one ring-step deeper, so the tree reads from the
-    // colours alone.
+    // parent's span as a variant of the parent's own hue, so the tree
+    // reads from the colours alone.
     let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
     app.screen = Screen::Stats;
     app.nav.push(Layer::Text {
@@ -2471,14 +2471,18 @@ fn nested_nodes_overpaint_their_parent_deeper() {
     let buf = buffer(&app, 100, 20);
     assert_ne!(
         ink_of(&buf, "a"),
-        th.slice_ink(0, 0),
+        th.slice_ink(&[0]),
         "`P1` overpaints the `C1` span it lives in"
     );
-    assert_eq!(ink_of(&buf, "a"), th.slice_ink(1, 0), "`P1` nests deeper");
+    assert_eq!(
+        ink_of(&buf, "a"),
+        th.slice_ink(&[0, 0]),
+        "`P1` splits darker"
+    );
     assert_eq!(
         ink_of(&buf, "d"),
-        th.slice_ink(1, 1),
-        "`P2` one step further on"
+        th.slice_ink(&[0, 1]),
+        "`P2` splits lighter"
     );
 }
 
