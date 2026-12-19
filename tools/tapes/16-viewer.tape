@@ -1,13 +1,17 @@
-# typetrainer — the slice map in the text viewer (plan `named-slices` M7).
+# typetrainer — the slice map in the text viewer (plan `named-slices` M7/M8).
 #
 # One stored run of `Fat Dracula · Verse 1` (seed 40 lands the dart on
-# that node, exactly as in tape 15) is enough to walk the whole viewer
-# story: *Go to Text* points the sidebar at the text, *View Text* opens
-# the plain reader, and `s` paints the tree over it — a marker rule per
-# node, a background band over every second one. Then `s`
-# *to slice* and `v`: *View Slice* opens with the map already on, the
-# viewed node's own rule in the accent ink — the slice seen inside its
-# text, which is why that mode starts marked up.
+# that node, exactly as in tape 15) walks the viewer story: *Go to Text*
+# points the sidebar at the text, *View Text* opens the plain reader,
+# and `s` cycles the four map states — markings (a marker rule per
+# node), colours (the recursive palette: a hue per sibling, darker per
+# nesting level), and both. Then `s` *to slice* and `v`: *View Slice*
+# opens already on *both*, the viewed node accented on the rules and
+# bold in its hue — the slice seen inside its text.
+#
+# The last session is a timed run at the head of *Dorian Gray*, whose
+# `Part 1`/`Part 2` nodes nest inside `Paragraph 2`: its reader in
+# *colours* is where the recursion shows on screen (`16-nested`).
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -74,16 +78,26 @@ Type "v"
 Sleep 0.6s
 Screenshot "target/screenshots/16-plain.png"
 
-# `s` — the slice map: a `──── Verse 1 ────` rule before every node of
-# the song, a background band over every second node, the reader's own
-# ink untouched.
+# `s` — markings: a `──── Verse 1 ────` rule before every node of the
+# song, the reader's own ink untouched.
+Type "s"
+Sleep 0.6s
+Screenshot "target/screenshots/16-marks.png"
+
+# `s` — colours: no rules, just the recursive palette, every node in
+# its sibling hue.
+Type "s"
+Sleep 0.6s
+Screenshot "target/screenshots/16-colors.png"
+
+# `s` — both at once; the next `s` would return to plain.
 Type "s"
 Sleep 0.6s
 Screenshot "target/screenshots/16-map.png"
 
 # Esc back onto the text page; `s` *to slice* focuses the run's own
-# node row; `v` opens *View Slice* — which opens with the map already
-# on and the viewed node's rule accented.
+# node row; `v` opens *View Slice* — which opens already on *both*,
+# the viewed node's rule accented and its text bold in its hue.
 Escape
 Sleep 0.3s
 Type "s"
@@ -91,6 +105,46 @@ Sleep 0.4s
 Type "v"
 Sleep 0.6s
 Screenshot "target/screenshots/16-slice.png"
+
+Escape
+Sleep 0.3s
+Type "q"
+Sleep 0.5s
+
+# The Dorian Gray session: a timed run at its head, so the newest run
+# is Dorian's — and its text is the one whose children nest inside a
+# parent (`Part 1`/`Part 2` under `Paragraph 2`).
+Type "./target/debug/typetrainer --id books/en/dorian-gray --mode time --seconds 30"
+Enter
+Sleep 2.5s
+Type "The studio was filled with the rich odour of roses,"
+Space
+Type "and when the light summer wind"
+Space
+Type "stirred amidst the trees of the garden,"
+Sleep 0.5s
+Ctrl+D
+Sleep 0.8s
+# Escape retires the results banner to config; `s` opens stats, where
+# the newest run — Dorian — is already the selected row.
+Escape
+Sleep 0.3s
+Type "s"
+Sleep 0.8s
+Enter
+Sleep 0.4s
+Enter
+Sleep 0.4s
+# `v` the reader, `s` `s` to *colours*: the unattributed head before
+# `Paragraph 1` stays plain, and the `Part` children of `Paragraph 2`
+# read a shade deeper than their parent's hue.
+Type "v"
+Sleep 0.6s
+Type "s"
+Sleep 0.4s
+Type "s"
+Sleep 0.6s
+Screenshot "target/screenshots/16-nested.png"
 
 Escape
 Sleep 0.3s

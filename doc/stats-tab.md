@@ -183,13 +183,13 @@ the popup itself stays at full brightness against it:
 text row; **View Slice** for a slice row. *View* items open the plain
 reader: the text wrapped to the panel, a slice's practiced range in
 reading ink and the rest dimmed; `↑/↓` and the wheel scroll it. Over a
-text with a named tree, `s` toggles the **slice map**: a
-`──── Verse 1 ────` marker rule before every node (children indented
-under their parent, the viewed slice's own rule in the accent colour)
-and a background band over every second node, so the ranges are
-located even where they are not paragraph breaks.
-*View Slice* opens with the map on — the slice seen in its tree;
-*View Text* opens plain and `s` reveals. Under
+text with a named tree, `s` cycles the **slice map** through four
+states — off, **marks** (a `──── Verse 1 ────` rule before every node,
+children indented under their parent), **colours** (every node's text
+in its own hue: siblings walk a colour ring, nesting shades it deeper,
+so the tree itself reads from the colours, and the viewed slice reads
+**bold**), and **both**. *View Slice* opens on *both* — the slice seen
+in its tree; *View Text* opens plain. Under
 the title, a metadata line names what the text carries — author, year,
 licence, kind, `#tags` — skipping whatever the entry lacks. A text that
 left the corpus says so.
