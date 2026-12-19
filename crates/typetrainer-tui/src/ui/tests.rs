@@ -2407,26 +2407,42 @@ fn a_viewed_slice_opens_amid_its_tree_with_its_own_rule_accented() {
     let accent = app.theme.accent().fg.expect("a concrete accent ink");
     let band = app.theme.faint().fg.expect("a concrete faint ink");
     let mut accented = false;
-    let mut banded = 0;
+    let mut band_rows: Vec<(usize, usize)> = Vec::new();
     for y in 0..buf.area().height {
-        for x in 0..buf.area().width {
-            let cell = &buf[(x, y)];
-            if cell.symbol() == "─" && cell.fg == accent {
-                accented = true;
-            }
-            assert!(
-                !(cell.symbol() == "T" && cell.fg == accent),
-                "an unviewed node must not shine:\n{screen}"
-            );
-            if cell.bg == band {
-                banded += 1;
-            }
+        let cells = (0..buf.area().width)
+            .filter(|&x| {
+                let cell = &buf[(x, y)];
+                if cell.symbol() == "─" && cell.fg == accent {
+                    accented = true;
+                }
+                assert!(
+                    !(cell.symbol() == "T" && cell.fg == accent),
+                    "an unviewed node must not shine:\n{screen}"
+                );
+                cell.bg == band
+            })
+            .count();
+        if cells > 0 {
+            band_rows.push((y as usize, cells));
         }
     }
     assert!(accented, "the viewed node's rule is the accent:\n{screen}");
+    let wanted = screen
+        .lines()
+        .position(|row| row.contains("world"))
+        .expect("the Tail row is on screen");
     assert_eq!(
-        banded, 1,
-        "the lone gap between the nodes is the lone band:\n{screen}"
+        band_rows
+            .iter()
+            .map(|(y, _)| *y)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        [wanted],
+        "exactly one row wears the band — every second node, the `Tail`:\n{screen}"
+    );
+    assert!(
+        band_rows[0].1 > 20,
+        "the band stretches full width, a block not a few glyphs:\n{screen}"
     );
 }
 
@@ -2450,5 +2466,37 @@ fn a_treeless_text_ignores_the_slice_key() {
     assert!(
         matches!(app.top_layer(), Some(Layer::Viewer { .. })),
         "`s` on a tree-less text reads right through"
+    );
+}
+
+#[test]
+fn the_plain_reader_bands_its_nodes_too() {
+    // The M7 band bug: with *View Text* there is no viewed slice, and
+    // an `inside` written `is_none_or` called every char inside it —
+    // the reader showed the marker rules but never a band. The map
+    // must band with no slice just as it does with one.
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into()); // View Text — no slice
+    let band = app.theme.faint().fg.expect("a concrete faint ink");
+    let banded = |buf: &Buffer| {
+        (0..buf.area().height)
+            .flat_map(|y| (0..buf.area().width).map(move |x| &buf[(x, y)]))
+            .filter(|cell| cell.bg == band)
+            .count()
+    };
+    assert_eq!(
+        banded(&buffer(&app, 100, 20)),
+        0,
+        "the plain page wears no band before `s`"
+    );
+    app.on_key(KeyCode::Char('s').into());
+    assert!(
+        banded(&buffer(&app, 100, 20)) > 80,
+        "`P2` — every second node — is banded full width in the plain reader too"
     );
 }

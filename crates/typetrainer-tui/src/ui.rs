@@ -1876,8 +1876,8 @@ fn metadata_line(meta: &typetrainer_core::corpus::Metadata, th: &Theme) -> Parag
 /// With `show_slices` (plan `named-slices` M7) the tree is drawn over
 /// the text: a `── Verse 1 ──…` marker rule before each node (children
 /// indented two columns per level, the viewed node's marker accented)
-/// and alternating background bands over the top-level nodes and the
-/// gaps between them — a node starting mid-line breaks the line.
+/// and a background band over every second top-level node — a node
+/// starting mid-line breaks the line.
 fn viewer_lines(
     text: &str,
     slice: Option<(usize, usize)>,
@@ -1899,10 +1899,15 @@ fn viewer_lines(
     };
     let band_ink = th.faint().fg.unwrap_or(Color::DarkGray);
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut row_banded = false;
     let mut mi = 0;
     let mut bi = 0;
     for (i, c) in text.chars().enumerate() {
         while mi < marks.len() && marks[mi].0 == i {
+            if row_banded {
+                pad_band(&mut rows, width, band_ink);
+                row_banded = false;
+            }
             let spans = marks[mi].1.spans.clone();
             if rows.len() == 1 && rows[0].is_empty() {
                 rows[0] = spans;
@@ -1916,6 +1921,10 @@ fn viewer_lines(
             bi += 1;
         }
         if c == '\n' {
+            if row_banded {
+                pad_band(&mut rows, width, band_ink);
+                row_banded = false;
+            }
             rows.push(Vec::new());
             continue;
         }
@@ -1929,25 +1938,45 @@ fn viewer_lines(
             let tail = row.split_off(split_at);
             rows.push(tail);
         }
-        let inside = range.as_ref().is_none_or(|r| r.contains(&i));
+        // "Inside" only ever means *inside the viewed slice* — with no
+        // slice nothing is inside, so the bands apply to the whole
+        // plain reader too (`is_none_or` would say the opposite and
+        // quietly kill every band outside a slice view).
+        let inside = range.as_ref().is_some_and(|r| r.contains(&i));
         let style = match range.is_some() {
             false => th.text(),
             true if inside => th.value(),
             true => th.muted(),
         };
-        // Odd regions wear the band, so neighbouring nodes and gaps
-        // never share a background; the viewed slice keeps the plain
-        // page — its reading ink already carries it.
+        // Every second node wears the band so neighbouring nodes
+        // contrast; the viewed slice keeps the plain page — its reading
+        // ink already carries it.
         let banded = !inside && bands.get(bi).is_some_and(|(_, _, odd)| *odd);
         let style = if banded { style.bg(band_ink) } else { style };
         rows.last_mut()
             .expect("one open row")
             .push(Span::styled(c.to_string(), style));
+        row_banded = banded;
     }
-    if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
+    if row_banded {
+        pad_band(&mut rows, width, band_ink);
+    } else if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
         rows.pop();
     }
     rows.into_iter().map(Line::from).collect()
+}
+
+/// Extend the open row to the reading `width` with banded blanks, so a
+/// banded line reads as a block rather than a few tinted glyphs.
+fn pad_band(rows: &mut [Vec<Span<'static>>], width: usize, band_ink: Color) {
+    let row = rows.last_mut().expect("one open row");
+    if row.is_empty() {
+        return;
+    }
+    let missing = width.saturating_sub(row.len());
+    if missing > 0 {
+        row.push(Span::styled(" ".repeat(missing), Style::new().bg(band_ink)));
+    }
 }
 
 /// One marker rule per node, in document order (parents before their
@@ -1980,28 +2009,26 @@ fn marker_rules(
     out
 }
 
-/// The alternating background regions: every top-level node and every
-/// gap around and after it is a region, and the `odd` flag flips across
-/// each boundary so no two neighbours share a band.
+/// The background regions: every top-level node and every gap around
+/// and after it is a region; the `odd` flag marks every **second node**
+/// so neighbouring nodes contrast, while gaps always keep the plain
+/// page.
 fn band_regions(
     list: &[typetrainer_core::corpus::SliceNode],
     text_chars: usize,
 ) -> Vec<(usize, usize, bool)> {
     let mut out = Vec::new();
     let mut cursor = 0;
-    let mut odd = false;
-    for node in list {
+    for (k, node) in list.iter().enumerate() {
         if node.start > cursor {
-            out.push((cursor, node.start, odd));
-            odd = !odd;
+            out.push((cursor, node.start, false));
         }
         let end = node.start.saturating_add(node.len);
-        out.push((node.start, end.max(node.start), odd));
-        odd = !odd;
+        out.push((node.start, end.max(node.start), k % 2 == 1));
         cursor = cursor.max(end);
     }
     if cursor < text_chars {
-        out.push((cursor, text_chars, odd));
+        out.push((cursor, text_chars, false));
     }
     out
 }
