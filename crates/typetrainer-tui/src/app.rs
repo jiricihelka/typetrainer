@@ -128,7 +128,7 @@ pub enum Hit {
     Run(usize),
     /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
-    /// One of the sidebar's tab strip tabs (round 6): switch the list it
+    /// One of the sidebar's browser tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
     /// The run menu's item `n` while the menu is up.
@@ -158,8 +158,9 @@ pub enum SidebarTab {
 }
 
 impl SidebarTab {
-    /// The tab's word in the tab strip and the navigation bar (both
-    /// labels are seven columns wide, which the strip's hit-test uses).
+    /// The tab's word in the browser tab row and the navigation bar
+    /// (both labels are seven columns wide, which the row's hit-test
+    /// uses).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

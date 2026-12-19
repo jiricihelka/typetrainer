@@ -101,8 +101,9 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     the key map, which palette loaded); the stats tab draws the attempt log —
     a location line (`» stats > by type > …`) over the scoped EWPM with a
     clickable navigation bar (the tab, the step-down chain, then the page) at the foot,
-    a sidebar led by a clickable tab strip (by lang · by type, its
-    windowed list scrolling like the run list, rows colour-coded
+    a sidebar under a browser-tab row (by lang · by type, the active
+    tab notching the panel border above it, its windowed list scrolling
+    like the run list, rows colour-coded
     with the table's hues),
     a chart whose window is up to a year
     stretched down to the data's span while young (run dots only, its two
@@ -116,8 +117,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     region while open
     (`doc/stats-tab.md`) — and is the only tab
     that honours the mouse (`ui::stats_hit` shares its layout so a click
-    hits what was drawn — navigation-bar crumbs, the sidebar's tab
-    strip, sidebar rows, runs, menu items — and `ui::stats_wheel`
+    hits what was drawn — navigation-bar crumbs, the browser tabs above
+    the sidebar, sidebar rows, runs, menu items — and `ui::stats_wheel`
     scrolls whatever list the pointer is over);
     overlays (all tested via `TestBackend`).
 

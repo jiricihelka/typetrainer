@@ -46,8 +46,10 @@ option, never out of everything at once.
 
 ## Reading the screen
 
-- **The sidebar** (left): its first line is a **tab strip**, `▸ by lang
-  │ by type` — click a tab, or `Alt+←/→` (or plain `←/→`, `h`/`l`) to
+- **The sidebar** (left): its tabs ride the row *above* the panel,
+  like browser tabs — `▸ by lang   by type`, the active one bold over
+  the border's own grey, notching that border so the tab joins the pane
+  below it. Click a tab, or `Alt+←/→` (or plain `←/→`, `h`/`l`) to
   switch. The **by lang** tab lists `all` and one row per language
   (most-run first). The **by type** tab *steps down* the log: kinds
   first, `Alt+Enter` (or `o`, or a click) opens a kind and lists its
@@ -135,7 +137,7 @@ drawn behind them, and only the navigation bar at the bottom stays lit
 and clickable the whole time.
 
 The mouse is honoured only on this tab: clicks pick navigation-bar
-entries, the sidebar's tab strip, sidebar rows and runs (a run click
+entries, the browser tabs above the sidebar, sidebar rows and runs (a run click
 opens its menu), the menu's items answer clicks too; the wheel follows
 the pointer — over the sidebar it scrolls that list, otherwise the run
 list, the viewer or the menu; everywhere else clicks pass through to the

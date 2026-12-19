@@ -1,12 +1,13 @@
 # typetrainer — the stats sidebar tabs (plan improved-statistics, rounds
-# 5–6).
+# 5–7).
 #
 # A prose run (a stanza of The Tyger) and a code run (a timed run at the
 # head of a shell script) give the by-lang tab two languages and the
 # kinds below `by type` two rows of their own. The tape opens the stats
-# tab on the Lang tab, steps into by type with `l` — its strip on top,
-# the log's kinds below — menus the prose run, jumps to the text's page
-# via "text info" (which fills the chain: by type > poetry > en), and
+# tab on the Lang tab, steps into by type with `l` — its browser tabs on
+# the row above the sidebar, the log's kinds below — menus the prose
+# run, jumps to the text's page via "text info" (which fills the chain:
+# by type > poetry > en), and
 # ends on the full-screen slice view. The Alt chords that drive the
 # sidebar rows cannot be sent by VHS (see tools/README.md), so every
 # move here is a plain key the app binds literally.
@@ -53,13 +54,15 @@ Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# The Lang tab: its strip on the sidebar's first line (`▸ by lang │
-# by type`, the active tab marked), `all` and one row per language,
-# most-run first, the run counts flush in one right column.
+# The Lang tab: browser tabs ride the row above the sidebar (`▸ by lang
+#   by type`, the active one notching the border), `all` and one row
+# per language, most-run first, the run counts flush in one right
+# column.
 Screenshot "target/screenshots/14-lang.png"
 
-# `l` steps into by type — the strip's mark moves, the list shows the
-# log's kinds, and the language row is left behind (entering is clean).
+# `l` steps into by type — the mark moves with the tab, the list shows
+# the log's kinds, and the language row is left behind (entering is
+# clean).
 Type "l"
 Sleep 0.4s
 Screenshot "target/screenshots/14-types.png"

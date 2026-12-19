@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 7 in progress 2026-12-19 (M17); rounds 1–6 implemented, await owner review + merge
+Status: round 7 implemented 2026-12-19 (M17); rounds 1–7 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -750,7 +750,7 @@ keep their round-6 behaviour — only the strip's home moves.
 
 | # | milestone | status |
 |---|---|---|
-| 17 | browser tabs above the sidebar panel: tab row + border notch + right-aligned title, hit + wheel move; tests, docs, tape, gate | planned |
+| 17 | browser tabs above the sidebar panel: tab row + border notch + right-aligned title, hit + wheel move; tests, docs, tape, gate | implemented 2026-12-19 |
 
 **Design.**
 
