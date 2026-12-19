@@ -8,10 +8,10 @@
   "category": "tech-docs",
   "tags": ["http", "networking", "web"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":366},
-    {"name":"Paragraph 2","start":368,"len":576},
-    {"name":"Paragraph 3","start":946,"len":783},
-    {"name":"Paragraph 4","start":1731,"len":535},
-    {"name":"Paragraph 5","start":2268,"len":220}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":366},
+    {"name":"Paragraph 2","short":"P2","start":368,"len":576},
+    {"name":"Paragraph 3","short":"P3","start":946,"len":783},
+    {"name":"Paragraph 4","short":"P4","start":1731,"len":535},
+    {"name":"Paragraph 5","short":"P5","start":2268,"len":220}
   ]
 }

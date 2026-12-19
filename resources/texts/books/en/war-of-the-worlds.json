@@ -9,8 +9,8 @@
   "category": "books",
   "tags": ["novel", "excerpt", "science fiction"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":1331,"slices":[{"name":"Part 1","start":0,"len":422},{"name":"Part 2","start":423,"len":456},{"name":"Part 3","start":880,"len":451}]},
-    {"name":"Paragraph 2","start":1333,"len":617},
-    {"name":"Paragraph 3","start":1952,"len":473}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1331,"slices":[{"name":"Part 1","short":"P1","start":0,"len":422},{"name":"Part 2","short":"P2","start":423,"len":456},{"name":"Part 3","short":"P3","start":880,"len":451}]},
+    {"name":"Paragraph 2","short":"P2","start":1333,"len":617},
+    {"name":"Paragraph 3","short":"P3","start":1952,"len":473}
   ]
 }

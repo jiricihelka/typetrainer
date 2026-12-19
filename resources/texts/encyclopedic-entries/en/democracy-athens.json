@@ -8,11 +8,11 @@
   "category": "encyclopedic-entries",
   "tags": ["athens", "government", "antiquity"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":346},
-    {"name":"Paragraph 2","start":348,"len":501},
-    {"name":"Paragraph 3","start":851,"len":608},
-    {"name":"Paragraph 4","start":1461,"len":742},
-    {"name":"Paragraph 5","start":2205,"len":368},
-    {"name":"Paragraph 6","start":2575,"len":266}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":346},
+    {"name":"Paragraph 2","short":"P2","start":348,"len":501},
+    {"name":"Paragraph 3","short":"P3","start":851,"len":608},
+    {"name":"Paragraph 4","short":"P4","start":1461,"len":742},
+    {"name":"Paragraph 5","short":"P5","start":2205,"len":368},
+    {"name":"Paragraph 6","short":"P6","start":2575,"len":266}
   ]
 }

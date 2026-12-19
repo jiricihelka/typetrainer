@@ -9,6 +9,6 @@
   "category": "poetry",
   "tags": ["poem", "romantic", "sonnet"],
   "slices": [
-    {"name":"Stanza 1","start":0,"len":626}
+    {"name":"Stanza 1","short":"S1","start":0,"len":626}
   ]
 }

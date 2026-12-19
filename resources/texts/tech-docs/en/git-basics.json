@@ -8,10 +8,10 @@
   "category": "tech-docs",
   "tags": ["git", "tooling", "version control"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":265},
-    {"name":"Paragraph 2","start":267,"len":341},
-    {"name":"Paragraph 3","start":610,"len":473},
-    {"name":"Paragraph 4","start":1085,"len":600},
-    {"name":"Paragraph 5","start":1687,"len":538}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":265},
+    {"name":"Paragraph 2","short":"P2","start":267,"len":341},
+    {"name":"Paragraph 3","short":"P3","start":610,"len":473},
+    {"name":"Paragraph 4","short":"P4","start":1085,"len":600},
+    {"name":"Paragraph 5","short":"P5","start":1687,"len":538}
   ]
 }

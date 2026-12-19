@@ -8,10 +8,10 @@
   "category": "encyclopedic-entries",
   "tags": ["rome", "engineering", "empire"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":367},
-    {"name":"Paragraph 2","start":369,"len":615},
-    {"name":"Paragraph 3","start":986,"len":656},
-    {"name":"Paragraph 4","start":1644,"len":565},
-    {"name":"Paragraph 5","start":2211,"len":240}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":367},
+    {"name":"Paragraph 2","short":"P2","start":369,"len":615},
+    {"name":"Paragraph 3","short":"P3","start":986,"len":656},
+    {"name":"Paragraph 4","short":"P4","start":1644,"len":565},
+    {"name":"Paragraph 5","short":"P5","start":2211,"len":240}
   ]
 }

@@ -8,6 +8,6 @@
   "category": "songs",
   "tags": ["song", "synthwave"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":739}
+    {"name":"Verse 1","short":"V1","start":0,"len":739}
   ]
 }

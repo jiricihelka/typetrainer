@@ -9,8 +9,8 @@
   "category": "poetry",
   "tags": ["poem", "war", "sonnet"],
   "slices": [
-    {"name":"Stanza 1","start":0,"len":174},
-    {"name":"Stanza 2","start":176,"len":127},
-    {"name":"Stanza 3","start":305,"len":199}
+    {"name":"Stanza 1","short":"S1","start":0,"len":174},
+    {"name":"Stanza 2","short":"S2","start":176,"len":127},
+    {"name":"Stanza 3","short":"S3","start":305,"len":199}
   ]
 }

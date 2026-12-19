@@ -8,9 +8,9 @@
   "category": "recipes",
   "tags": ["cooking", "breakfast", "baking"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":268},
-    {"name":"Paragraph 2","start":270,"len":428},
-    {"name":"Paragraph 3","start":700,"len":511},
-    {"name":"Paragraph 4","start":1213,"len":230}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":268},
+    {"name":"Paragraph 2","short":"P2","start":270,"len":428},
+    {"name":"Paragraph 3","short":"P3","start":700,"len":511},
+    {"name":"Paragraph 4","short":"P4","start":1213,"len":230}
   ]
 }

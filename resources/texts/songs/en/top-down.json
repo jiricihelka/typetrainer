@@ -8,7 +8,7 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "explicit"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":1078},
-    {"name":"Verse 2","start":1080,"len":1217}
+    {"name":"Verse 1","short":"V1","start":0,"len":1078},
+    {"name":"Verse 2","short":"V2","start":1080,"len":1217}
   ]
 }

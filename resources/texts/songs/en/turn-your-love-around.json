@@ -8,15 +8,15 @@
   "category": "songs",
   "tags": ["song", "indie"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":123},
-    {"name":"Verse 2","start":125,"len":113},
-    {"name":"Verse 3","start":240,"len":75},
-    {"name":"Verse 4","start":317,"len":85},
-    {"name":"Verse 5","start":404,"len":103},
-    {"name":"Verse 6","start":509,"len":85},
-    {"name":"Chorus","start":596,"len":109},
-    {"name":"Verse 7","start":707,"len":143},
-    {"name":"Chorus","start":852,"len":109},
-    {"name":"Verse 8","start":963,"len":391}
+    {"name":"Verse 1","short":"V1","start":0,"len":123},
+    {"name":"Verse 2","short":"V2","start":125,"len":113},
+    {"name":"Verse 3","short":"V3","start":240,"len":75},
+    {"name":"Verse 4","short":"V4","start":317,"len":85},
+    {"name":"Verse 5","short":"V5","start":404,"len":103},
+    {"name":"Verse 6","short":"V6","start":509,"len":85},
+    {"name":"Chorus","short":"C","start":596,"len":109},
+    {"name":"Verse 7","short":"V7","start":707,"len":143},
+    {"name":"Chorus","short":"C","start":852,"len":109},
+    {"name":"Verse 8","short":"V8","start":963,"len":391}
   ]
 }

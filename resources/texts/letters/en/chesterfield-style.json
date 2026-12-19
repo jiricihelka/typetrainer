@@ -9,9 +9,9 @@
   "category": "letters",
   "tags": ["letter", "advice", "style"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":256},
-    {"name":"Paragraph 2","start":258,"len":1245},
-    {"name":"Paragraph 3","start":1505,"len":816},
-    {"name":"Paragraph 4","start":2323,"len":547}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":256},
+    {"name":"Paragraph 2","short":"P2","start":258,"len":1245},
+    {"name":"Paragraph 3","short":"P3","start":1505,"len":816},
+    {"name":"Paragraph 4","short":"P4","start":2323,"len":547}
   ]
 }

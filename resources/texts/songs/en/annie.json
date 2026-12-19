@@ -8,14 +8,14 @@
   "category": "songs",
   "tags": ["song", "indie-folk"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":704},
-    {"name":"Verse 2","start":706,"len":173},
-    {"name":"Verse 3","start":881,"len":506},
-    {"name":"Verse 4","start":1389,"len":159},
-    {"name":"Verse 5","start":1550,"len":737},
-    {"name":"Verse 6","start":2289,"len":196},
-    {"name":"Verse 7","start":2487,"len":188},
-    {"name":"Verse 8","start":2677,"len":863},
-    {"name":"Verse 9","start":3542,"len":163}
+    {"name":"Verse 1","short":"V1","start":0,"len":704},
+    {"name":"Verse 2","short":"V2","start":706,"len":173},
+    {"name":"Verse 3","short":"V3","start":881,"len":506},
+    {"name":"Verse 4","short":"V4","start":1389,"len":159},
+    {"name":"Verse 5","short":"V5","start":1550,"len":737},
+    {"name":"Verse 6","short":"V6","start":2289,"len":196},
+    {"name":"Verse 7","short":"V7","start":2487,"len":188},
+    {"name":"Verse 8","short":"V8","start":2677,"len":863},
+    {"name":"Verse 9","short":"V9","start":3542,"len":163}
   ]
 }

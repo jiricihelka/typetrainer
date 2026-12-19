@@ -9,8 +9,8 @@
   "category": "books",
   "tags": ["novel", "excerpt", "humor", "dialect"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":556},
-    {"name":"Paragraph 2","start":558,"len":892,"slices":[{"name":"Part 1","start":558,"len":391},{"name":"Part 2","start":950,"len":500}]},
-    {"name":"Paragraph 3","start":1452,"len":755,"slices":[{"name":"Part 1 (2)","start":1452,"len":356},{"name":"Part 2 (2)","start":1809,"len":398}]}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":556},
+    {"name":"Paragraph 2","short":"P2","start":558,"len":892,"slices":[{"name":"Part 1","short":"P1","start":558,"len":391},{"name":"Part 2","short":"P2","start":950,"len":500}]},
+    {"name":"Paragraph 3","short":"P3","start":1452,"len":755,"slices":[{"name":"Part 1 (2)","short":"P1 (2)","start":1452,"len":356},{"name":"Part 2 (2)","short":"P2 (2)","start":1809,"len":398}]}
   ]
 }

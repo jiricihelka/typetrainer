@@ -8,7 +8,7 @@
   "category": "songs",
   "tags": ["song", "electronic"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":54},
-    {"name":"Verse 2","start":56,"len":732}
+    {"name":"Verse 1","short":"V1","start":0,"len":54},
+    {"name":"Verse 2","short":"V2","start":56,"len":732}
   ]
 }

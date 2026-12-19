@@ -8,9 +8,9 @@
   "category": "recipes",
   "tags": ["cooking", "dressing", "salad"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":350},
-    {"name":"Paragraph 2","start":352,"len":535},
-    {"name":"Paragraph 3","start":889,"len":370},
-    {"name":"Paragraph 4","start":1261,"len":527}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":350},
+    {"name":"Paragraph 2","short":"P2","start":352,"len":535},
+    {"name":"Paragraph 3","short":"P3","start":889,"len":370},
+    {"name":"Paragraph 4","short":"P4","start":1261,"len":527}
   ]
 }

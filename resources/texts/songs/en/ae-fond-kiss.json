@@ -9,8 +9,8 @@
   "category": "songs",
   "tags": ["song", "scots", "love"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":294},
-    {"name":"Verse 2","start":296,"len":257},
-    {"name":"Verse 3","start":555,"len":294}
+    {"name":"Verse 1","short":"V1","start":0,"len":294},
+    {"name":"Verse 2","short":"V2","start":296,"len":257},
+    {"name":"Verse 3","short":"V3","start":555,"len":294}
   ]
 }

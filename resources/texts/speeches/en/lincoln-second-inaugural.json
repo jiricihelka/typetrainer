@@ -9,11 +9,11 @@
   "category": "speeches",
   "tags": ["speech", "civil war", "oratory"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":772},
-    {"name":"Paragraph 2","start":774,"len":586},
-    {"name":"Paragraph 3","start":1362,"len":490},
-    {"name":"Paragraph 4","start":1854,"len":658},
-    {"name":"Paragraph 5","start":2514,"len":1063},
-    {"name":"Paragraph 6","start":3579,"len":376}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":772},
+    {"name":"Paragraph 2","short":"P2","start":774,"len":586},
+    {"name":"Paragraph 3","short":"P3","start":1362,"len":490},
+    {"name":"Paragraph 4","short":"P4","start":1854,"len":658},
+    {"name":"Paragraph 5","short":"P5","start":2514,"len":1063},
+    {"name":"Paragraph 6","short":"P6","start":3579,"len":376}
   ]
 }

@@ -8,9 +8,9 @@
   "category": "songs",
   "tags": ["song", "indie-folk"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":81},
-    {"name":"Verse 2","start":83,"len":189},
-    {"name":"Verse 3","start":274,"len":124},
-    {"name":"Verse 4","start":400,"len":95}
+    {"name":"Verse 1","short":"V1","start":0,"len":81},
+    {"name":"Verse 2","short":"V2","start":83,"len":189},
+    {"name":"Verse 3","short":"V3","start":274,"len":124},
+    {"name":"Verse 4","short":"V4","start":400,"len":95}
   ]
 }

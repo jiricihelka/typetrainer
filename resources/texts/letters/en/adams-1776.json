@@ -9,8 +9,8 @@
   "category": "letters",
   "tags": ["letter", "revolution", "early republic"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":26},
-    {"name":"Paragraph 2","start":28,"len":558},
-    {"name":"Paragraph 3","start":588,"len":600}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":26},
+    {"name":"Paragraph 2","short":"P2","start":28,"len":558},
+    {"name":"Paragraph 3","short":"P3","start":588,"len":600}
   ]
 }

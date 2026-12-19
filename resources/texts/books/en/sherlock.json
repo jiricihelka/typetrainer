@@ -9,7 +9,7 @@
   "category": "books",
   "tags": ["short story", "excerpt"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":165},
-    {"name":"Paragraph 2","start":167,"len":398}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":165},
+    {"name":"Paragraph 2","short":"P2","start":167,"len":398}
   ]
 }

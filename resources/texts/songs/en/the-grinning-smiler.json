@@ -8,13 +8,13 @@
   "category": "songs",
   "tags": ["song", "electronic"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":219},
-    {"name":"Verse 2","start":221,"len":254},
-    {"name":"Verse 3","start":477,"len":204},
-    {"name":"Verse 4","start":683,"len":114},
-    {"name":"Verse 5","start":799,"len":309},
-    {"name":"Verse 6","start":1110,"len":202},
-    {"name":"Verse 7","start":1314,"len":58},
-    {"name":"Verse 8","start":1374,"len":8}
+    {"name":"Verse 1","short":"V1","start":0,"len":219},
+    {"name":"Verse 2","short":"V2","start":221,"len":254},
+    {"name":"Verse 3","short":"V3","start":477,"len":204},
+    {"name":"Verse 4","short":"V4","start":683,"len":114},
+    {"name":"Verse 5","short":"V5","start":799,"len":309},
+    {"name":"Verse 6","short":"V6","start":1110,"len":202},
+    {"name":"Verse 7","short":"V7","start":1314,"len":58},
+    {"name":"Verse 8","short":"V8","start":1374,"len":8}
   ]
 }

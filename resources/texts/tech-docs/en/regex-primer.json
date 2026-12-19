@@ -8,11 +8,11 @@
   "category": "tech-docs",
   "tags": ["regex", "patterns", "text"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":131},
-    {"name":"Paragraph 2","start":133,"len":494},
-    {"name":"Paragraph 3","start":629,"len":312},
-    {"name":"Paragraph 4","start":943,"len":531},
-    {"name":"Paragraph 5","start":1476,"len":517},
-    {"name":"Paragraph 6","start":1995,"len":445}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":131},
+    {"name":"Paragraph 2","short":"P2","start":133,"len":494},
+    {"name":"Paragraph 3","short":"P3","start":629,"len":312},
+    {"name":"Paragraph 4","short":"P4","start":943,"len":531},
+    {"name":"Paragraph 5","short":"P5","start":1476,"len":517},
+    {"name":"Paragraph 6","short":"P6","start":1995,"len":445}
   ]
 }

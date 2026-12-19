@@ -9,9 +9,9 @@
   "category": "books",
   "tags": ["novel", "excerpt", "adventure", "whale"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":1113,"slices":[{"name":"Part 1","start":0,"len":305},{"name":"Part 2","start":306,"len":495},{"name":"Part 3","start":802,"len":311}]},
-    {"name":"Paragraph 2","start":1115,"len":389},
-    {"name":"Paragraph 3","start":1506,"len":667},
-    {"name":"Paragraph 4","start":2175,"len":598}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1113,"slices":[{"name":"Part 1","short":"P1","start":0,"len":305},{"name":"Part 2","short":"P2","start":306,"len":495},{"name":"Part 3","short":"P3","start":802,"len":311}]},
+    {"name":"Paragraph 2","short":"P2","start":1115,"len":389},
+    {"name":"Paragraph 3","short":"P3","start":1506,"len":667},
+    {"name":"Paragraph 4","short":"P4","start":2175,"len":598}
   ]
 }

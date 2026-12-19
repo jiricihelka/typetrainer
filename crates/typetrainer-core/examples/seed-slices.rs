@@ -11,16 +11,22 @@
 //! paragraphs split at sentence boundaries into parts — and names follow
 //! category heuristics (`Verse N` / `Chorus` for songs with
 //! repeated-stanza detection, `Stanza N` for poems, `Paragraph N` for
-//! prose, the leading banner comment for code). The hand pass then
-//! edits **names**, never numbers: re-running with `--force` rewrites
-//! the `"slices"` block of every sidecar, so hand names are only safe
-//! once committed. Sidecars keep their own formatting: the block is
-//! appended as one indented entry, the last key of the object.
+//! prose, the leading banner comment for code). Every node also gets a
+//! **short** label (plan `named-slices` M6): structural names compress
+//! (`Verse 3` → `V3`, `Chorus 2` → `C2`, `Part 4` → `P4`), anything else
+//! keeps its name or a word-boundary cut of it. The hand pass then
+//! edits **names** (and their shorts), never numbers: re-running with
+//! `--force` rewrites the `"slices"` block of every sidecar, so hand
+//! names are only safe once committed. Sidecars keep their own
+//! formatting: the block is appended as one indented entry, the last
+//! key of the object.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use typetrainer_core::corpus::MAX_SLICE_SHORT;
 
 /// Chars a book paragraph may span before it is cut into parts, and the
 /// part size the cut aims at. Time-trial bands and whole budgets settle
@@ -170,8 +176,9 @@ impl Node {
             } => (name.as_str(), *start, *len),
         };
         let base = format!(
-            "{{\"name\":{},\"start\":{start},\"len\":{len}",
-            serde_json::Value::from(name)
+            "{{\"name\":{},\"short\":{},\"start\":{start},\"len\":{len}",
+            serde_json::Value::from(name),
+            serde_json::Value::from(short_for(name).as_str())
         );
         match self {
             Self::Leaf { .. } => format!("{base}}}"),
@@ -180,6 +187,50 @@ impl Node {
                 format!("{base},\"slices\":[{}]}}", inner.join(","))
             }
         }
+    }
+}
+
+/// The `short` label of a name (plan `named-slices` M6): structural
+/// names compress — `Verse 3` → `V3`, `Chorus` → `C`, `Stanza 2` → `S2`,
+/// `Part 4` and `Paragraph 4` → `P4`; anything else keeps its name when
+/// it fits [`MAX_SLICE_SHORT`], else its leading words within the cap.
+/// Equal names always shorten equally.
+fn short_for(name: &str) -> String {
+    for (word, letter) in [
+        ("Paragraph ", "P"),
+        ("Stanza ", "S"),
+        ("Verse ", "V"),
+        ("Chorus", "C"),
+        ("Part ", "P"),
+    ] {
+        if let Some(rest) = name.strip_prefix(word) {
+            return format!("{letter}{}", rest.trim_start());
+        }
+    }
+    fit(name)
+}
+
+/// `name` when it fits [`MAX_SLICE_SHORT`], else its leading whole
+/// words within the cap — an unbreakable first word is cut at the cap.
+fn fit(name: &str) -> String {
+    if name.chars().count() <= MAX_SLICE_SHORT {
+        return name.to_owned();
+    }
+    let mut out = String::new();
+    for word in name.split_whitespace() {
+        let joined = out.chars().count() + usize::from(!out.is_empty()) + word.chars().count();
+        if joined > MAX_SLICE_SHORT {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    if out.is_empty() {
+        name.chars().take(MAX_SLICE_SHORT).collect()
+    } else {
+        out
     }
 }
 

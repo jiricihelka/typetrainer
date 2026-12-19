@@ -8,10 +8,10 @@
   "category": "songs",
   "tags": ["song", "indie-rock"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":135},
-    {"name":"Verse 2","start":137,"len":143},
-    {"name":"Verse 3","start":282,"len":129},
-    {"name":"Verse 4","start":413,"len":67},
-    {"name":"Verse 5","start":482,"len":201}
+    {"name":"Verse 1","short":"V1","start":0,"len":135},
+    {"name":"Verse 2","short":"V2","start":137,"len":143},
+    {"name":"Verse 3","short":"V3","start":282,"len":129},
+    {"name":"Verse 4","short":"V4","start":413,"len":67},
+    {"name":"Verse 5","short":"V5","start":482,"len":201}
   ]
 }

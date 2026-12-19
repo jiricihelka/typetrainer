@@ -9,11 +9,11 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "internet-culture", "explicit"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":871},
-    {"name":"Chorus","start":873,"len":158},
-    {"name":"Verse 2","start":1033,"len":1391},
-    {"name":"Chorus","start":2426,"len":158},
-    {"name":"Verse 3","start":2586,"len":951},
-    {"name":"Verse 4","start":3539,"len":255}
+    {"name":"Verse 1","short":"V1","start":0,"len":871},
+    {"name":"Chorus","short":"C","start":873,"len":158},
+    {"name":"Verse 2","short":"V2","start":1033,"len":1391},
+    {"name":"Chorus","short":"C","start":2426,"len":158},
+    {"name":"Verse 3","short":"V3","start":2586,"len":951},
+    {"name":"Verse 4","short":"V4","start":3539,"len":255}
   ]
 }

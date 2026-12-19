@@ -8,6 +8,6 @@
   "category": "songs",
   "tags": ["song", "dream-pop"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":870}
+    {"name":"Verse 1","short":"V1","start":0,"len":870}
   ]
 }

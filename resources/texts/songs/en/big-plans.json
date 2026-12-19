@@ -9,14 +9,14 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "motivation"],
   "slices": [
-    {"name":"Chorus","start":0,"len":135},
-    {"name":"Verse 1","start":137,"len":203},
-    {"name":"Chorus","start":342,"len":135},
-    {"name":"Verse 2","start":479,"len":662},
-    {"name":"Chorus","start":1143,"len":135},
-    {"name":"Verse 3","start":1280,"len":181},
-    {"name":"Chorus","start":1463,"len":135},
-    {"name":"Verse 4","start":1600,"len":652},
-    {"name":"Chorus","start":2254,"len":135}
+    {"name":"Chorus","short":"C","start":0,"len":135},
+    {"name":"Verse 1","short":"V1","start":137,"len":203},
+    {"name":"Chorus","short":"C","start":342,"len":135},
+    {"name":"Verse 2","short":"V2","start":479,"len":662},
+    {"name":"Chorus","short":"C","start":1143,"len":135},
+    {"name":"Verse 3","short":"V3","start":1280,"len":181},
+    {"name":"Chorus","short":"C","start":1463,"len":135},
+    {"name":"Verse 4","short":"V4","start":1600,"len":652},
+    {"name":"Chorus","short":"C","start":2254,"len":135}
   ]
 }

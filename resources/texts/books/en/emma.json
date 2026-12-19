@@ -9,11 +9,11 @@
   "category": "books",
   "tags": ["novel", "excerpt", "comedy of manners"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":239},
-    {"name":"Paragraph 2","start":241,"len":410},
-    {"name":"Paragraph 3","start":653,"len":593},
-    {"name":"Paragraph 4","start":1248,"len":343},
-    {"name":"Paragraph 5","start":1593,"len":550},
-    {"name":"Paragraph 6","start":2145,"len":1306,"slices":[{"name":"Part 1","start":2145,"len":400},{"name":"Part 2","start":2546,"len":534},{"name":"Part 3","start":3081,"len":370}]}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":239},
+    {"name":"Paragraph 2","short":"P2","start":241,"len":410},
+    {"name":"Paragraph 3","short":"P3","start":653,"len":593},
+    {"name":"Paragraph 4","short":"P4","start":1248,"len":343},
+    {"name":"Paragraph 5","short":"P5","start":1593,"len":550},
+    {"name":"Paragraph 6","short":"P6","start":2145,"len":1306,"slices":[{"name":"Part 1","short":"P1","start":2145,"len":400},{"name":"Part 2","short":"P2","start":2546,"len":534},{"name":"Part 3","short":"P3","start":3081,"len":370}]}
   ]
 }

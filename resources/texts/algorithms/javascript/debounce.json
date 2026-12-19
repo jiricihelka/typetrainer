@@ -8,12 +8,12 @@
   "category": "algorithms",
   "tags": ["async", "events"],
   "slices": [
-    {"name":"Header comment","start":0,"len":252},
-    {"name":"debounce: setup","start":254,"len":54},
-    {"name":"The debounced wrapper","start":312,"len":329},
-    {"name":"cancel()","start":645,"len":185},
-    {"name":"Return the wrapper","start":834,"len":19},
-    {"name":"Usage example","start":855,"len":197},
-    {"name":"Export","start":1054,"len":26}
+    {"name":"Header comment","short":"header","start":0,"len":252},
+    {"name":"debounce: setup","short":"setup","start":254,"len":54},
+    {"name":"The debounced wrapper","short":"wrapper","start":312,"len":329},
+    {"name":"cancel()","short":"cancel","start":645,"len":185},
+    {"name":"Return the wrapper","short":"return","start":834,"len":19},
+    {"name":"Usage example","short":"usage","start":855,"len":197},
+    {"name":"Export","short":"export","start":1054,"len":26}
   ]
 }

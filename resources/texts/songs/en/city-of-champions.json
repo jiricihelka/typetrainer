@@ -9,6 +9,6 @@
   "category": "songs",
   "tags": ["song", "hip-hop", "pittsburgh", "explicit"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":2217}
+    {"name":"Verse 1","short":"V1","start":0,"len":2217}
   ]
 }

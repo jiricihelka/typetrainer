@@ -255,12 +255,25 @@ fn every_seed_text_ships_a_named_slice_tree() {
                 "{id}: slice `{}` pads or cuts nothing",
                 node.name
             );
-            if let Some(before) = by_name.insert(node.name.as_str(), normal(&seg))
-                && before != normal(&seg)
+            let short = node
+                .short
+                .as_deref()
+                .unwrap_or_else(|| panic!("{id}: slice `{}` ships no short label", node.name));
+            assert!(
+                !short.trim().is_empty()
+                    && short == short.trim()
+                    && short.chars().count() <= typetrainer_core::corpus::MAX_SLICE_SHORT,
+                "{id}: slice `{}` carries a bad short label `{short}`",
+                node.name
+            );
+            let fact = (normal(&seg), short.to_owned());
+            if let Some(before) = by_name.insert(node.name.as_str(), fact)
+                && before != (normal(&seg), short.to_owned())
             {
                 panic!(
-                    "{id}: two siblings named `{}` cut different text — a name \
-                     repeats only for copies of the same refrain",
+                    "{id}: two siblings named `{}` cut different text or \
+                     short-label differently — a name repeats only for \
+                     copies of the same refrain",
                     node.name
                 );
             }

@@ -8,12 +8,12 @@
   "category": "songs",
   "tags": ["song", "folk", "explicit"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":179},
-    {"name":"Verse 2","start":181,"len":329},
-    {"name":"Verse 3","start":512,"len":373},
-    {"name":"Verse 4","start":887,"len":122},
-    {"name":"Verse 5","start":1011,"len":125},
-    {"name":"Verse 6","start":1138,"len":25},
-    {"name":"Verse 7","start":1165,"len":331}
+    {"name":"Verse 1","short":"V1","start":0,"len":179},
+    {"name":"Verse 2","short":"V2","start":181,"len":329},
+    {"name":"Verse 3","short":"V3","start":512,"len":373},
+    {"name":"Verse 4","short":"V4","start":887,"len":122},
+    {"name":"Verse 5","short":"V5","start":1011,"len":125},
+    {"name":"Verse 6","short":"V6","start":1138,"len":25},
+    {"name":"Verse 7","short":"V7","start":1165,"len":331}
   ]
 }

@@ -8,12 +8,12 @@
   "category": "songs",
   "tags": ["song", "hip-hop"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":13},
-    {"name":"Verse 2","start":15,"len":1070},
-    {"name":"Chorus","start":1087,"len":333},
-    {"name":"Verse 3","start":1422,"len":799},
-    {"name":"Chorus","start":2223,"len":333},
-    {"name":"Verse 4","start":2558,"len":965},
-    {"name":"Verse 5","start":3525,"len":8}
+    {"name":"Verse 1","short":"V1","start":0,"len":13},
+    {"name":"Verse 2","short":"V2","start":15,"len":1070},
+    {"name":"Chorus","short":"C","start":1087,"len":333},
+    {"name":"Verse 3","short":"V3","start":1422,"len":799},
+    {"name":"Chorus","short":"C","start":2223,"len":333},
+    {"name":"Verse 4","short":"V4","start":2558,"len":965},
+    {"name":"Verse 5","short":"V5","start":3525,"len":8}
   ]
 }

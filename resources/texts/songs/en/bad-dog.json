@@ -8,9 +8,9 @@
   "category": "songs",
   "tags": ["song", "punk", "explicit"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":389},
-    {"name":"Chorus","start":391,"len":468},
-    {"name":"Verse 2","start":861,"len":383},
-    {"name":"Chorus","start":1246,"len":468}
+    {"name":"Verse 1","short":"V1","start":0,"len":389},
+    {"name":"Chorus","short":"C","start":391,"len":468},
+    {"name":"Verse 2","short":"V2","start":861,"len":383},
+    {"name":"Chorus","short":"C","start":1246,"len":468}
   ]
 }

@@ -9,9 +9,9 @@
   "category": "poetry",
   "tags": ["poem", "advice", "victorian"],
   "slices": [
-    {"name":"Stanza 1","start":0,"len":354},
-    {"name":"Stanza 2","start":356,"len":380},
-    {"name":"Stanza 3","start":738,"len":359},
-    {"name":"Stanza 4","start":1099,"len":369}
+    {"name":"Stanza 1","short":"S1","start":0,"len":354},
+    {"name":"Stanza 2","short":"S2","start":356,"len":380},
+    {"name":"Stanza 3","short":"S3","start":738,"len":359},
+    {"name":"Stanza 4","short":"S4","start":1099,"len":369}
   ]
 }

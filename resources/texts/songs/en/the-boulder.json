@@ -9,6 +9,6 @@
   "category": "songs",
   "tags": ["song", "folk", "protest"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":276}
+    {"name":"Verse 1","short":"V1","start":0,"len":276}
   ]
 }

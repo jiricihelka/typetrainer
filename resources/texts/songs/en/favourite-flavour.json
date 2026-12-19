@@ -8,13 +8,13 @@
   "category": "songs",
   "tags": ["song", "indie"],
   "slices": [
-    {"name":"Verse 1","start":0,"len":61},
-    {"name":"Chorus","start":63,"len":137},
-    {"name":"Chorus 2","start":202,"len":239},
-    {"name":"Verse 2","start":443,"len":59},
-    {"name":"Chorus","start":504,"len":137},
-    {"name":"Chorus 2","start":643,"len":239},
-    {"name":"Verse 3","start":884,"len":121},
-    {"name":"Chorus 2","start":1007,"len":239}
+    {"name":"Verse 1","short":"V1","start":0,"len":61},
+    {"name":"Chorus","short":"C","start":63,"len":137},
+    {"name":"Chorus 2","short":"C2","start":202,"len":239},
+    {"name":"Verse 2","short":"V2","start":443,"len":59},
+    {"name":"Chorus","short":"C","start":504,"len":137},
+    {"name":"Chorus 2","short":"C2","start":643,"len":239},
+    {"name":"Verse 3","short":"V3","start":884,"len":121},
+    {"name":"Chorus 2","short":"C2","start":1007,"len":239}
   ]
 }

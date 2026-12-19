@@ -9,7 +9,7 @@
   "category": "speeches",
   "tags": ["speech", "oratory", "revolution"],
   "slices": [
-    {"name":"Paragraph 1","start":0,"len":1359},
-    {"name":"Paragraph 2","start":1361,"len":545}
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1359},
+    {"name":"Paragraph 2","short":"P2","start":1361,"len":545}
   ]
 }
