@@ -6,12 +6,12 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::{corpus_with, replay_of, scope_of, stored_attempt};
-use crate::app::{App, Overlay, Screen};
+use crate::app::{App, Overlay, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -37,6 +37,13 @@ fn type_all(app: &mut App, text: &str) {
     for c in text.chars() {
         app.on_key(KeyCode::Char(c).into());
     }
+}
+
+/// An `Alt` chord — the sidebar's tab and row keys (plan round 5).
+fn alt_key(code: KeyCode) -> KeyEvent {
+    let mut key = KeyEvent::from(code);
+    key.modifiers = KeyModifiers::ALT;
+    key
 }
 
 /// Render `app` into a fixed buffer and return all cell symbols as text.
@@ -596,8 +603,8 @@ fn help_tab_is_the_manual_and_opens_from_config() {
         "the replay keys are in the manual:\n{screen}"
     );
     assert!(
-        screen.contains("esc pops one layer"),
-        "the drill-down rules are in the manual:\n{screen}"
+        screen.contains("alt←/→ sidebar tabs"),
+        "the sidebar-tab keys are in the manual:\n{screen}"
     );
     assert!(screen.contains("--texts"), "text sources listed:\n{screen}");
     assert!(
@@ -847,21 +854,16 @@ fn stats_tab_shows_the_headline_and_the_languages() {
     let screen = render(&app);
     assert!(screen.contains("EWPM"), "headline:\n{screen}");
     assert!(
-        screen.contains("» All runs"),
-        "the location bar starts at the root:\n{screen}"
+        screen.contains("» stats > by lang"),
+        "the location bar starts at the lang tab:\n{screen}"
     );
     assert!(
         screen.contains("· 32 runs"),
         "the stats line counts the scope:\n{screen}"
     );
-    assert!(screen.contains("languages"), "{screen}");
     assert!(
         screen.contains("▸ all"),
         "the whole log is the selected first row:\n{screen}"
-    );
-    assert!(
-        screen.contains("texts ▸"),
-        "the way into the drill-down:\n{screen}"
     );
     assert!(
         screen.contains("cs") && screen.contains("en"),
@@ -878,31 +880,41 @@ fn stats_tab_shows_the_headline_and_the_languages() {
 #[test]
 fn stats_tab_keys_walk_the_language_and_the_runs() {
     let mut app = stats_app();
-    // The selector lists languages most-run first: the fixture is all
-    // English but one Czech run.
-    app.on_key(KeyCode::Right.into());
+    // The Lang tab lists languages most-run first: the fixture is all
+    // English but one Czech run. `Alt+↑/↓` walk its rows (round 5).
+    app.on_key(alt_key(KeyCode::Down));
     assert_eq!(scope_of(&app), "en");
     let screen = render(&app);
     assert!(screen.contains("▸ en"), "the mark follows:\n{screen}");
-    app.on_key(KeyCode::Right.into());
+    app.on_key(alt_key(KeyCode::Down));
     assert_eq!(scope_of(&app), "cs", "the one-run language comes last");
-    app.on_key(KeyCode::Char('h').into());
-    assert_eq!(scope_of(&app), "en", "h/l are the arrows");
-    app.on_key(KeyCode::Char('h').into());
-    assert_eq!(scope_of(&app), "all");
-    app.on_key(KeyCode::PageDown.into());
-    assert_eq!(app.stats_selected, 10);
-    app.on_key(KeyCode::End.into());
-    assert_eq!(app.stats_selected, 31, "clamped to the last run");
-    app.on_key(KeyCode::Char('l').into());
+    app.on_key(alt_key(KeyCode::Up));
     assert_eq!(scope_of(&app), "en");
-    assert_eq!(app.stats_selected, 0, "a new language starts at its top");
+    app.on_key(KeyCode::PageDown.into());
+    assert_eq!(app.stats_selected, 10, "plain arrows walk the runs");
+    app.on_key(KeyCode::End.into());
+    assert_eq!(app.stats_selected, 30, "clamped to the last run");
+    app.on_key(KeyCode::Char('l').into());
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts, "`l` opens the tabs");
+    assert_eq!(scope_of(&app), "en", "scoped to the language it left");
+    assert_eq!(app.stats_selected, 0, "a new scope starts at its top");
+    app.on_key(alt_key(KeyCode::Down));
+    assert_eq!(scope_of(&app), "t", "the tab's rows are its texts");
+    app.on_key(alt_key(KeyCode::Up));
+    assert_eq!(scope_of(&app), "en");
     app.on_key(KeyCode::Down.into());
     assert_eq!(app.stats_selected, 1, "the run highlight walks the list");
-    app.on_key(KeyCode::Right.into());
-    assert_eq!(scope_of(&app), "cs", "the language with its one run");
-    app.on_key(KeyCode::Down.into());
-    assert_eq!(app.stats_selected, 0, "and one run cannot be overshot");
+    app.on_key(KeyCode::Char('h').into());
+    assert_eq!(scope_of(&app), "all", "`h` releases the scope first");
+    app.on_key(KeyCode::Char('h').into());
+    assert_eq!(
+        app.sidebar_tab,
+        SidebarTab::Lang,
+        "and steps back to the lang tab"
+    );
+    assert_eq!(scope_of(&app), "en");
+    app.on_key(KeyCode::Esc.into());
+    assert_eq!(scope_of(&app), "all", "esc steps to `all`");
     app.on_key(KeyCode::Esc.into());
     assert_eq!(app.screen, Screen::Practice, "esc is back to typing");
 }
@@ -995,14 +1007,16 @@ fn stats_tab_on_an_empty_log_is_friendly() {
     assert!(screen.contains("EWPM —"), "no runs, no number:\n{screen}");
     app.on_key(KeyCode::End.into());
     assert_eq!(app.stats_selected, 0, "nothing to select");
-    app.on_key(KeyCode::Right.into());
+    app.on_key(alt_key(KeyCode::Down));
     assert_eq!(
         scope_of(&app),
-        "texts",
-        "a fresh log still offers the tree row"
+        "all",
+        "a fresh log has only the `all` row to stand on"
     );
-    app.on_key(KeyCode::Right.into());
-    assert_eq!(scope_of(&app), "all", "and the two rows wrap");
+    app.on_key(KeyCode::Char('l').into());
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts, "the tabs still work");
+    app.on_key(KeyCode::Char('h').into());
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "and step back");
 }
 
 #[test]
@@ -1379,6 +1393,149 @@ fn the_runs_columns_wear_quiet_colour_accents() {
 }
 
 #[test]
+fn the_runs_table_wears_the_short_names() {
+    let mut app = stats_app();
+    let now = 2_000_000_000;
+    app.attempts.push(stored_attempt(
+        "code/javascript/destructuring",
+        now + 1,
+        55.0,
+        Vec::new(),
+    ));
+    app.attempts.push(stored_attempt(
+        "algorithms/python/quicksort",
+        now + 2,
+        50.0,
+        Vec::new(),
+    ));
+    app.attempts.push(stored_attempt(
+        "encyclopedic/en/heyoka",
+        now + 3,
+        48.0,
+        Vec::new(),
+    ));
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    for alias in [" js ", " py ", "algo ", "wiki "] {
+        assert!(screen.contains(alias), "the short name {alias}:\n{screen}");
+    }
+    for full in ["javascript", "python", "algorithms", "encyclopedic"] {
+        assert!(
+            !screen.contains(full),
+            "{full} fits through its alias, never clipped:\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn the_sidebar_rows_wear_the_runs_table_hues() {
+    let mut app = stats_app();
+    app.theme = Theme::at(Depth::Truecolour);
+    let buf = buffer(&app, 100, 26);
+    // The sidebar lists from y 6: the `all` row under the accent, the
+    // languages in the table's tag sage (round 5), counts quiet grey.
+    assert_eq!(fg(&buf, 3, 6), app.theme.accent().fg, "the `all` row");
+    assert_eq!(fg(&buf, 3, 7), app.theme.table_tag().fg, "a language row");
+    assert_eq!(fg(&buf, 38, 6), app.theme.muted().fg, "the counts");
+    // The text page: the text row in plain ink, its slices in rose.
+    app.nav.push(Layer::Text {
+        id: "books/en/t".to_owned(),
+        entry: 0,
+    });
+    let buf = buffer(&app, 100, 26);
+    assert_eq!(fg(&buf, 3, 6), app.theme.text().fg, "the text row");
+    assert_eq!(fg(&buf, 3, 7), app.theme.table_slice().fg, "a slice row");
+}
+
+#[test]
+fn the_run_menu_wears_the_runs_table_hues() {
+    let mut app = stats_app();
+    app.theme = Theme::at(Depth::Truecolour);
+    app.on_key(KeyCode::Enter.into());
+    let buf = buffer(&app, 100, 26);
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    let right = stats_layout(shell_rows(area)[1]).right;
+    let menu = menu_rect(right).inner(ratatui::layout::Margin::new(1, 1));
+    // The actions that watch the run wear the tag sage; the two info
+    // jumps the date blue — the colour of the run's own line.
+    assert_eq!(fg(&buf, menu.x + 2, menu.y), app.theme.table_tag().fg);
+    assert_eq!(
+        fg(&buf, menu.x + 2, menu.y + 1),
+        app.theme.table_date().fg,
+        "text info"
+    );
+    assert_eq!(
+        fg(&buf, menu.x + 2, menu.y + 2),
+        app.theme.table_date().fg,
+        "slice info"
+    );
+    assert_eq!(
+        fg(&buf, menu.x + 2, menu.y + 3),
+        app.theme.table_tag().fg,
+        "show text"
+    );
+    assert_eq!(
+        fg(&buf, menu.x + 2, menu.y + 4),
+        app.theme.table_tag().fg,
+        "show slice"
+    );
+}
+
+#[test]
+fn the_year_chart_keeps_its_plot_where_it_was() {
+    // Round 5, owner: "the graph should always show in the same place,
+    // not dependant if the WPM is 2 or 3 digit". Same runs, same times,
+    // only the peak changes — the leftmost dot must not slide a column.
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    let chart = stats_layout(shell_rows(area)[1]).chart;
+    let plot_left = |peak: f64| {
+        let mut app = stats_app();
+        for attempt in &mut app.attempts {
+            attempt.wpm = peak;
+        }
+        let buf = buffer(&app, 100, 26);
+        (chart.x + 1..chart.right() - 1)
+            .find(|&x| {
+                (chart.y + 1..chart.bottom() - 1).any(|y| {
+                    buf[(x, y)]
+                        .symbol()
+                        .chars()
+                        .next()
+                        .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+                })
+            })
+            .expect("the window's dots are drawn")
+    };
+    let two_digits = plot_left(42.0);
+    let three_digits = plot_left(442.0);
+    assert_eq!(
+        two_digits, three_digits,
+        "the axis labels keep their width whatever the peak says"
+    );
+}
+
+#[test]
+fn the_replay_fills_the_screen_above_the_navbar() {
+    let mut app = stats_app();
+    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // the menu's first item: replay
+    let buf = buffer(&app, 100, 26);
+    let screen = lines(&buf).join("\n");
+    assert!(
+        !screen.contains("EWPM"),
+        "the view owns the headline's rows too:\n{screen}"
+    );
+    assert!(
+        screen.contains("» by lang"),
+        "the navbar strip stays under it:\n{screen}"
+    );
+    assert_eq!(
+        buf[(0, 1)].symbol(),
+        "╭",
+        "its panel starts where the headline used to be:\n{screen}"
+    );
+}
+
+#[test]
 fn stats_run_list_scrolls_to_keep_the_highlight_visible() {
     let mut app = stats_app();
     let top = lines(&buffer(&app, 140, 26)).join("\n");
@@ -1414,8 +1571,8 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
         Hit::Nothing,
         "its leading arrow is not"
     );
-    assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Language(0));
-    assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Language(2));
+    assert_eq!(stats_hit(&app, area, (5, 6)), Hit::Selector(0));
+    assert_eq!(stats_hit(&app, area, (5, 8)), Hit::Selector(2));
     assert_eq!(stats_hit(&app, area, (45, 17)), Hit::Run(0));
     assert_eq!(stats_hit(&app, area, (45, 19)), Hit::Run(2));
     assert_eq!(
@@ -1529,78 +1686,84 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the metadata line names author, year, licence, kind and tags:\n{screen}"
     );
     assert!(
-        screen.contains("Show text"),
-        "the escape stack still names the view at the bottom:\n{screen}"
+        screen.contains("» by lang"),
+        "the navbar strip stays under the view:\n{screen}"
     );
-    // Round 4: the stats page is not drawn behind this view at all —
-    // nothing of it may peek through. The escape strip's root crumb is
-    // allowed to read "All runs"; the page's own pieces are not.
+    // Round 5: the view owns the whole empty part of the screen — head-
+    // line and body alike. Nothing of the stats page may peek through:
+    // no headline number, no selector, no runs heading.
+    assert!(
+        !screen.contains("EWPM"),
+        "the view covers the headline too:\n{screen}"
+    );
     assert!(
         !screen.contains("▸ all") && !screen.contains("date"),
         "no selector, no runs heading:\n{screen}"
     );
     assert_eq!(
         buf[(0, 5)].symbol(),
-        " ",
-        "the selector's corner is clean paper:\n{screen}"
+        "│",
+        "the view's own panel runs through the old selector's corner:\n{screen}"
     );
 }
 
 #[test]
 fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     let mut app = stats_app();
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Categories,
-        selected: 0,
+    app.sidebar_tab = SidebarTab::Texts;
+    app.nav.push(Layer::Text {
+        id: "books/en/t".to_owned(),
+        entry: 0,
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» stats > texts"),
+        screen.contains("» stats > texts > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» All runs > Texts"),
+        screen.contains("» texts > t"),
         "the bottom strip is the escape stack:\n{screen}"
     );
     assert!(
-        screen.contains(" texts "),
-        "the selector names what its column lists:\n{screen}"
+        screen.contains(" t · entries "),
+        "the sidebar titles the open page (the title clips to the panel):\n\
+         {screen}"
     );
     assert!(
-        screen.contains("books") && screen.contains("songs"),
-        "the category rows:\n{screen}"
+        screen.contains("▸ t") && screen.contains("0-11"),
+        "the page lists the text, then its slices:\n{screen}"
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (16, 24)),
+        stats_hit(&app, area, (11, 24)),
         Hit::Crumb(1),
         "the tail crumb is its own button"
     );
     app.on_hit(Hit::Crumb(0));
-    assert!(app.nav.is_empty(), "the root crumb pops the whole stack");
+    assert!(app.nav.is_empty(), "the tab crumb pops the whole stack");
+    assert_eq!(scope_of(&app), ALL_LANG, "and lands at the tab's root");
 }
 
 #[test]
-fn a_drilled_level_titles_its_selector_with_what_it_lists() {
+fn the_texts_tab_lists_the_scope_and_the_lang_tab_opens_it() {
     let mut app = stats_app();
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Categories,
-        selected: 0,
-    });
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Category {
-            c: "books".to_owned(),
-        },
-        selected: 0,
-    });
+    // `l` from the `all` row opens the Texts tab; scoping it is the
+    // lang tab's job, done here directly.
+    app.on_key(KeyEvent::from(KeyCode::Char('l')));
     let screen = render(&app);
     assert!(
-        screen.contains("books · languages"),
-        "the column lists the level below (the title clips to the panel):\n{screen}"
+        screen.contains(" texts "),
+        "the column is titled by its tab:\n{screen}"
+    );
+    app.stats_scope_lang = Some("en".to_owned());
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ en"),
+        "the scoped tab names its scope on the `all` row:\n{screen}"
     );
     assert!(
-        screen.contains("» All runs > Texts > books"),
-        "one crumb per layer:\n{screen}"
+        screen.contains(" u "),
+        "the scope's texts are listed below it:\n{screen}"
     );
 }
 

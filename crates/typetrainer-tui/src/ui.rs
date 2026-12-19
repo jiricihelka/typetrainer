@@ -14,6 +14,7 @@
 //! so the whole app is retuned from one file and stays legible on a terminal
 //! that only has the 16 ANSI colours.
 
+pub(crate) mod short;
 pub(crate) mod theme;
 
 use ratatui::Frame;
@@ -34,8 +35,9 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN};
 
 use crate::app::{
     ALL_LANG, App, DraftPanel, Hit, Layer, MENU_ITEMS, Overlay, Played, Replay, Screen,
-    SelectorRow, TreeLevel, YEAR_SECS,
+    SelectorRow, YEAR_SECS,
 };
+use crate::ui::short::{short_kind, short_lang};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -167,22 +169,14 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("enter", "open");
             hint("esc", "back to the list");
         }
-        Some(Layer::Tree { .. }) => {
-            hint("esc", "back up");
-            hint("←/→", "browse");
-            hint("↑/↓", "runs");
-            hint("enter", "run menu");
-            hint("o", "open row");
-            hint("?", "help");
-        }
-        None => {
-            // Shorter caps than the drilled layers: the root line has the
-            // most hints and the footer's right half must keep its space.
-            hint("esc", "back to typing");
-            hint("←/→", "language");
-            hint("↑/↓", "runs");
+        Some(Layer::Text { .. }) | None => {
+            // The two lists answer the same keys whether a text page is
+            // open or a sidebar tab is (round 5).
+            hint("esc", "back");
+            hint("alt←/→", "tabs");
+            hint("alt↑/↓", "rows");
             hint("enter", "menu");
-            hint("o", "open");
+            hint("o", "open row");
             hint("?", "help");
         }
     }
@@ -520,9 +514,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 35 rows: 33 content lines since the runs-table note joined the
-    // manual (round 4), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 35, area));
+    // 36 rows: 34 content lines since the sidebar-tab keys joined the
+    // manual (round 5), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 36, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -715,10 +709,13 @@ fn render_speed_chart(frame: &mut Frame, app: &App, area: Rect) {
     let y_max = (series.iter().copied().fold(avg, f64::max) * 1.1).max(10.0);
     let dim = app.theme.muted();
     let avg_line = app.theme.chart_avg();
+    // Fixed-width labels: the plot's left edge must not creep sideways
+    // while the run's peak grows from two digits to three. (`{:>4.0}` —
+    // a float under plain `{:>4}` keeps its decimals and outgrows four.)
     let y_labels = vec![
-        Span::raw("0"),
-        Span::raw(format!("{:.0}", y_max / 2.0)),
-        Span::raw(format!("{y_max:.0}")),
+        Span::raw(format!("{:>4.0}", 0.0)),
+        Span::raw(format!("{:>4.0}", y_max / 2.0)),
+        Span::raw(format!("{y_max:>4.0}")),
     ];
     // No dataset is named, so ratatui draws no legend (only named datasets
     // get a legend row) — and nothing floats over the plot, M1 finding 5.
@@ -909,13 +906,19 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     let rects = stats_layout(area);
     // The two full-body views (round 4, owner: "the show text page should
     // be a separate page … the old page should not peek through"): while
-    // one of them is on top the stats page is not drawn at all — the view
-    // owns the body, and only the escape strip stays under it, because it
-    // is how you leave.
+    // one is on top the stats page is not drawn at all. Round 5 stretched
+    // them over the headline too — "the replay and view window should
+    // cover the whole empty part of the screen", with only the escape
+    // strip (the navbar) left under them, because it is how you leave.
+    let view = Rect {
+        y: rects.headline.y,
+        height: rects.headline.height + rects.body.height,
+        ..rects.body
+    };
     match app.top_layer() {
         Some(Layer::Replay(replay)) => {
-            frame.render_widget(Clear, rects.body);
-            draw_replay(frame, app, replay, rects.body);
+            frame.render_widget(Clear, view);
+            draw_replay(frame, app, replay, view);
         }
         Some(Layer::Viewer {
             text_id,
@@ -924,7 +927,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             slice,
             scroll,
         }) => {
-            frame.render_widget(Clear, rects.body);
+            frame.render_widget(Clear, view);
             draw_viewer(
                 frame,
                 app,
@@ -933,7 +936,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
                 meta.as_ref(),
                 *slice,
                 *scroll,
-                rects.body,
+                view,
             );
         }
         _ => {
@@ -1108,11 +1111,17 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
                         if active { th.accent() } else { th.table_date() },
                     ),
                     Span::styled(
-                        format!("{:<LANG$} ", series::language_of(&attempt.text_id)),
+                        format!(
+                            "{:<LANG$} ",
+                            short_lang(series::language_of(&attempt.text_id))
+                        ),
                         th.table_tag(),
                     ),
                     Span::styled(
-                        format!("{:<KIND$} ", series::category_of(&attempt.text_id)),
+                        format!(
+                            "{:<KIND$} ",
+                            short_kind(series::category_of(&attempt.text_id))
+                        ),
                         th.table_tag(),
                     ),
                     Span::styled(
@@ -1156,8 +1165,8 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         Span::styled(
             format!(
                 " · {} · {} · {} / {} · {rate}×{} ",
-                series::language_of(&replay.text_id),
-                series::category_of(&replay.text_id),
+                short_lang(series::language_of(&replay.text_id)),
+                short_kind(series::category_of(&replay.text_id)),
                 crate::stamp::clock(replay.at()),
                 crate::stamp::clock(replay.duration()),
                 if replay.playing { "" } else { " · paused" }
@@ -1284,11 +1293,11 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
             Hit::MenuOutside
         }
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
-        Some(Layer::Tree { .. }) | None => {
+        Some(Layer::Text { .. }) | None => {
             if let Some(row) = row_in(rects.languages, at)
                 && row < app.selector_rows().len()
             {
-                return Hit::Language(row);
+                return Hit::Selector(row);
             }
             if let Some(row) = row_in(rects.runs, at) {
                 // The panel's first inner line is the column heading, not a run.
@@ -1423,32 +1432,47 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
     Paragraph::new(Line::from(trail))
 }
 
-/// The selector column: at the root the `all` pseudo-row, the languages
-/// and the `texts` row; in the drill-down, the level below the one in
-/// scope. `▸` marks the active row, the same mark the tab bar uses, so the
+/// The sidebar column: the open tab's rows — languages on the Lang tab,
+/// texts on the Texts tab, or the text and its slices on a text page.
+/// `▸` marks the active row, the same mark the tab bar uses, so the
 /// choice survives a monochrome terminal. The label is padded to a fixed
 /// width and the run count sits flush with the panel's right edge, so the
-/// counts form one right-aligned column (round 4).
+/// counts form one right-aligned column. Rows wear the runs table's hues
+/// (round 5, owner: "all active menues should be color coded the same way
+/// the table of runs is"): languages the tag sage, slices the slice rose,
+/// `all` the accent, texts the plain ink.
 fn selector_panel(app: &App) -> Paragraph<'static> {
     // The 40-column panel has 38 inner columns: one for the mark, one
     // space, this label width, four for the count.
     const LABEL: usize = 32;
     let rows = app.selector_rows();
     let selected = app.selector_selected();
-    let dim = app.theme.muted();
+    let th = &app.theme;
+    let dim = th.muted();
     let lines: Vec<Line<'static>> = rows
         .iter()
         .enumerate()
         .map(|(i, (row, runs))| {
             let active = i == selected;
             let glyph = if active { "▸" } else { " " };
-            let ink = if active { app.theme.value() } else { dim };
+            let base = match row {
+                SelectorRow::All => th.accent(),
+                SelectorRow::Lang(_) => th.table_tag(),
+                SelectorRow::Text(_) => th.text(),
+                SelectorRow::Slice(..) => th.table_slice(),
+            };
+            let ink = if active {
+                base.add_modifier(Modifier::BOLD)
+            } else {
+                base
+            };
             let label = match row {
-                SelectorRow::All => ALL_LANG.to_owned(),
-                SelectorRow::Lang(l) | SelectorRow::Category(l) | SelectorRow::Language(l) => {
-                    l.clone()
-                }
-                SelectorRow::Texts => "texts ▸".to_owned(),
+                // The Texts tab's `all` row is the scope itself, so it
+                // wears the scope's name.
+                SelectorRow::All => app
+                    .texts_scope()
+                    .map_or(ALL_LANG.to_owned(), |l| short_lang(l).to_owned()),
+                SelectorRow::Lang(l) => short_lang(l).to_owned(),
                 SelectorRow::Text(id) => ellipsize(title_of(id).to_owned(), LABEL),
                 SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
             };
@@ -1461,14 +1485,13 @@ fn selector_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(selector_title(app)))
 }
 
-/// The selector panel's title: what the column is listing right now.
+/// The sidebar panel's title: the tab in view, or the text whose page is
+/// open. The tab label is also the navigation bar's first crumb, which is
+/// what toggles the two tabs.
 fn selector_title(app: &App) -> String {
-    match app.stats_tree() {
-        None => " languages ".to_owned(),
-        Some(TreeLevel::Categories) => " texts ".to_owned(),
-        Some(TreeLevel::Category { c }) => format!(" {c} · languages "),
-        Some(TreeLevel::CategoryLanguage { l, .. }) => format!(" {l} · texts "),
-        Some(TreeLevel::Text { id }) => format!(" {} · entries ", title_of(id)),
+    match app.stats_page() {
+        Some((id, _)) => format!(" {} · entries ", title_of(id)),
+        None => format!(" {} ", app.sidebar_tab.label()),
     }
 }
 
@@ -1496,13 +1519,21 @@ fn draw_run_menu(frame: &mut Frame, app: &App, right: Rect, finished_at: i64, it
         .enumerate()
         .map(|(i, label)| {
             let active = i == item;
+            // The menu is colour-coded like the table its run came from
+            // (round 5): the actions that show the run itself wear the
+            // tag sage, the two info jumps the date blue.
+            let base = match i {
+                1 | 2 => app.theme.table_date(),
+                _ => app.theme.table_tag(),
+            };
+            let ink = if active {
+                base.add_modifier(Modifier::BOLD)
+            } else {
+                base
+            };
             Line::from(Span::styled(
                 format!(" {} {label}", if active { "▸" } else { " " }),
-                if active {
-                    app.theme.value()
-                } else {
-                    app.theme.text()
-                },
+                ink,
             ))
         })
         .collect();
@@ -1679,10 +1710,13 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     let dots = series::dots(&visible, from, until);
     let top = dots.iter().map(|p| p.1).fold(0.0_f64, f64::max);
     let y_max = (top * 1.1).max(10.0);
+    // Fixed-width labels, so the plot's left edge sits in the same column
+    // whatever the peak speed is (round 5, owner: "the graph should always
+    // show in the same place, not dependant if the WPM is 2 or 3 digit").
     let y_labels = vec![
-        Span::raw("0"),
-        Span::raw(format!("{:.0}", y_max / 2.0)),
-        Span::raw(format!("{y_max:.0}")),
+        Span::raw(format!("{:>4.0}", 0.0)),
+        Span::raw(format!("{:>4.0}", y_max / 2.0)),
+        Span::raw(format!("{y_max:>4.0}")),
     ];
     let datasets = vec![
         Dataset::default()
@@ -2067,9 +2101,10 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("ewpm = mean of your last 100 runs, longer runs count more"),
         note("chart: dots are runs — up to a year · dates name the edges"),
         note("top » stats > … says where you are · bottom stack pops on click"),
-        note("←/→ lists · ↑/↓ runs · enter menus a run · o drills the row"),
+        note("alt←/→ sidebar tabs · alt↑/↓ rows · alt-enter opens the row"),
+        note("←/→ steps back · ↑/↓ runs · enter menus a run · o opens the row"),
         note("menu: replay · text info · slice info · show text · show slice"),
-        note("text page: text + slice rows — ←/→ switches · esc pops one layer"),
+        note("text page: text + slice rows — enter shows a slice · esc closes"),
         note("runs table: text fills the width · colours split the columns"),
         note("replay: space play/pause · -/+ speed · end · esc back"),
         Line::from(""),

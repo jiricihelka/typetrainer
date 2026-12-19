@@ -58,29 +58,37 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::from(code));
 }
 
-/// The one-word name of the current scope — the breadcrumb's tail, spelled
-/// for assertions (`all` at the root). The UI itself carries the scope in
-/// the location bar, so this mirrors [`App::crumbs`] for the tests.
+fn press_alt(app: &mut App, code: KeyCode) {
+    let mut key = KeyEvent::from(code);
+    key.modifiers = KeyModifiers::ALT;
+    app.on_key(key);
+}
+
+/// The one-word name of the current scope — the sidebar's selected row
+/// spelled for assertions (`all`, or the Texts tab's language scope, at
+/// the top of a list). The UI carries the same words in the location bar.
 pub(crate) fn scope_of(app: &App) -> String {
-    match app.stats_tree() {
-        None => match app.selector_rows().get(app.stats_lang) {
-            Some((SelectorRow::Lang(lang), _)) => lang.clone(),
-            Some((SelectorRow::Texts, _)) => "texts".to_owned(),
-            _ => ALL_LANG.to_owned(),
-        },
-        Some(TreeLevel::Categories) => "texts".to_owned(),
-        Some(TreeLevel::Category { c }) => c.clone(),
-        Some(TreeLevel::CategoryLanguage { l, .. }) => l.clone(),
-        Some(TreeLevel::Text { id }) => {
-            // The text page scopes by its selected row: row 0 is the
-            // whole text, the rows below are slices.
-            match app.selector_rows().get(app.selector_selected()) {
-                Some((SelectorRow::Slice(start, len), _)) => {
-                    format!("slice {start}-{}", start + len)
-                }
-                _ => id.rsplit('/').next().unwrap_or(id).to_owned(),
+    // A text page answers with its own focused row, even past the end of
+    // the list (the log shifted under it) — that falls back to the text.
+    if let Some((id, entry)) = app.stats_page() {
+        return match app.selector_rows().get(entry) {
+            Some((SelectorRow::Slice(start, len), _)) => {
+                format!("slice {start}-{}", start + len)
             }
-        }
+            _ => id.rsplit('/').next().unwrap_or(id).to_owned(),
+        };
+    }
+    let row = app.selector_selected();
+    match app.selector_rows().get(row).map(|(row, _)| row) {
+        Some(SelectorRow::Text(id)) => id.rsplit('/').next().unwrap_or(id).to_owned(),
+        Some(SelectorRow::Lang(lang)) => lang.clone(),
+        Some(SelectorRow::All) | None => match app.sidebar_tab {
+            SidebarTab::Lang => ALL_LANG.to_owned(),
+            SidebarTab::Texts => app
+                .texts_scope()
+                .map_or_else(|| ALL_LANG.to_owned(), str::to_owned),
+        },
+        Some(SelectorRow::Slice(..)) => unreachable!("slices live on pages"),
     }
 }
 
@@ -538,14 +546,16 @@ fn stats_tab_opens_from_config_and_walks_its_lists() {
     );
     assert_eq!(app.stats_lang, 0, "the whole log by default");
     assert_eq!(scope_of(&app), ALL_LANG);
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(
         scope_of(&app),
-        "texts",
-        "a fresh user has two rows: `all` and the way into the tree"
+        ALL_LANG,
+        "a fresh user has only the `all` row to stand on"
     );
-    press(&mut app, KeyCode::Right);
-    assert_eq!(app.stats_lang, 0, "and they wrap back through `all`");
+    press(&mut app, KeyCode::Char('l'));
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts, "`l` opens the tabs");
+    press(&mut app, KeyCode::Char('h'));
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "and `h` closes it");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::PageDown);
     assert_eq!(app.stats_selected, 0, "and no runs to highlight");
@@ -642,9 +652,8 @@ fn stats_headline_and_list_follow_the_language() {
             (SelectorRow::All, 2),
             (SelectorRow::Lang("cs".to_owned()), 1),
             (SelectorRow::Lang("en".to_owned()), 1),
-            (SelectorRow::Texts, 2),
         ],
-        "the pseudo-row first, the log sorted by name, then the way into the tree"
+        "the pseudo-row first, then the log's languages most-run first"
     );
     assert_eq!(
         app.stats_runs()
@@ -659,7 +668,7 @@ fn stats_headline_and_list_follow_the_language() {
     assert!(all < 30.0, "{all} sits near the long run, not the middle");
     press(&mut app, KeyCode::Down);
     assert_eq!(app.stats_selected, 1, "both runs are listable");
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "cs");
     assert_eq!(app.stats_ewpm(), Some(20.0), "only the cs run counts now");
     assert_eq!(app.stats_runs().len(), 1);
@@ -667,17 +676,18 @@ fn stats_headline_and_list_follow_the_language() {
         app.stats_selected, 0,
         "the highlight starts over per language"
     );
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "en");
     assert_eq!(app.stats_ewpm(), Some(60.0));
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(
         scope_of(&app),
-        "texts",
-        "the selector walks into the tree row"
+        "en",
+        "the tab's rows do not wrap — `en` is the last one"
     );
-    press(&mut app, KeyCode::Right);
-    assert_eq!(scope_of(&app), ALL_LANG, "and wraps back to the log");
+    press_alt(&mut app, KeyCode::Up);
+    press_alt(&mut app, KeyCode::Up);
+    assert_eq!(scope_of(&app), ALL_LANG, "and back up to the log");
     assert_eq!(app.stats_ewpm(), Some(all), "back to the whole log");
 }
 
@@ -1441,10 +1451,11 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     app.attempts.push(slow);
     app.screen = Screen::Stats;
 
-    app.on_hit(Hit::Language(1));
-    assert_eq!(scope_of(&app), "cs");
+    app.on_hit(Hit::Selector(1));
+    assert_eq!(scope_of(&app), "cs", "the lang row opens its texts tab");
     assert_eq!(app.stats_runs().len(), 1);
-    app.on_hit(Hit::Language(0));
+    app.on_hit(Hit::Crumb(0));
+    assert_eq!(scope_of(&app), ALL_LANG, "the tab crumb releases the scope");
 
     app.on_hit(Hit::Run(1));
     assert_eq!(
@@ -1454,7 +1465,7 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
     app.on_hit(Hit::MenuItem(0));
     let replay = replay_of(&app).cloned().expect("a menued run plays");
     assert_eq!(replay.text_id, "books/cs/dva");
-    app.on_hit(Hit::Language(2));
+    app.on_hit(Hit::Selector(2));
     assert_eq!(scope_of(&app), ALL_LANG, "with the viewer up, clicks wait");
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
@@ -1480,7 +1491,7 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
 }
 
 #[test]
-fn the_drilldown_walks_the_tree_and_the_breadcrumb_follows() {
+fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     let day = 86_400;
     let mut app = app();
     app.attempts
@@ -1488,58 +1499,43 @@ fn the_drilldown_walks_the_tree_and_the_breadcrumb_follows() {
     app.attempts
         .push(stored_attempt("books/en/alice", 11 * day, 30.0, Vec::new()));
     app.screen = Screen::Stats;
-    // Walk to the `texts` row and open it.
-    press(&mut app, KeyCode::Right);
-    press(&mut app, KeyCode::Right);
-    press(&mut app, KeyCode::Char('o'));
-    assert!(matches!(
-        app.top_layer(),
-        Some(Layer::Tree {
-            level: TreeLevel::Categories,
-            ..
-        })
-    ));
-    assert_eq!(app.crumbs(), ["All runs", "Texts"], "one crumb per layer");
-    assert_eq!(
-        app.stats_runs().len(),
-        2,
-        "categories still scope everything"
-    );
-    // Categories ▸ books ▸ en ▸ alice ▸ slice — `o` drills each level.
-    press(&mut app, KeyCode::Char('o'));
-    assert_eq!(scope_of(&app), "books");
-    assert_eq!(app.stats_runs().len(), 1, "only the books run remains");
-    press(&mut app, KeyCode::Char('o'));
+    // The Lang tab: opening a language row hands over to its Texts tab.
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "en");
     press(&mut app, KeyCode::Char('o'));
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
+    assert_eq!(app.crumbs(), ["texts"], "the tab is the first crumb");
+    assert_eq!(app.stats_runs().len(), 2, "the scope is the language");
+    // Its rows are the language's texts, sorted by id; `Alt+Enter` opens.
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "alice");
-    // The text page (round 3) lists the text first, then its slices:
-    // ←/→ switches the *view* in place — no layer is pushed.
-    assert_eq!(
-        app.crumbs(),
-        ["All runs", "Texts", "books", "en", "alice"],
-        "the slice is a selection, not a layer"
+    press_alt(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Text { id, entry: 0 }) if id == "books/en/alice"
+        ),
+        "alt+enter opens the selected row like enter"
     );
+    assert_eq!(app.crumbs(), ["texts", "alice"], "the page hangs under it");
+    // The page lists the text, then its slices — switching rows switches
+    // the view in place, no layer is pushed.
     let depth = app.nav.len();
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "slice 0-11");
-    assert_eq!(app.nav.len(), depth, "switching entries does not push");
-    press(&mut app, KeyCode::Char('o'));
-    assert_eq!(
-        scope_of(&app),
-        "slice 0-11",
-        "`o` on a slice row re-focuses it"
-    );
-    // Esc pops exactly one layer per press.
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(scope_of(&app), "en");
-    // A breadcrumb jump pops to any depth.
-    app.goto_crumb(1);
-    assert_eq!(scope_of(&app), "texts");
-    assert_eq!(app.nav.len(), 1);
+    assert_eq!(app.nav.len(), depth, "switching entries is not drilling");
+    // The tab crumb pops the page and lands at the tab's root.
     app.goto_crumb(0);
     assert!(app.nav.is_empty());
-    assert_eq!(scope_of(&app), ALL_LANG, "the root crumb clears it all");
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
+    assert_eq!(scope_of(&app), ALL_LANG, "its root releases the scope");
+    // Esc steps back through the whole model: scope, tab, lang row, exit.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.sidebar_tab, SidebarTab::Lang, "esc steps tab back");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(scope_of(&app), ALL_LANG, "then resets the lang row");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice, "and home leaves the tab");
 }
 
 #[test]
@@ -1560,13 +1556,11 @@ fn the_slice_scope_keeps_the_runs_that_overlap_it() {
         app.attempts.push(attempt);
     }
     app.screen = Screen::Stats;
-    // The text page, its selection on the slice row `25-29`: the rows are
-    // the text itself, then (10,11), (20,20) and (25,4) in start order.
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Text {
-            id: "books/en/one".to_owned(),
-        },
-        selected: 3,
+    // The text page, its focus on the slice row `25-29`: the rows are the
+    // text itself, then (10,11), (20,20) and (25,4) in start order.
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 3,
     });
     assert_eq!(
         scope_of(&app),
@@ -1578,10 +1572,10 @@ fn the_slice_scope_keeps_the_runs_that_overlap_it() {
         2,
         "the two overlapping runs of this text, nothing else"
     );
-    // A selection past the end (the log shifted under the page) falls
+    // A focus past the end (the log shifted under the page) falls
     // back to the whole text.
-    if let Some(Layer::Tree { selected, .. }) = app.nav.last_mut() {
-        *selected = 99;
+    if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
+        *entry = 99;
     }
     assert_eq!(scope_of(&app), "one");
     assert_eq!(app.stats_runs().len(), 3, "all three runs of the text");
@@ -1599,11 +1593,9 @@ fn the_text_page_lists_the_text_then_its_slices() {
     app.attempts
         .push(stored_attempt("books/en/one", 3_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Text {
-            id: "books/en/one".to_owned(),
-        },
-        selected: 0,
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
     });
     let rows = app.selector_rows();
     let kinds: Vec<String> = rows
@@ -1619,14 +1611,14 @@ fn the_text_page_lists_the_text_then_its_slices() {
         ["text 3", "slice 0-11 2", "slice 20-25 1"],
         "the text itself first, then its practiced slices"
     );
-    // ←/→ moves the selection, the scope follows, nothing is pushed.
-    press(&mut app, KeyCode::Right);
+    // `Alt+↑/↓` moves the focus, the scope follows, nothing is pushed.
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(app.nav.len(), 1, "switching entries is not drilling");
     assert_eq!(app.selector_selected(), 1);
     assert_eq!(scope_of(&app), "slice 0-11");
     assert_eq!(app.stats_selected, 0, "the new scope starts on its top run");
     assert_eq!(app.stats_runs().len(), 2);
-    press(&mut app, KeyCode::Right);
+    press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "slice 20-25");
     assert_eq!(app.stats_runs().len(), 1, "only the run that is that slice");
 }
@@ -1637,19 +1629,17 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    assert_eq!(app.location(), ["stats", "all runs"]);
+    assert_eq!(app.location(), ["stats", "by lang"]);
     app.stats_lang = 1; // the only language row
-    assert_eq!(app.location(), ["stats", "languages", "en"]);
+    assert_eq!(app.location(), ["stats", "by lang", "en"]);
     app.stats_lang = 0;
-    app.nav.push(Layer::Tree {
-        level: TreeLevel::Text {
-            id: "books/en/one".to_owned(),
-        },
-        selected: 0,
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
     });
     assert_eq!(app.location(), ["stats", "texts", "one"]);
-    if let Some(Layer::Tree { selected, .. }) = app.nav.last_mut() {
-        *selected = 1;
+    if let Some(Layer::Text { entry, .. }) = app.nav.last_mut() {
+        *entry = 1;
     }
     assert_eq!(
         app.location(),
@@ -1661,55 +1651,63 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     press(&mut app, KeyCode::Esc);
     app.nav.clear();
     press(&mut app, KeyCode::Enter); // the run menu
-    assert_eq!(app.location(), ["stats", "all runs"]);
+    assert_eq!(app.location(), ["stats", "by lang"]);
     for _ in 0..3 {
         press(&mut app, KeyCode::Down); // to "show text"
     }
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.location(),
-        ["stats", "all runs", "text"],
+        ["stats", "by lang", "text"],
         "the viewer is the text page"
     );
 }
 
 #[test]
-fn the_run_menu_actions_push_layers_above_the_menu() {
+fn the_run_menu_actions_open_layers_and_the_info_jumps_the_sidebar() {
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
     press(&mut app, KeyCode::Enter);
     assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
-    // Text info (item 1): the whole screen scopes to the text…
+    // Text info (item 1): not a view over the menu — it moves the sidebar
+    // (round 5): the Texts tab, this text's page.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(scope_of(&app), "one");
+    assert_eq!(app.sidebar_tab, SidebarTab::Texts);
     assert!(
-        matches!(app.nav[0], Layer::Menu { item: 1, .. }),
-        "the menu waits below for Esc"
+        matches!(
+            app.top_layer(),
+            Some(Layer::Text { id, entry: 0 }) if id == "books/en/one"
+        ),
+        "the page is the only layer left — info is a place, not a view"
     );
-    // …and Esc returns to it, on the option that was chosen.
+    assert_eq!(app.stats_text, 1, "the sidebar points at the text's row");
+    // Slice info (item 2): the same page, its focus on the run's slice.
     press(&mut app, KeyCode::Esc);
-    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 1, .. })));
-    // Slice info (item 2): the same page, its selection on the run's slice.
-    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.top_layer(), Some(Layer::Menu { item: 0, .. })));
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down); // to "slice info"
+    }
     press(&mut app, KeyCode::Enter);
     assert!(
         matches!(
             app.top_layer(),
-            Some(Layer::Tree {
-                level: TreeLevel::Text { id },
-                selected: 1,
-            }) if id == "books/en/one"
+            Some(Layer::Text { id, entry: 1 }) if id == "books/en/one"
         ),
         "slice info focuses the slice row, the text's one and only slice",
     );
     assert_eq!(scope_of(&app), "slice 0-11");
-    // Show slice (item 4): the plain text with the practiced range.
+    // Show slice (item 4): the plain text with the practiced range —
+    // a view, so it floats above the menu as before.
     press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Down); // to "show slice"
+    }
     press(&mut app, KeyCode::Enter);
     let Some(&Layer::Viewer {
         ref text, slice, ..
@@ -1719,7 +1717,11 @@ fn the_run_menu_actions_push_layers_above_the_menu() {
     };
     assert_eq!(slice, Some((0, 11)));
     assert_eq!(text.as_deref(), Some("hello world"), "the installed text");
-    assert_eq!(app.crumbs().last().map(String::as_str), Some("Show slice"));
+    assert_eq!(
+        app.location().last().map(String::as_str),
+        Some("text"),
+        "the navbar's place line names the view"
+    );
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "and the stack unwinds back to the root");

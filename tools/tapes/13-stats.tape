@@ -46,8 +46,9 @@ Sleep 1.4s
 Screenshot "target/screenshots/13-replay.png"
 
 # Esc pops the replay; `jjj` walks to "show text" (VHS `Type` sends the
-# letters, and `j` is the menu's vim-down). The page is its own now:
-# metadata under the title, nothing of the stats screen visible.
+# letters, and `j` is the menu's vim-down). The view fills the whole
+# screen above the navbar: metadata under the title, nothing of the
+# stats screen behind it.
 Escape
 Sleep 0.3s
 Type "jjj"
@@ -56,8 +57,8 @@ Enter
 Sleep 0.5s
 Screenshot "target/screenshots/13-showtext.png"
 
-# Esc pops one layer each: the text page, the menu, the tab; then the
-# way out to config, where q quits.
+# Esc pops one layer each: the viewer, the menu, the tab to the Lang
+# tab's root, then the way out to practice and config, where q quits.
 Escape
 Sleep 0.3s
 Escape

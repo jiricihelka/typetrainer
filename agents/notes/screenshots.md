@@ -25,3 +25,8 @@ Everything about the tool (contract, how to add a tape) is in
 - A colour change is **two** images: `02-typing` and `09-ansi-fallback` are the
   same session with and without `COLORTERM`, which is the only way to see the
   ANSI-16 half of `ui/theme.rs`. Read them as a pair (2026-12-17, M2).
+- **No Alt chords, no clicks in VHS** (2026-12-19, improved-statistics r5):
+  there is no `Key`/`Click` command and `Type "{alt+down}"` types the letters
+  literally (the `l` even fires the app's `l` binding). Anything reachable
+  only via Alt chords or the mouse is verified by `TestBackend` tests, never
+  by a tape; a full syntax list lives in `tools/README.md`.

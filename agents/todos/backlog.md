@@ -46,7 +46,7 @@ Format: `- [ ] item` — check off when done, add date when finished.
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
   awaits review + merge; rebase onto `main` after the
   history-binary merge lands. `plans/improved-statistics.md` implemented
-  2026-12-18 on `feat/improved-statistics`, stacked on profiles (10/10:
+  2026-12-19 on `feat/improved-statistics`, stacked on profiles (14/14:
   round 1 — Stats main tab, length-weighted EWPM headline, language
   selector, year chart of dots + EWPM line, run list, keystroke replay
   viewer, mouse (`series`, `stamp.rs`, `13-stats`); round 2 — adaptive
@@ -64,7 +64,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   runs table, quiet per-column colour accents (new theme roles table_date
   / table_tag / table_slice), replay and show-text as own pages (the stats
   page is not drawn behind them), run-menu popup full brightness over the
-  dimmed page) —
+  dimmed page); round 5 — the drill-down tree replaced by two sidebar tabs
+  (by lang · texts) on Alt chords (Alt+←/→ tabs, Alt+↑/↓ rows, Alt+Enter
+  opens a row), per-tab selections, `Layer::Text` the only list layer,
+  `series::texts_by` rollups, short names in table + sidebar
+  (`js · py · algo · wiki`), sidebar + run menu wear the table hues,
+  replay/view fill headline→navbar, chart plot fixed whatever the WPM
+  digits) —
   awaits review + merge; merge order history-binary →
   profiles → this. The
   rest of that todo file (history tab, text→slice tree tab) stays
@@ -97,6 +103,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   user help lives in-app, see AGENTS.md "Documentation")
 - [ ] No-repeat trial sampling (Typre-style bag) if repetition annoys in
   practice — see plans/text-corpus.md notes
+- [ ] Stats counts read `1 runs` for a single run (chart title, runs
+  panel border, headline line) — singular/plural wording, noticed in the
+  round-5 PNGs (2026-12-19, `14-page.png`)
 - [ ] Themes / config file (TOML) once settings exist worth persisting
 - [ ] Command palette (keyboard-first config, monkeytype-style)
 

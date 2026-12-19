@@ -57,7 +57,18 @@ junk to it, and the stats screen looks the same on every run.
   but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
   (verified against a live menu, M13). Where a tape must move a selection,
   prefer the keys the app binds as literals — `j` / `k` walk the run menu,
-  `h` / `l` the drill-down.
+  `h` / `l` the sidebar tabs.
+- **`Alt` chords cannot be sent**: there is no `Key` command, and
+  `Type "{alt+down}"` types the letters `{alt+down}` literally (their `l`
+  even lands the stats tab on Texts — verified against a live app, M14).
+  There is no `Click` either, so the mouse the Stats tab honours is out of
+  reach too. Whatever a feature can only do through Alt chords or clicks
+  (the sidebar rows' `Alt+↑/↓`) is verified by `TestBackend` tests, not by
+  a tape; the tape tells the story with plain literal keys.
+- **`\"` inside `Type` parses only mid-string**: `Type "a\"b"` is fine, but
+  a string *starting* with a quote (`Type "\"\"\"doc…"`) fails with a
+  cascade of `Invalid command:`. Tapes therefore avoid texts whose first
+  characters are quotes — `#!/bin/sh` beats `"""` for a code run (M14).
 - `vhs validate <tape>` only parses; a tape can validate and still fail at run
   time (that is how the theme syntax bit us). The real check is the PNG.
 - `Env <NAME> <value>` sets the PTY's environment, which the typed command

@@ -120,13 +120,12 @@ fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
 /// lives with the renderer, the meaning lives here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
-    /// The selector column's row `n` — at the root the language list
-    /// (`0` is [`ALL_LANG`], the last row is `texts`); in the drill-down,
-    /// that level's list.
-    Language(usize),
+    /// The sidebar column's row `n` of whichever tab or text page is in
+    /// view (`0` is [`ALL_LANG`] or the text's own row).
+    Selector(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
-    /// The escape strip's crumb `n` (`0` is `All runs`).
+    /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
     /// The run menu's item `n` while the menu is up.
     MenuItem(usize),
@@ -136,36 +135,29 @@ pub enum Hit {
     Nothing,
 }
 
-/// One level of the Stats drill-down (plan `improved-statistics` round 2,
-/// owner: "a similar screen to the language one" at every depth). The
-/// level *scopes* the chart and the run list to its runs; its selector
-/// column shows the level below.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TreeLevel {
-    /// The categories of the whole log (`books`, `songs`, …) — entered
-    /// from the root's `texts` row.
-    Categories,
-    /// The languages typed in category `c`.
-    Category {
-        /// The category name (first `id` segment).
-        c: String,
-    },
-    /// The texts typed in language `l` of category `c`.
-    CategoryLanguage {
-        /// The category name.
-        c: String,
-        /// The language name (second `id` segment).
-        l: String,
-    },
-    /// All runs of one text — the run menu's "text info", and the page
-    /// "slice info" focuses by selecting one of the text's slice rows.
-    /// The layer's `selected` picks the row: row 0 is the text itself
-    /// (every run of it), row `k > 0` the `k`th practiced slice (runs
-    /// overlapping it). Switching rows switches the view.
-    Text {
-        /// The corpus id.
-        id: String,
-    },
+/// Which of the two sidebar tabs the Stats tab shows (plan round 5, owner:
+/// "the sidebar should have two options, the first one is by language and
+/// the second is by texts"). The tab is an applied scope, not a view
+/// filter: the Lang tab scopes everything to the selected language, the
+/// Texts tab lists the texts of the current scope.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarTab {
+    /// The languages of the log, `all` first.
+    #[default]
+    Lang,
+    /// The texts of the log (or of the language the tab was entered from).
+    Texts,
+}
+
+impl SidebarTab {
+    /// The tab's word in the navigation bar.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Lang => "by lang",
+            Self::Texts => "texts",
+        }
+    }
 }
 
 /// One layer of the Stats navigation stack (`App::nav`). The top layer is
@@ -174,12 +166,15 @@ pub enum TreeLevel {
 /// based and esc should pop one layer").
 #[derive(Debug, Clone)]
 pub enum Layer {
-    /// A drill-down level; `selected` is its selector column's highlight.
-    Tree {
-        /// The level, which also scopes the chart and the runs.
-        level: TreeLevel,
-        /// The highlighted selector row within this level.
-        selected: usize,
+    /// The page of one text (round 5: what the old drill-down tree came
+    /// to): row 0 is the text itself (every run of it), row `k > 0` the
+    /// `k`th practiced slice (runs overlapping it). `entry` is the row in
+    /// view — switching rows switches the scope in place.
+    Text {
+        /// The corpus id.
+        id: String,
+        /// The highlighted row: `0` the text, `k` the `k`th slice.
+        entry: usize,
     },
     /// The run menu: an actions popup floating above one run. The run is
     /// matched by id and timestamp, because the scoped list can re-sort
@@ -222,24 +217,19 @@ pub const MENU_ITEMS: [&str; 5] = [
     "show slice",
 ];
 
-/// One row of the Stats selector column — its shape follows the active
-/// layer: the root offers languages and the way into the tree, each tree
-/// level offers the level below.
+/// One row of the Stats sidebar — its shape follows the active tab: the
+/// Lang tab offers the log's languages, the Texts tab its texts, and a
+/// text page offers the text itself beside its practiced slices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectorRow {
-    /// The root's `all` pseudo-row.
+    /// The tab's `all` pseudo-row (on the Texts tab: every text of the
+    /// current scope).
     All,
-    /// The root's language row (only at the root).
+    /// A language row (Lang tab only).
     Lang(String),
-    /// The root's `texts` row: enters the drill-down.
-    Texts,
-    /// A category row (under `Categories`).
-    Category(String),
-    /// A language-within-a-category row.
-    Language(String),
     /// A text row, by whole id.
     Text(String),
-    /// A slice row `(start, len)` of the current text.
+    /// A slice row `(start, len)` of the text page.
     Slice(usize, usize),
 }
 
@@ -548,10 +538,20 @@ pub struct App {
     /// One-line store warning (unreadable log, failed append, …) shown in
     /// the footer; set once at startup and on write failures.
     pub warning: Option<String>,
-    /// Which row of the root selector the Stats tab reports: an index into
-    /// [`App::selector_rows`], so `0` is the `all` pseudo-row and the last
-    /// is `texts`. Ignored while the drill-down has its own selection.
+    /// Which row of the Lang tab the Stats tab reports: an index into the
+    /// tab's rows, so `0` is the `all` pseudo-row. The Texts tab keeps its
+    /// own highlight in [`App::stats_text`]; a text page overrides both
+    /// with its own row.
     pub stats_lang: usize,
+    /// The highlighted row of the Texts tab: `0` is the scope's `all`
+    /// row, `k > 0` the `k`th text of the scope.
+    pub stats_text: usize,
+    /// Which sidebar tab is open (plan round 5, owner: the sidebar has
+    /// two options, `Alt+←/→` switch between them).
+    pub sidebar_tab: SidebarTab,
+    /// The language the Texts tab lists the texts of (`None` = the whole
+    /// log). Set when the Texts tab is entered from a language row.
+    pub stats_scope_lang: Option<String>,
     /// The highlighted row of the Stats tab's run list, within the current
     /// scope (accessors clamp it to the list length).
     pub stats_selected: usize,
@@ -655,6 +655,9 @@ impl App {
             warning: None,
             profile: crate::persist::DEFAULT_PROFILE.to_owned(),
             stats_lang: 0,
+            stats_text: 0,
+            sidebar_tab: SidebarTab::default(),
+            stats_scope_lang: None,
             stats_selected: 0,
             nav: Vec::new(),
             now: 0,
@@ -715,7 +718,7 @@ impl App {
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
-                Screen::Stats => self.on_stats_key(key.code),
+                Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
         }
@@ -895,15 +898,23 @@ impl App {
             })
     }
 
-    /// The selector column's rows for the active layer, each with its run
-    /// count: at the root `all` + the languages + the `texts` row; inside
-    /// the drill-down, the level below (categories, languages, texts).
-    /// The Text page lists the text itself first (all of its runs), then
-    /// one row per practiced slice — its `selected` scopes the view.
+    /// The sidebar column's rows for the active tab or text page, each
+    /// with its run count: the Lang tab lists the log's languages under
+    /// an `all` row, the Texts tab the scope's texts under a row named
+    /// for the scope, and a text page lists the text itself above its
+    /// practiced slices — the page's focused row scopes the view.
     #[must_use]
     pub fn selector_rows(&self) -> Vec<(SelectorRow, usize)> {
-        match self.stats_tree() {
-            None => {
+        if let Some((id, _)) = self.stats_page() {
+            let mut rows = vec![(
+                SelectorRow::Text(id.clone()),
+                self.attempts.iter().filter(|a| a.text_id == *id).count(),
+            )];
+            rows.extend(self.slices_of(id));
+            return rows;
+        }
+        match self.sidebar_tab {
+            SidebarTab::Lang => {
                 let mut rows: Vec<(SelectorRow, usize)> =
                     vec![(SelectorRow::All, self.attempts.len())];
                 rows.extend(
@@ -911,27 +922,22 @@ impl App {
                         .into_iter()
                         .map(|(lang, runs)| (SelectorRow::Lang(lang), runs)),
                 );
-                rows.push((SelectorRow::Texts, self.attempts.len()));
                 rows
             }
-            Some(TreeLevel::Categories) => series::categories(&self.attempts)
-                .into_iter()
-                .map(|(c, runs)| (SelectorRow::Category(c), runs))
-                .collect(),
-            Some(TreeLevel::Category { c }) => series::languages_in(&self.attempts, c)
-                .into_iter()
-                .map(|(l, runs)| (SelectorRow::Language(l), runs))
-                .collect(),
-            Some(TreeLevel::CategoryLanguage { c, l }) => series::texts_in(&self.attempts, c, l)
-                .into_iter()
-                .map(|(id, runs)| (SelectorRow::Text(id), runs))
-                .collect(),
-            Some(TreeLevel::Text { id }) => {
-                let mut rows = vec![(
-                    SelectorRow::Text(id.clone()),
-                    self.attempts.iter().filter(|a| a.text_id == *id).count(),
+            SidebarTab::Texts => {
+                let scope = self.texts_scope();
+                let mut rows: Vec<(SelectorRow, usize)> = vec![(
+                    SelectorRow::All,
+                    self.attempts
+                        .iter()
+                        .filter(|a| scope.is_none_or(|l| series::language_of(&a.text_id) == l))
+                        .count(),
                 )];
-                rows.extend(self.slices_of(id));
+                rows.extend(
+                    series::texts_by(&self.attempts, scope)
+                        .into_iter()
+                        .map(|(id, runs)| (SelectorRow::Text(id), runs)),
+                );
                 rows
             }
         }
@@ -951,20 +957,45 @@ impl App {
             .collect()
     }
 
-    /// The deepest tree layer of the stack *with its selection* — the one
-    /// that scopes the chart and the run list (a menu or view may float
-    /// above it). At the Text level the selection picks which slice the
-    /// view follows.
-    pub(crate) fn stats_scope(&self) -> Option<(&TreeLevel, usize)> {
+    /// The open text page *with its focused row*, if any (a menu or a
+    /// view may float above it). The focused row scopes the chart and the
+    /// run list: row 0 the whole text, row `k` the `k`th slice.
+    pub(crate) fn stats_page(&self) -> Option<(&String, usize)> {
         self.nav.iter().rev().find_map(|layer| match layer {
-            Layer::Tree { level, selected } => Some((level, *selected)),
+            Layer::Text { id, entry } => Some((id, *entry)),
             _ => None,
         })
     }
 
-    /// The deepest tree layer alone — what the selector column lists.
-    pub(crate) fn stats_tree(&self) -> Option<&TreeLevel> {
-        self.stats_scope().map(|(level, _)| level)
+    /// The language the Texts tab lists its texts of (`None` = the whole
+    /// log). The sidebar's scope as the navigation bar labels it.
+    #[must_use]
+    pub fn texts_scope(&self) -> Option<&str> {
+        self.stats_scope_lang.as_deref()
+    }
+
+    /// The language the Lang tab's row `row` names (`None` for the `all`
+    /// row), read off the same order the tab lists.
+    fn lang_at(&self, row: usize) -> Option<String> {
+        if row == 0 {
+            return None;
+        }
+        series::languages(&self.attempts)
+            .into_iter()
+            .nth(row - 1)
+            .map(|(lang, _)| lang)
+    }
+
+    /// The text the Texts tab's row `row` names (`None` for the scope's
+    /// `all` row).
+    fn text_at(&self, row: usize) -> Option<String> {
+        if row == 0 {
+            return None;
+        }
+        series::texts_by(&self.attempts, self.texts_scope())
+            .into_iter()
+            .nth(row - 1)
+            .map(|(id, _)| id)
     }
 
     /// The slice the Text page's `selected` row focuses: row 0 is the
@@ -984,122 +1015,116 @@ impl App {
             })
     }
 
-    /// The selector column's highlighted row: the top tree layer's own
-    /// selection, or the root's language row when nothing is drilled.
+    /// The sidebar's highlighted row: the text page's own focus when one
+    /// is open, else the active tab's stored selection.
     #[must_use]
     pub fn selector_selected(&self) -> usize {
-        self.nav
-            .iter()
-            .rev()
-            .find_map(|layer| match layer {
-                Layer::Tree { selected, .. } => Some(*selected),
-                _ => None,
-            })
-            .unwrap_or(self.stats_lang)
+        self.stats_page().map_or(
+            match self.sidebar_tab {
+                SidebarTab::Lang => self.stats_lang,
+                SidebarTab::Texts => self.stats_text,
+            },
+            |(_, entry)| entry,
+        )
     }
 
-    /// The escape stack (round 3: the location moved to the top bar, the
-    /// stack of layers `Esc` pops through sits at the bottom): `All runs`,
-    /// then the root language pair when one is picked, then one crumb per
-    /// stack layer — e.g. `All runs > Texts > songs > en > love-song`.
-    /// Clicking a crumb pops to that depth ([`App::goto_crumb`]).
+    /// Move the highlighted row of whatever list is in view. The run list
+    /// belongs to the row, so a new row starts it at the top.
+    fn set_selector_selected(&mut self, row: usize) {
+        if let Some(Layer::Text { entry, .. }) = self
+            .nav
+            .iter_mut()
+            .rev()
+            .find(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            *entry = row;
+        } else {
+            match self.sidebar_tab {
+                SidebarTab::Lang => self.stats_lang = row,
+                SidebarTab::Texts => self.stats_text = row,
+            }
+        }
+        self.stats_selected = 0;
+    }
+
+    /// The navigation bar at the foot of the Stats tab (round 5, owner:
+    /// "the first element in the navigation bar" toggles the two sidebar
+    /// tabs): the tab in view first, then the open text page's name. It
+    /// is also the escape stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
-        let mut out = vec!["All runs".to_owned()];
-        if self.stats_tree().is_none()
-            && let Some(SelectorRow::Lang(lang)) =
-                self.selector_rows().get(self.stats_lang).map(|row| &row.0)
-        {
-            out.push("By Language".to_owned());
-            out.push(lang.clone());
-        }
-        for layer in &self.nav {
-            out.push(match layer {
-                Layer::Tree { level, .. } => match level {
-                    TreeLevel::Categories => "Texts".to_owned(),
-                    TreeLevel::Category { c } => c.clone(),
-                    TreeLevel::CategoryLanguage { l, .. } => l.clone(),
-                    TreeLevel::Text { id } => id.rsplit('/').next().unwrap_or(id).to_owned(),
-                },
-                Layer::Menu { finished_at, .. } => {
-                    format!("Run {}", crate::stamp::stamp(*finished_at))
-                }
-                Layer::Replay(_) => "Replay".to_owned(),
-                Layer::Viewer { slice, .. } => {
-                    if slice.is_some() {
-                        "Show slice".to_owned()
-                    } else {
-                        "Show text".to_owned()
-                    }
-                }
-            });
+        // A text page is always a Texts-tab page, whatever the tab's
+        // stored state was when the page opened.
+        let tab = if self.stats_page().is_some() {
+            SidebarTab::Texts
+        } else {
+            self.sidebar_tab
+        };
+        let mut out = vec![tab.label().to_owned()];
+        if let Some((id, _)) = self.stats_page() {
+            out.push(id.rsplit('/').next().unwrap_or(id).to_owned());
         }
         out
     }
 
-    /// A breadcrumb click: pop the stack to crumb `i`. `All runs` also
-    /// clears the language; the language crumbs keep it and drop the
-    /// layers (the crumb count minus the stack length is how many of them
-    /// there are, so the mapping is arithmetic).
+    /// A breadcrumb click: crumb 0 is the tab's root — it closes any text
+    /// page and view above it, resets the Lang tab to `all` and clears
+    /// the Texts tab's scope. The deepest crumb names where you already
+    /// are, so it asks for nothing.
     pub fn goto_crumb(&mut self, i: usize) {
-        let crumbs = self.crumbs();
-        if i >= crumbs.len() {
+        if i >= self.crumbs().len() || i > 0 {
             return;
         }
-        if i == 0 {
-            self.stats_lang = 0;
+        // Pop the page and whatever floated above it; at the root, pop
+        // the whole stack (a menu or view can sit there too).
+        match self
+            .nav
+            .iter()
+            .rposition(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            Some(at) => self.nav.truncate(at),
+            None => self.nav.clear(),
         }
-        // Crumb `base + k` is stack layer `k`: clicking it keeps that
-        // layer (and everything below); anything above the stack's own
-        // crumbs — the root, the language pair — pops the whole stack.
-        let base = crumbs.len() - self.nav.len();
-        let keep = i.saturating_sub(base) + usize::from(i >= base);
-        self.nav.truncate(keep);
+        match self.sidebar_tab {
+            SidebarTab::Lang => self.stats_lang = 0,
+            SidebarTab::Texts => {
+                self.stats_scope_lang = None;
+                self.stats_text = 0;
+            }
+        }
         self.stats_selected = 0;
     }
 
-    /// The *logical location* in the menu tree — the Stats tab's top bar
-    /// (round 3, owner: the top shows where you are, the escape stack
-    /// moves to the bottom): `stats > all runs`, `stats > languages > en`,
-    /// `stats > texts > books > en > alice > slice 0-11`. The run menu is
-    /// not a place, so it leaves the location at the page below; replay
-    /// and the text view append theirs. A plain label — escaping is the
-    /// bottom strip's job.
+    /// The *logical location* shown in the headline: `stats > by lang >
+    /// rust`, `stats > texts > javascript > love-song`, `stats > texts >
+    /// love-song > slice 0-11`. The run menu is not a place, so it leaves
+    /// the location at the page below; replay and the text view append
+    /// theirs. A plain label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         let mut parts = vec!["stats".to_owned()];
-        match self.stats_tree() {
-            None => match self.selector_rows().get(self.stats_lang) {
-                Some((SelectorRow::Lang(lang), _)) => {
-                    parts.push("languages".to_owned());
-                    parts.push(lang.clone());
-                }
-                _ => parts.push("all runs".to_owned()),
-            },
-            Some(TreeLevel::Categories) => parts.push("texts".to_owned()),
-            Some(TreeLevel::Category { c }) => parts.extend(["texts".to_owned(), c.clone()]),
-            Some(TreeLevel::CategoryLanguage { c, l }) => {
-                parts.extend(["texts".to_owned(), c.clone(), l.clone()]);
+        if let Some((id, entry)) = self.stats_page() {
+            parts.push(SidebarTab::Texts.label().to_owned());
+            parts.push(id.rsplit('/').next().unwrap_or(id).to_owned());
+            if let Some((start, len)) = self.text_slice(id, entry) {
+                parts.push(format!("slice {start}-{}", start + len));
             }
-            Some(TreeLevel::Text { id }) => {
-                parts.push("texts".to_owned());
-                if let Some((TreeLevel::CategoryLanguage { c, l }, _)) =
-                    self.nav.iter().rev().find_map(|layer| match layer {
-                        Layer::Tree {
-                            level: level @ TreeLevel::CategoryLanguage { .. },
-                            selected,
-                        } => Some((level, *selected)),
-                        _ => None,
-                    })
-                {
-                    parts.push(c.clone());
-                    parts.push(l.clone());
+        } else {
+            match self.sidebar_tab {
+                SidebarTab::Lang => {
+                    parts.push(SidebarTab::Lang.label().to_owned());
+                    if let Some(lang) = self.lang_at(self.stats_lang) {
+                        parts.push(lang);
+                    }
                 }
-                parts.push(id.rsplit('/').next().unwrap_or(id).to_owned());
-                // The Text layer is the deepest tree layer, so its own
-                // selection is what `selector_selected` finds.
-                if let Some((start, len)) = self.text_slice(id, self.selector_selected()) {
-                    parts.push(format!("slice {start}-{}", start + len));
+                SidebarTab::Texts => {
+                    parts.push(SidebarTab::Texts.label().to_owned());
+                    if let Some(lang) = self.texts_scope() {
+                        parts.push(lang.to_owned());
+                    }
+                    if let Some(id) = self.text_at(self.stats_text) {
+                        parts.push(id.rsplit('/').next().unwrap_or(&id).to_owned());
+                    }
                 }
             }
         }
@@ -1113,49 +1138,41 @@ impl App {
 
     /// The runs the Stats tab shows: the current scope's attempts, newest
     /// first — the highlighted one is what `Enter` puts a menu on. The
-    /// scope is the deepest drill-down level, or the root's language.
-    /// Borrowed so a frame costs a filter and a sort, not a copy of every
-    /// keylog.
+    /// scope is the open text page's focused row, or the sidebar tab's
+    /// selection: a language on the Lang tab, a text (or the Texts tab's
+    /// scope) on the Texts tab. Borrowed so a frame costs a filter and a
+    /// sort, not a copy of every keylog.
     #[must_use]
     pub fn stats_runs(&self) -> Vec<&Attempt> {
-        let tree = self.stats_tree();
-        let root_lang = if tree.is_none() && self.stats_lang > 0 {
-            series::languages(&self.attempts)
-                .into_iter()
-                .nth(self.stats_lang - 1)
-                .map(|(name, _)| name)
+        let (page, lang) = match self.stats_page() {
+            Some((id, _)) => (Some(id.clone()), None),
+            None => match self.sidebar_tab {
+                SidebarTab::Lang => (None, self.lang_at(self.stats_lang)),
+                SidebarTab::Texts => (None, self.texts_scope().map(str::to_owned)),
+            },
+        };
+        let page = page.as_deref();
+        // On the Texts tab a selected text narrows the list to that text;
+        // on a text page the focused slice narrows it further.
+        let text = if page.is_none() && self.sidebar_tab == SidebarTab::Texts && self.stats_text > 0
+        {
+            self.text_at(self.stats_text)
         } else {
             None
         };
-        let category = match tree {
-            Some(TreeLevel::Category { c } | TreeLevel::CategoryLanguage { c, .. }) => {
-                Some(c.as_str())
-            }
-            _ => None,
-        };
-        let tree_lang = match tree {
-            Some(TreeLevel::CategoryLanguage { l, .. }) => Some(l.as_str()),
-            _ => None,
-        };
-        let (text, slice) = match self.stats_scope() {
-            Some((TreeLevel::Text { id }, selected)) => {
-                (Some(id.as_str()), self.text_slice(id, selected))
-            }
-            _ => (None, None),
-        };
+        let slice = self
+            .stats_page()
+            .and_then(|(id, entry)| self.text_slice(id, entry));
         let mut runs: Vec<&Attempt> = self
             .attempts
             .iter()
             .filter(|attempt| {
                 let id = attempt.text_id.as_str();
-                root_lang
-                    .as_deref()
+                lang.as_deref()
                     .is_none_or(|lang| series::language_of(id) == lang)
-                    && category.is_none_or(|cat| series::category_of(id) == cat)
-                    && tree_lang.is_none_or(|lang| series::language_of(id) == lang)
-                    && text.is_none_or(|want| id == want)
+                    && page.or(text.as_deref()).is_none_or(|want| id == want)
                     && slice.is_none_or(|(start, len)| {
-                        // "Runs of this text that overlap the drilled slice."
+                        // "Runs of this text that overlap the focused slice."
                         start < attempt.start + attempt.len && attempt.start < start + len
                     })
             })
@@ -1267,27 +1284,11 @@ impl App {
         let layer = match item {
             0 => Layer::Replay(Replay::new(&attempt, self.slice_text(&attempt))),
             1 | 2 => {
-                // Text info and slice info open the *same page*; slice
-                // info arrives focused on the run's slice: its row among
-                // the text's practiced slices, or the text row itself when
-                // the log shifted and this run's slice is gone.
-                let selected = if item == 1 {
-                    0
-                } else {
-                    self.slices_of(&attempt.text_id)
-                        .iter()
-                        .position(|(row, _)| {
-                            matches!(row, SelectorRow::Slice(s, l)
-                                if *s == attempt.start && *l == attempt.len)
-                        })
-                        .map_or(0, |pos| pos + 1)
-                };
-                Layer::Tree {
-                    level: TreeLevel::Text {
-                        id: attempt.text_id.clone(),
-                    },
-                    selected,
-                }
+                // Info actions are not views over the menu — they move
+                // the sidebar (round 5, owner: "text slice and slice info
+                // is the selected text on the text tab in the sidebar").
+                self.show_info(&attempt, item == 2);
+                return;
             }
             3 | 4 => Layer::Viewer {
                 text_id: attempt.text_id.clone(),
@@ -1304,64 +1305,160 @@ impl App {
         self.nav.push(layer);
     }
 
-    /// Enter/`o`/click on a selector row: what the row *does* — at the
-    /// root it picks the language or enters the tree; inside the tree it
-    /// pushes the level below.
-    fn activate_row(&mut self, row: usize) {
+    /// Text info / slice info: the stack collapses onto the Texts tab's
+    /// page of the run's text — the sidebar pointing at it, slice info
+    /// with the run's slice row focused.
+    fn show_info(&mut self, attempt: &Attempt, slice: bool) {
+        let entry = if slice {
+            self.slices_of(&attempt.text_id)
+                .iter()
+                .position(|(row, _)| {
+                    matches!(row, SelectorRow::Slice(s, l)
+                        if *s == attempt.start && *l == attempt.len)
+                })
+                .map_or(0, |pos| pos + 1)
+        } else {
+            0
+        };
+        self.stats_text = series::texts_by(&self.attempts, None)
+            .iter()
+            .position(|(id, _)| *id == attempt.text_id)
+            .map_or(0, |pos| pos + 1);
+        self.sidebar_tab = SidebarTab::Texts;
+        self.stats_scope_lang = None;
+        self.stats_selected = 0;
+        self.nav.clear();
+        self.nav.push(Layer::Text {
+            id: attempt.text_id.clone(),
+            entry,
+        });
+    }
+
+    /// Open (Enter / `Alt+Enter` / `o` / click) sidebar row `row` (owner:
+    /// "alt+enter opens selected row same as enter"): on the Lang tab a
+    /// language hands over to the Texts tab scoped to it; on the Texts
+    /// tab a text opens its page; on the page a slice row opens the plain
+    /// view of that slice. Selecting is part of opening — the row is
+    /// highlighted before it acts.
+    fn open_selector_row(&mut self, row: usize) {
+        self.set_selector_selected(row);
         let Some((kind, _)) = self.selector_rows().get(row).cloned() else {
             return;
         };
-        let push = |app: &mut Self, level| {
-            app.nav.push(Layer::Tree { level, selected: 0 });
-            app.stats_selected = 0;
-        };
         match kind {
-            SelectorRow::All => self.stats_lang = 0,
-            SelectorRow::Lang(_) => self.stats_lang = row,
-            SelectorRow::Texts => {
-                self.stats_lang = 0;
-                push(self, TreeLevel::Categories);
+            SelectorRow::All => {}
+            SelectorRow::Lang(lang) => self.enter_texts(&lang),
+            SelectorRow::Text(id) => {
+                if self.stats_page().is_none() {
+                    self.nav.push(Layer::Text { id, entry: 0 });
+                    self.stats_selected = 0;
+                }
+                // The page's own text row is already in view.
             }
-            SelectorRow::Category(c) => push(self, TreeLevel::Category { c }),
-            SelectorRow::Language(l) => {
-                let Some(TreeLevel::Category { c }) = self.stats_tree().cloned() else {
+            SelectorRow::Slice(start, len) => {
+                let Some((id, _)) = self.stats_page() else {
                     return;
                 };
-                push(self, TreeLevel::CategoryLanguage { c, l });
+                let id = id.clone();
+                self.nav.push(Layer::Viewer {
+                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
+                    text_id: id.clone(),
+                    text: self.text_of(&id),
+                    slice: Some((start, len)),
+                    scroll: 0,
+                });
             }
-            SelectorRow::Text(id) => {
-                if matches!(self.stats_tree(), Some(TreeLevel::Text { .. })) {
-                    // The text page: row 0 is the text, the rows below are
-                    // its slices — activating one only *switches the view*
-                    // (round 3), it does not push.
-                    self.select_top_row(row);
-                } else {
-                    push(self, TreeLevel::Text { id });
-                }
-            }
-            SelectorRow::Slice(..) => self.select_top_row(row),
         }
     }
 
-    /// Move the top tree layer's selection to `row` without pushing — the
-    /// Text page's rows switch the view in place — and start the new scope
-    /// on its top run.
-    fn select_top_row(&mut self, row: usize) {
-        if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
-            *selected = row;
+    /// Switch to the Texts tab listing the texts of `lang`.
+    fn enter_texts(&mut self, lang: &str) {
+        self.sidebar_tab = SidebarTab::Texts;
+        self.stats_scope_lang = Some(lang.to_owned());
+        self.stats_text = 0;
+        self.stats_selected = 0;
+    }
+
+    /// `Alt+←` / `h` / root `Esc`: one step back (owner: `Alt+←/→` switch
+    /// the two sidebar tabs). Closes a text page, steps from the Texts
+    /// tab to the Lang tab — clearing the scope first — or resets the
+    /// Lang tab to `all`. `false` when already home, so `Esc` there can
+    /// leave the tab instead.
+    fn sidebar_back(&mut self) -> bool {
+        if self.stats_page().is_some() {
+            self.close_text_page();
+            return true;
+        }
+        match self.sidebar_tab {
+            SidebarTab::Texts => {
+                if self.stats_scope_lang.take().is_some() {
+                    self.stats_text = 0;
+                } else {
+                    self.sidebar_tab = SidebarTab::Lang;
+                }
+                self.stats_selected = 0;
+                true
+            }
+            SidebarTab::Lang => {
+                if self.stats_lang > 0 {
+                    self.stats_lang = 0;
+                    self.stats_selected = 0;
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    /// `Alt+→` / `l`: forward — the Lang tab enters the Texts tab of the
+    /// selected language (or of the whole log on `all`); on the Texts tab
+    /// the scope releases and the tab stands at the log's root.
+    fn sidebar_forward(&mut self) {
+        if self.stats_page().is_some() {
+            return;
+        }
+        match self.sidebar_tab {
+            SidebarTab::Lang => {
+                if let Some(lang) = self.lang_at(self.stats_lang) {
+                    self.enter_texts(&lang);
+                } else {
+                    self.sidebar_tab = SidebarTab::Texts;
+                    self.stats_scope_lang = None;
+                    self.stats_text = 0;
+                }
+            }
+            SidebarTab::Texts => {
+                self.stats_scope_lang = None;
+                self.stats_text = 0;
+            }
         }
         self.stats_selected = 0;
     }
 
-    /// Activate the selector row highlighted on the top-most tree layer.
-    fn activate_top_row(&mut self) {
-        let Some(row) = self.nav.iter().rev().find_map(|layer| match layer {
-            Layer::Tree { selected, .. } => Some(*selected),
-            _ => None,
-        }) else {
-            return;
+    /// Pop the text page and anything floating above it.
+    fn close_text_page(&mut self) {
+        if let Some(at) = self
+            .nav
+            .iter()
+            .rposition(|layer| matches!(layer, Layer::Text { .. }))
+        {
+            self.nav.truncate(at);
+        }
+        self.stats_selected = 0;
+    }
+
+    /// `Alt+↑/↓`: move the sidebar's highlighted row, clamped to the
+    /// rows on screen. The run list follows the row, so it restarts.
+    fn move_selector_row(&mut self, steps: usize, forward: bool) {
+        let last = self.selector_rows().len().saturating_sub(1);
+        let current = self.selector_selected().min(last);
+        let next = if forward {
+            (current + steps).min(last)
+        } else {
+            current.saturating_sub(steps)
         };
-        self.activate_row(row);
+        self.set_selector_selected(next);
     }
 
     /// A click on the Stats tab: a breadcrumb crumb pops to that depth, a
@@ -1399,16 +1496,11 @@ impl App {
         }
         match hit {
             Hit::Crumb(i) => self.goto_crumb(i),
-            Hit::Language(row) => {
-                let rows = self.selector_rows().len().max(1);
-                let row = row.min(rows - 1);
+            Hit::Selector(row) => {
                 // A click highlights the row it lands on before acting,
-                // so the level below opens with the trail visible above.
-                if let Some(Layer::Tree { selected, .. }) = self.nav.last_mut() {
-                    *selected = row;
-                }
-                self.activate_row(row);
-                self.stats_selected = 0;
+                // so the tab switch or page it opens shows the trail.
+                let rows = self.selector_rows().len().max(1);
+                self.open_selector_row(row.min(rows - 1));
             }
             Hit::Run(row) => {
                 let last = self.stats_runs().len().saturating_sub(1);
@@ -1459,15 +1551,49 @@ impl App {
 
     /// Stats tab keys: the tab shell (`Tab`, `?`, `q`) stays global, and
     /// the top stack layer owns everything else — `Esc` pops exactly one
-    /// layer, wherever it lands the same two lists answer: `←/→` (`h`/`l`)
-    /// walk the selector, `↑/↓` (`j`/`k`) the run list.
-    fn on_stats_key(&mut self, code: KeyCode) {
+    /// layer, wherever it lands the same two lists answer: `Alt+←/→` walk
+    /// the sidebar tabs, `Alt+↑/↓` its rows, `↑/↓` the run list.
+    fn on_stats_key(&mut self, key: KeyEvent) {
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match self.nav.last() {
-            Some(Layer::Replay(_)) => self.on_replay_key(code),
-            Some(Layer::Viewer { .. }) => self.on_viewer_key(code),
-            Some(Layer::Menu { .. }) => self.on_menu_key(code),
-            Some(Layer::Tree { .. }) => self.on_tree_key(code),
-            None => self.on_root_key(code),
+            // A view or dialog floats above the lists; the one chord it
+            // owes the sidebar is the way out, like `Esc`.
+            Some(Layer::Replay(_) | Layer::Viewer { .. } | Layer::Menu { .. })
+                if alt && key.code == KeyCode::Left =>
+            {
+                self.nav.pop();
+            }
+            Some(Layer::Replay(_)) => self.on_replay_key(key.code),
+            Some(Layer::Viewer { .. }) => self.on_viewer_key(key.code),
+            Some(Layer::Menu { .. }) => self.on_menu_key(key.code),
+            Some(Layer::Text { .. }) | None if alt => self.on_sidebar_alt(key.code),
+            Some(Layer::Text { .. }) | None => self.on_sidebar_key(key.code),
+        }
+    }
+
+    /// The sidebar's `Alt` chords (plan round 5, owner: "`Alt+Left Right`
+    /// swiches betwen them, `Alt+Up Downt` scrools them, `Alt+Enter`
+    /// opens selected row"): tabs, rows, open.
+    fn on_sidebar_alt(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Left => {
+                self.sidebar_back();
+            }
+            KeyCode::Right => self.sidebar_forward(),
+            KeyCode::Up => self.move_selector_row(1, false),
+            KeyCode::Down => self.move_selector_row(1, true),
+            KeyCode::PageUp => self.move_selector_row(10, false),
+            KeyCode::PageDown => self.move_selector_row(10, true),
+            KeyCode::Home => self.set_selector_selected(0),
+            KeyCode::End => {
+                let last = self.selector_rows().len().saturating_sub(1);
+                self.set_selector_selected(last);
+            }
+            KeyCode::Enter => {
+                let row = self.selector_selected();
+                self.open_selector_row(row);
+            }
+            _ => {}
         }
     }
 
@@ -1485,62 +1611,37 @@ impl App {
         true
     }
 
-    /// The root: language rows with `←/→`, the run list with `↑/↓`, `Enter`
-    /// on a run opens its menu (`o` opens the highlighted selector row —
-    /// the way into the `texts` tree), `Esc` leaves the tab.
-    fn on_root_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
-            return;
-        }
-        match code {
-            KeyCode::Esc => self.goto_practice(),
-            KeyCode::Enter => {
-                if self.stats_runs().is_empty() {
-                    let row = self.stats_lang;
-                    self.activate_row(row);
-                } else {
-                    self.open_run_menu();
-                }
-            }
-            KeyCode::Char('o') => {
-                let row = self.stats_lang;
-                self.activate_row(row);
-            }
-            KeyCode::Left | KeyCode::Char('h') => self.cycle_selector(false),
-            KeyCode::Right | KeyCode::Char('l') => self.cycle_selector(true),
-            KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
-            KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
-            KeyCode::PageUp => self.move_stats_run(10, false),
-            KeyCode::PageDown => self.move_stats_run(10, true),
-            KeyCode::Home => self.stats_selected = 0,
-            KeyCode::End => self.stats_selected = self.stats_runs().len().saturating_sub(1),
-            _ => {}
-        }
-    }
-
-    /// A drill-down level: same two lists (the selector row moves within
-    /// the level), `Enter` on a run opens its menu, `o` drills the
-    /// highlighted row one level deeper, `Esc` pops this layer — back to
-    /// the option that opened it.
-    fn on_tree_key(&mut self, code: KeyCode) {
+    /// The lists — sidebar tab or text page, same two lists everywhere:
+    /// `←/→` (`h`/`l`) walk the sidebar back and forward, `↑/↓` (`j`/`k`)
+    /// the run list, `Enter` on a run opens its menu (on an empty list it
+    /// opens the highlighted sidebar row), `o` always opens that row, and
+    /// `Esc` steps back — leaving the tab once home.
+    fn on_sidebar_key(&mut self, code: KeyCode) {
         if self.stats_shell_key(code) {
             return;
         }
         match code {
             KeyCode::Esc => {
-                self.nav.pop();
-                self.stats_selected = 0;
+                if !self.sidebar_back() {
+                    self.goto_practice();
+                }
             }
             KeyCode::Enter => {
                 if self.stats_runs().is_empty() {
-                    self.activate_top_row();
+                    let row = self.selector_selected();
+                    self.open_selector_row(row);
                 } else {
                     self.open_run_menu();
                 }
             }
-            KeyCode::Char('o') => self.activate_top_row(),
-            KeyCode::Left | KeyCode::Char('h') => self.cycle_selector(false),
-            KeyCode::Right | KeyCode::Char('l') => self.cycle_selector(true),
+            KeyCode::Char('o') => {
+                let row = self.selector_selected();
+                self.open_selector_row(row);
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                self.sidebar_back();
+            }
+            KeyCode::Right | KeyCode::Char('l') => self.sidebar_forward(),
             KeyCode::Up | KeyCode::Char('k') => self.move_stats_run(1, false),
             KeyCode::Down | KeyCode::Char('j') => self.move_stats_run(1, true),
             KeyCode::PageUp => self.move_stats_run(10, false),
@@ -1631,27 +1732,6 @@ impl App {
                     _ => {}
                 }
             }
-        }
-    }
-
-    /// `←/→`: walk the active selector — the top tree layer's own
-    /// highlight, or the root's language rows (wrapping through
-    /// [`ALL_LANG`]). The run list belongs to whatever is selected, so
-    /// the root restarts its highlight at the top; a fresh context, a
-    /// fresh focus.
-    fn cycle_selector(&mut self, forward: bool) {
-        let rows = self.selector_rows().len().max(1);
-        let step = if forward { 1 } else { rows - 1 };
-        if let Some(Layer::Tree { level, selected }) = self.nav.last_mut() {
-            *selected = (*selected + step) % rows;
-            if matches!(level, TreeLevel::Text { .. }) {
-                // On the text page the scope follows the row, so the run
-                // highlight starts again at the top of the new scope.
-                self.stats_selected = 0;
-            }
-        } else {
-            self.stats_lang = (self.stats_lang + step) % rows;
-            self.stats_selected = 0;
         }
     }
 

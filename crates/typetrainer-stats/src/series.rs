@@ -70,44 +70,18 @@ fn by_runs(mut rows: Vec<(String, usize)>) -> Vec<(String, usize)> {
     rows
 }
 
-/// Every category present in the log with its run count, sorted by name —
-/// the drill-down's first level (`books`, `songs`, …).
+/// The texts typed in the log, sorted by id with run counts — the texts
+/// tab's rows. With a `language` only that language's texts (across all
+/// categories); with `None` every text.
 #[must_use]
-pub fn categories<A: Borrow<Attempt>>(attempts: &[A]) -> Vec<(String, usize)> {
-    rollup(attempts, |id| category_of(id))
-}
-
-/// The languages typed within one `category`, most-run first (ties by
-/// name), with run counts.
-#[must_use]
-pub fn languages_in<A: Borrow<Attempt>>(attempts: &[A], category: &str) -> Vec<(String, usize)> {
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for attempt in attempts {
-        let id = &attempt.borrow().text_id;
-        if category_of(id) == category {
-            *counts.entry(language_of(id)).or_default() += 1;
-        }
-    }
-    by_runs(
-        counts
-            .into_iter()
-            .map(|(name, runs)| (name.to_owned(), runs))
-            .collect(),
-    )
-}
-
-/// The texts typed in one `category` + `language`, sorted by id, with run
-/// counts — the drill-down's leaf list.
-#[must_use]
-pub fn texts_in<A: Borrow<Attempt>>(
+pub fn texts_by<A: Borrow<Attempt>>(
     attempts: &[A],
-    category: &str,
-    language: &str,
+    language: Option<&str>,
 ) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for attempt in attempts {
         let id = &attempt.borrow().text_id;
-        if category_of(id) == category && language_of(id) == language {
+        if language.is_none_or(|lang| language_of(id) == lang) {
             *counts.entry(id.as_str()).or_default() += 1;
         }
     }

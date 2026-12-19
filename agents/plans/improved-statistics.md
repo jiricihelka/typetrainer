@@ -1,6 +1,6 @@
 # Plan: Improved statistics — a Stats main tab with EWPM, year chart, run list and replay
 
-Status: round 4 implemented 2026-12-18 (M13); rounds 1–4 await owner review + merge
+Status: round 5 implemented 2026-12-19 (M14); rounds 1–5 await owner review + merge
 Created: 2026-12-18
 
 ## Goal
@@ -548,7 +548,7 @@ Owner follow-ups (2026-12-19):
 
 | # | milestone | status |
 |---|---|---|
-| 14 | sidebar tabs, aliases, menu colours, fixed chart axis | planned |
+| 14 | sidebar tabs, aliases, menu colours, fixed chart axis | implemented 2026-12-19 |
 
 ## M14 — design
 
@@ -617,3 +617,26 @@ Owner follow-ups (2026-12-19):
 - tape 14 re-recorded as the two-tab story; verify VHS sends Alt
   chords (`{alt+left}`) — if not, drive tabs via crumb clicks in the
   tape and keep the chord coverage in unit tests.
+
+## M14 — implementation notes (2026-12-19)
+
+- **Fixed axis**: the labels format as `{peak:>4.0}` — plain `{:>4}`
+  on a float keeps its decimals, and `440.0` outgrew the four columns
+  and slid the plot 12 cells (caught by `the_year_chart_keeps_its_plot…`,
+  the reason the test exists).
+- **Crumbs force the tab label**: while a text page is open, crumb 0
+  reads `texts` whatever the stored tab was — a page always belongs to
+  the Texts tab, and the escape strip must pop to the right place.
+- **`short_kind` also matches `encyclopedic-entries`** — that is the
+  id the corpus actually stores; the owner's `encyclopedic` alone would
+  never fire on real data.
+- **VHS cannot drive Alt chords or the mouse** (verified live): there
+  is no `Key` nor `Click` command and `Type "{alt+down}"` types the
+  letters literally (the `l` even lands on the Texts tab). So sidebar
+  *rows* stay Alt/click-only — no plain binding was added for them (runs
+  keep plain `↑/↓` per the owner) — and tape 14 (`14-drilldown.tape`,
+  now the two-tab story) tells it with plain keys only: `l` steps to
+  the Texts tab, `k` picks the run, Enter/`j`+Enter walk the menu. The
+  second logged run is a *bash* script head, not python: a VHS `Type`
+  string that *starts* with a `\"` escape fails to parse, and
+  `#!/bin/sh` needs no quotes.

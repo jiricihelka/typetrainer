@@ -140,7 +140,7 @@ fn dots_map_the_window_onto_day_offsets() {
 }
 
 #[test]
-fn the_drilldown_rollups_group_by_id_segments() {
+fn the_rollups_group_by_id_segments() {
     let log = [
         run("songs/en/love", 1, 10, 40.0),
         run("songs/en/love", 2, 10, 40.0),
@@ -156,23 +156,20 @@ fn the_drilldown_rollups_group_by_id_segments() {
     );
     assert_eq!(category_of("/x"), NO_CATEGORY);
     assert_eq!(
-        categories(&log),
+        texts_by(&log, None),
         vec![
-            ("books".to_owned(), 1),
+            ("books/en/alice".to_owned(), 1),
             ("mystery".to_owned(), 1),
-            ("songs".to_owned(), 3),
-        ]
+            ("songs/de/lied".to_owned(), 1),
+            ("songs/en/love".to_owned(), 2),
+        ],
+        "every text of the log, sorted by id, with run counts"
     );
     assert_eq!(
-        languages_in(&log, "songs"),
-        vec![("en".to_owned(), 2), ("de".to_owned(), 1)],
-        "only the songs' languages, most-run first"
+        texts_by(&log, Some("de")),
+        vec![("songs/de/lied".to_owned(), 1)],
+        "a language lists only its own texts, whole ids and counts"
     );
-    assert_eq!(
-        texts_in(&log, "songs", "en"),
-        vec![("songs/en/love".to_owned(), 2)],
-        "the leaf list names whole ids with counts"
-    );
-    let german_books = texts_in(&log, "books", "de");
-    assert!(german_books.is_empty(), "no German books: {german_books:?}");
+    let german_books = texts_by(&log, Some("cs"));
+    assert!(german_books.is_empty(), "no Czech runs: {german_books:?}");
 }

@@ -1,10 +1,13 @@
-# typetrainer — the stats drill-down (plan improved-statistics, rounds 2–3).
+# typetrainer — the stats sidebar tabs (plan improved-statistics, round 5).
 #
-# Two finished runs from two categories (a letter and a poem) give the
-# tree something to show. The tape enters the `texts` row, walks
-# category ▸ language ▸ text, opens the run menu over the text page
-# (dimmed behind it), then switches the page's own selection to the
-# slice row — the view follows without another layer being pushed.
+# A prose run (a stanza of The Tyger) and a code run (a timed run at the
+# head of a shell script) give the by-lang tab two languages and the runs
+# table a kind that needs its short name (`algorithms` → `algo`). The tape
+# opens the stats tab on the Lang tab, steps to the Texts tab with `l`,
+# menus the prose run, jumps to the text's page via "text info", and ends
+# on the full-screen slice view. The Alt chords that drive the sidebar
+# rows cannot be sent by VHS (see tools/README.md), so every move here is
+# a plain key the app binds literally.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -12,16 +15,6 @@ Set Padding 18
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 Set WaitTimeout 8s
-
-Type "./target/debug/typetrainer --id letters/en/lincoln-bixby --mode whole --window-words 3"
-Enter
-Sleep 1.2s
-Type "TO MRS. BIXBY."
-Sleep 0.6s
-Escape
-Sleep 0.3s
-Type "q"
-Sleep 0.5s
 
 Type "./target/debug/typetrainer --id poetry/en/tyger --mode whole --window-words 3"
 Enter
@@ -40,39 +33,70 @@ Type "Could frame thy fearful symmetry?"
 Sleep 0.8s
 Escape
 Sleep 0.3s
+Type "q"
+Sleep 0.5s
+
+# A timed run at the head of the script — clean, so Ctrl+D seals it.
+Type "./target/debug/typetrainer --id algorithms/bash/wordcount --mode time --seconds 30"
+Enter
+Sleep 1.2s
+Type "#!/bin/sh"
+Space
+Type "# wordcount.sh -- rank the words on standard input by frequency."
+Sleep 0.5s
+Ctrl+D
+Sleep 0.5s
+Escape
+Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# `all` → `texts` (the last root row) → open it: the category list.
-Type "Right 2"
-Sleep 0.3s
-Type "o"
-Sleep 0.5s
-Screenshot "target/screenshots/14-categories.png"
+# The Lang tab: `all` and one row per language, most-run first, the run
+# counts flush in one right column, the rows in the table's hues.
+Screenshot "target/screenshots/14-lang.png"
 
-# letters ▸ en — the location line grows one segment per layer.
-Type "o"
+# `l` steps to the Texts tab: `all` and the texts of the whole log,
+# each listed by its title.
+Type "l"
 Sleep 0.4s
-Type "o"
-Sleep 0.5s
-Screenshot "target/screenshots/14-text.png"
+Screenshot "target/screenshots/14-texts.png"
 
-# `o` opens the text *page*: the text itself as first entry, its slices
-# below. Enter menus the run — the popup dims the page behind it.
-Type "o"
+# `j` highlights the older (Tyger) run — newest first, so it sits below;
+# Enter opens its menu — the one dialog that dims its page, colour-coded
+# like the table.
+Type "j"
+Sleep 0.3s
+Enter
+Sleep 0.4s
+Screenshot "target/screenshots/14-menu.png"
+
+# `j` Enter = "text info": not a view but a jump — the page of this
+# text, its sidebar listing the text and its practiced slices.
+Type "j"
+Sleep 0.3s
+Enter
+Sleep 0.4s
+Screenshot "target/screenshots/14-page.png"
+
+# Enter menus the page's run again; four steps down to "show slice" —
+# the text itself, the practiced range in reading ink, filling the whole
+# screen above the navbar.
+Enter
+Sleep 0.3s
+Type "jjjj"
 Sleep 0.4s
 Enter
 Sleep 0.5s
-Screenshot "target/screenshots/14-menu.png"
-
-# Esc closes the menu; → switches to the slice row and the whole view
-# follows — the location line names the slice, the list shrinks to the
-# runs overlapping it. No layer was pushed.
-Escape
-Sleep 0.3s
-Type "Right"
-Sleep 0.5s
 Screenshot "target/screenshots/14-slice.png"
 
-# q quits from anywhere on the stats tab.
+# Esc pops one layer each: the view, the menu, the page, the tab; `q`
+# then quits from the tab's root.
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
+Escape
+Sleep 0.3s
 Type "q"
