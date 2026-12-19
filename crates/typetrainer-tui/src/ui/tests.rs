@@ -11,7 +11,7 @@ use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::{
-    CHAPTER, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
+    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
 };
 use crate::app::{App, Overlay, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
@@ -2279,4 +2279,40 @@ fn the_tree_page_indents_its_levels() {
         "a child sits two columns in from its parent"
     );
     assert_eq!(column("P2"), column("C1") + 2, "both children alike");
+}
+
+#[test]
+fn a_named_slice_rides_the_run_titles() {
+    // Plan `named-slices` (M5): a run started on a named node shows
+    // `{title} · {node}` in the practice header and on the end screen,
+    // and the raw char span retires there.
+    use typetrainer_core::trial::{Slice, TrialMode, build_slice};
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    let entry = app.corpus.find("books/en/one").expect("fixture text");
+    app.trial = build_slice(
+        entry,
+        TrialMode::Whole,
+        Slice {
+            start: 7,
+            len: 5,
+            words: 2,
+        },
+    );
+    app.restart_trial();
+    let header = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(
+        header.contains("one · P2"),
+        "the practice header names the node:\n{header}"
+    );
+    assert!(
+        !header.contains("·7–12"),
+        "the raw span hides behind the name:\n{header}"
+    );
+    type_all(&mut app, "cc dd");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(
+        screen.contains("one · P2"),
+        "the end screen carries the name too:\n{screen}"
+    );
 }

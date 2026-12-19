@@ -671,6 +671,17 @@ pub struct App {
     rng: SmallRng,
 }
 
+/// The recommender dart's seed: `$TYPETRAINER_SEED` when it parses, a
+/// fresh random seed otherwise. The env var exists so the screenshots
+/// tape (`tools/tapes`) can pin the recommender's pick — "the same
+/// seed lands on the same slice" is already the design; this exposes
+/// it to a recording.
+fn dart_seed(from_env: Option<String>) -> u64 {
+    from_env
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or_else(rand::random)
+}
+
 impl App {
     /// Fresh app over `corpus`, starting on `preferred_id` (exact/prefix)
     /// or a filtered random pick. `None` when nothing can be played.
@@ -690,7 +701,7 @@ impl App {
             mode,
             window_words,
             preferred_id,
-            SmallRng::seed_from_u64(rand::random()),
+            SmallRng::seed_from_u64(dart_seed(std::env::var("TYPETRAINER_SEED").ok())),
         )
     }
 
@@ -2456,7 +2467,7 @@ impl App {
     /// Rebuild the session from the current trial text (also used when the
     /// trial itself is swapped — `Session::restart` would keep the *old*
     /// trial's text, silently breaking text switching).
-    fn restart_trial(&mut self) {
+    pub(crate) fn restart_trial(&mut self) {
         self.session = Session::new(self.trial.text.clone());
         self.caps_hint = false;
         self.caps_streak = 0;

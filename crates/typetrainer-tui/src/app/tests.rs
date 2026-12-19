@@ -2387,3 +2387,15 @@ fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
         "esc pops the reader straight back to the lists — the menu retired itself"
     );
 }
+
+#[test]
+fn the_seed_env_pin_parses_and_falls_back() {
+    assert_eq!(dart_seed(Some("57".to_owned())), 57);
+    assert_eq!(dart_seed(Some(" 57\n".to_owned())), 57);
+    // A value that is not a number is no seed at all: the dart draws a
+    // fresh random one, like an unset env — a broken pin must never
+    // silently become a fixed number.
+    let draws: std::collections::HashSet<u64> =
+        (0..8).map(|_| dart_seed(Some("song".to_owned()))).collect();
+    assert!(draws.len() > 1, "an unpinned dart repeats: {draws:?}");
+}

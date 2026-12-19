@@ -327,6 +327,17 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
 /// provenance, a braille speed chart (5 s sliding average, zero baseline,
 /// centered average-WPM line) and the (auto-sized) miss list. The footer the
 /// shell draws below carries the keys (`enter` on, `s` stats).
+/// The trial's title with its named slice attached: `Song · Chorus`
+/// when the run sits on a named node (plan `named-slices`), the bare
+/// title otherwise — hand-made ranges stay nameless there and the
+/// practice header shows their raw span.
+fn trial_heading(app: &App) -> String {
+    match app.trial.slice_label.as_deref() {
+        Some(label) => format!("{} · {label}", app.trial.title),
+        None => app.trial.title.clone(),
+    }
+}
+
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
     let mx = area.width / 10;
@@ -339,7 +350,7 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     };
     let block = panel(app).title(Line::from(vec![
         Span::styled(" results ", app.theme.value()),
-        Span::styled(format!("{} ", app.trial.title), app.theme.muted()),
+        Span::styled(format!("{} ", trial_heading(app)), app.theme.muted()),
     ]));
     frame.render_widget(&block, rect);
     // The miss panel grows with its wrapped content so the whole list
@@ -558,11 +569,13 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(stats).block(
         panel(app)
             .title(Line::from(vec![
-                Span::styled(format!(" {} ", app.trial.title), app.theme.value()),
+                Span::styled(format!(" {} ", trial_heading(app)), app.theme.value()),
                 Span::styled(app.trial.text_id.clone(), app.theme.muted()),
-                // Sliced trials (recommender picks) name their char range.
+                // Unnamed ranges name themselves by span; a named node
+                // already carries its label in the heading (plan
+                // `named-slices`).
                 Span::styled(
-                    if app.trial.start > 0 {
+                    if app.trial.start > 0 && app.trial.slice_label.is_none() {
                         let end = app.trial.start + app.trial.text.chars().count();
                         format!(" ·{}–{} ", app.trial.start, end)
                     } else {

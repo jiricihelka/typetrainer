@@ -27,9 +27,14 @@ Two bars frame the screen. The one across the **top** is the *location*
 — the path in the menu tree, like an IDE's:
 
 ```text
-» Statistics > Books > English > alice > Slice 0-11
+» Statistics > Songs > English > Fat Dracula > Verse 1
 ```
 
+The last crumb names the focused slice: the node's name when the
+range is exactly a node of the text's slice tree (or a join of
+contiguous siblings, `Verse 1 – Chorus`), a raw `Slice 0-11` span
+when it is a hand-made range no node answers to (plan
+`named-slices`).
 Under it rides the **EWPM** of exactly that scope, with the run count.
 The line at the **bottom**, just above the footer, is the *navigation
 bar* (round 14, owner: "The navigator bar should not show the By Types
@@ -101,8 +106,12 @@ option, never out of everything at once.
 - **Runs** (below the chart, `↑/↓` or wheel): a table of the scope's
   runs, newest first, under a column heading — `date lang kind text
   mode slice wpm acc`. Dates carry the year (`2026-12-18 19:18`);
-  `kind` is the text's category and `slice` the practiced range,
-  `start-end`. The text column takes all the width the fixed columns
+  `kind` is the text's category and `slice` the practiced range — the
+  node's name when the range is exactly one (`Verse 1`, a join
+  `Verse 1 – Chorus`), else the raw `start-end`. On a named slice
+  row `wpm`/`acc` are the run's **in-slice part** only (see
+  [A text's page](#a-texts-page)); elsewhere they are the whole run.
+  The text column takes all the width the fixed columns
   leave, so a long title shows in full on a wide terminal. Languages
   have a four-column and kinds a ten-column; a name longer than its
   column wears a short alias — `javascript` becomes `js`, `python`
@@ -134,12 +143,28 @@ ordering should be described at the bottom of the left bar").
 ## A text's page
 
 Opening a text gives it a *page*, not a folder: its sidebar lists the
-**text itself first** (every run of it), and under it **one row per
-practiced slice**. `Alt+↑/↓` (or a click) moves between the entries and
-the view follows — select a slice and the chart and the run list show
+**text itself first** (every run of it), and under it the text's
+**named slice tree** — one row per node, plan `named-slices` (a text
+whose corpus ships no tree still lists its practiced ranges, so old
+history keeps its rows). A run counts for **every slice it
+overlaps**: the run that starts mid-verse and drifts into the chorus
+stands on the verse row, on the chorus row, and on the text.
+`Alt+↑/↓` (or a click) moves between the entries and the view follows
+— select a slice and the chart and the run list show
 the runs that overlapped it. `v` on a slice row opens its reader,
 `Alt+Enter` floats its menu. Nothing is pushed when you move between
 entries, `esc` still pops the whole page at once.
+
+On a named slice row the numbers speak of the **in-slice part**: a
+run may cross node edges, so its `wpm` and `acc` in the runs table,
+its dot on the chart and its weight in the EWPM come from its
+keystrokes *inside the slice only*. The time it is divided by runs
+from the first in-slice keystroke to the last (a lone in-slice
+keystroke takes the run's own pace), and a run that sits on the
+slice's chars without ever typing one shows an em-dash instead of a
+lie. The `slice` column says which story each row tells: the node's
+name when the range is exactly one, the raw `start-end` span when it
+is history's hand-made range.
 
 ## The run menu and the row menus
 

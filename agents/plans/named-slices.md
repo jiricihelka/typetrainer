@@ -22,7 +22,7 @@ Agreed in the scope phase 2026-12-19; keep statuses current
 | M2 | stats: partial metrics from the keylog (`slice_metrics` — in-slice wpm/acc/overlap), series consume caller-provided metrics | done |
 | M3 | tui: text page lists the named tree (indented rows, overlap counts), scope/chart/EWPM/runs follow with partial metrics, slice names in the runs table | done |
 | M4 | corpus: seed tool + hand-named slice trees for all 108 texts, per-category commits, corpus validation test | done |
-| M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | planned |
+| M5 | practice + docs: slice name in the run title and end screen, docs, tape, screenshots, gate | done |
 
 ## Context
 
@@ -206,8 +206,13 @@ under M4) rather than a new dependency.
       the algorithm trees, loader guard test over the embedded corpus.
       Verified: `every_seed_text_ships_a_named_slice_tree`, seed tool
       idempotent under `--force`, all cuts non-padded.
-- [ ] M5: title, docs, tape + PNG review, `nix flake check` + backlog
-      note; leave branch for review.
+- [x] M5: `trial_heading` names the slice in the practice header and the
+      results banner (raw span only for unnamed ranges); `TYPETRAINER_SEED`
+      pins the recommender dart for the tape; tape `15-slices` (seed 40 →
+      `Fat Dracula · Verse 1`, timed straddle, Verse 1 row with partial
+      metrics) rendered and reviewed; docs: `stats-tab.md` named tree +
+      partial-metric rules, `architecture.md` `slices` sidecar format,
+      `tools/README.md` one-gap-one-keystroke rule.
 
 ## Notes / open questions
 
