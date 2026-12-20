@@ -65,27 +65,31 @@ Screenshot "target/screenshots/17-tree.png"
 
 # Three steps deeper still — Algorithms, Bash. The text row needs no
 # `Enter` to be readable: the selected text previews at once, the meta
-# card above the reading pane (the owner's review). `Enter` on the
-# pair's one text then opens its page — its node rows join the sidebar
-# under the text row, the crumb strip appears at the foot.
+# card above the reading pane (the owner's review), and `s` rides its
+# slice map over the peek too (review round 2). `Enter` on the pair's
+# one text then opens its page with that map — its node rows join the
+# sidebar under the text row, the crumb strip appears at the foot.
 Enter
 Sleep 0.3s
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/17-preview.png"
+Type "s"
+Sleep 0.4s
+Screenshot "target/screenshots/17-peekmap.png"
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/17-page.png"
 
-# `s` cycles the slice map over the preview: first a marking rule per
-# node, then the colours — a hue per sibling, darker per nesting level,
-# the `Part` children one shade under their parent.
-Type "s"
-Sleep 0.4s
-Screenshot "target/screenshots/17-marks.png"
+# The page carries the peek's map in, and `s` cycles it on over the
+# preview — a hue per sibling under the marker rules, then the two
+# together: the `Part` children one shade under their parent.
 Type "s"
 Sleep 0.4s
 Screenshot "target/screenshots/17-colors.png"
+Type "s"
+Sleep 0.4s
+Screenshot "target/screenshots/17-both.png"
 
 # The crosslink: `Tab` to the stats list, and `s` on the stored run
 # *goes to slice* across tabs — the page of Fat Dracula opens with the

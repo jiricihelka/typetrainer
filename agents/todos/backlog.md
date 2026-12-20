@@ -107,10 +107,11 @@ Format: `- [ ] item` — check off when done, add date when finished.
   the Texts explorer tab: corpus tree sidebar, text page with meta card +
   slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
   Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 + the owner's
-  review round done (selection previews without entering, preview
-  autoscrolls to the highlighted slice, crosslink escapes in one press;
-  tape `17-texts`, help-screen section, tapes 13/14/16/17 re-aimed at
-  the new crosslinks, full gate), awaiting owner review + merge with
+  review rounds done (selection previews without entering, slice map
+  included on the peek, preview autoscrolls to the highlighted slice,
+  crosslink escapes in one press; tape `17-texts`, help-screen
+  section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
+  gate), awaiting owner review + merge with
   named-slices; plan: `plans/texts-tab.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring

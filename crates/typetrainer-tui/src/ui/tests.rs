@@ -2637,6 +2637,23 @@ fn the_texts_explorer_previews_the_selected_text() {
         !screen.contains("the corpus — alt+↑/↓"),
         "the way-in note only owns the column without a selection: {screen}"
     );
+    assert!(
+        screen.contains("[s] marks"),
+        "the footer teaches the slice map over a peek: {screen}"
+    );
+    // The slice map works over the selection too (review round 2):
+    // `s` rides the marker rules over the peek, and the next footer
+    // word names the state after that.
+    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    let screen = render(&app);
+    assert!(
+        screen.contains("── P1") && screen.contains("── P2"),
+        "the selected text maps its slices without entering: {screen}"
+    );
+    assert!(
+        screen.contains("[s] colours"),
+        "the footer follows the cycle: {screen}"
+    );
     // A directory row gives the note back.
     app.on_key(alt_key(KeyCode::Left));
     let screen = render(&app);

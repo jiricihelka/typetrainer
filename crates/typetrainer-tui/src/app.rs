@@ -28,7 +28,7 @@ use crate::ui::theme::Theme;
 
 mod texts;
 
-pub use texts::{ExplorerNav, TextsRow, source_label};
+pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
 /// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -2290,15 +2290,16 @@ impl App {
                 let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
                 *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
             } else if let Some((id, ..)) = self.texts_preview() {
-                let current = self
-                    .explore
-                    .preview
-                    .as_ref()
-                    .filter(|(at, _)| *at == id)
-                    .map_or(0, |(_, scroll)| *scroll);
+                let peek = self.explore.preview.as_ref().filter(|peek| peek.id == id);
+                let current = peek.map_or(0, |peek| peek.scroll);
+                let map = peek.map_or(SliceMap::Off, |peek| peek.map);
                 let step = if up { -3 } else { 3 };
                 let moved = (i32::from(current) + step).clamp(0, i32::from(u16::MAX));
-                self.explore.preview = Some((id, u16::try_from(moved).unwrap_or(u16::MAX)));
+                self.explore.preview = Some(Peek {
+                    id,
+                    scroll: u16::try_from(moved).unwrap_or(u16::MAX),
+                    map,
+                });
             }
             return;
         }

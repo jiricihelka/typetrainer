@@ -1275,9 +1275,17 @@ fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     } else {
         hint("alt-↑/↓", "browse");
         hint("enter", "open");
-        if app.texts_preview().is_some() {
-            // The selected text previews, so its arrows scroll it.
+        if let Some((id, _, _, map)) = app.texts_preview() {
+            // The selected text previews, so its arrows scroll it and
+            // `s` maps its slices (owner's review round 2).
             hint("↑/↓", "scroll");
+            if app
+                .corpus
+                .find(&id)
+                .is_some_and(|entry| !entry.meta.slices.is_empty())
+            {
+                hint("s", map.next().label());
+            }
         }
         hint("alt-←", "back");
         hint("esc", "leave");

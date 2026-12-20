@@ -25,6 +25,7 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 | 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | done |
 | 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | done |
 | R | Owner review round: preview follows the explorer cursor, autoscrolls to the highlighted slice, crosslink `Esc` in one press | done |
+| R2 | Same round, follow-up: the slice map works over the selection too (`s` on the peek, state carried into the page) | done |
 
 ## Context
 
@@ -148,6 +149,12 @@ existing crates.
       page + marker pop together (`Alt+←` stays the stepwise walk);
       help and hints reworded, tape 13/14 escape tails one shorter,
       `17-preview.png` shows the peek, all PNGs re-rendered/reviewed.
+- [x] R2 (same round, owner: "the slice preview should also work on
+      selection"): the peek carries a slice map — `s` cycles it over
+      the merely selected text (tree-less texts stay plain), the wheel
+      and arrows keep the map, and entering carries the chosen state
+      into the page; footer gains the `[s] …` hint over a peek; tape
+      17 shows `17-peekmap.png` and its map shots shift one cycle.
 
 ## Notes / open questions
 

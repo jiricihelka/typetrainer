@@ -2632,8 +2632,27 @@ fn a_selected_text_previews_before_it_is_opened() {
         Some(2),
         "the explorer preview keeps its hand-made scroll"
     );
-    // Entering opens the page, which starts its own scroll at the top;
-    // escaping back lands on the text again, so the peek comes back.
+    // The slice map works over the selection too (review round 2):
+    // `s` cycles the peek as it cycles a page.
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(
+        app.texts_preview(),
+        Some(("books/en/t".to_owned(), 0, 1, SliceMap::Markings)),
+        "the selected text maps its slices without entering (the map's \
+         marker row sits over the text, so char 0 rides at line 1)"
+    );
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(
+        app.texts_preview().map(|(_, _, _, map)| map),
+        Some(SliceMap::Off),
+        "the cycle walks marks -> colours -> both -> off"
+    );
+    press(&mut app, KeyCode::Char('s'));
+    // Entering opens the page, which starts its own scroll at the top
+    // and carries the map the peek was read with; escaping back lands
+    // on the text again, so the peek comes back.
     press(&mut app, KeyCode::Enter);
     assert!(
         matches!(
@@ -2641,23 +2660,49 @@ fn a_selected_text_previews_before_it_is_opened() {
             Some(Layer::TextsPage {
                 entry: 0,
                 scroll: 0,
+                map: SliceMap::Markings,
                 ..
             })
         ),
-        "the page opens on its own row: {:?}",
+        "the page opens on its own row, carrying the chosen map: {:?}",
         app.nav.last()
     );
     press(&mut app, KeyCode::Esc);
     assert_eq!(
-        app.texts_preview().map(|(id, ..)| id),
-        Some("books/en/t".to_owned()),
-        "the selection still previews after closing the page"
+        app.texts_preview().map(|(id, _, _, map)| (id, map)),
+        Some(("books/en/t".to_owned(), SliceMap::Markings)),
+        "the selection still previews with its map after closing the page"
     );
     // One level up the cursor rests on a directory: no preview.
     press_alt(&mut app, KeyCode::Left);
     assert!(
         app.texts_preview().is_none(),
         "a directory row previews nothing"
+    );
+}
+
+#[test]
+fn a_mapless_text_keeps_the_peek_plain() {
+    // Review round 2's boundary: `s` maps *slices* — a text without a
+    // tree has none, so the cycle does nothing to its peek.
+    let mut app = app();
+    app.screen = Screen::Texts;
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ Books ▸ English
+    }
+    assert!(
+        app.texts_preview().is_some(),
+        "the fixture's text is selected: {:?}",
+        app.texts_rows()
+    );
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Char('s'));
+    }
+    assert_eq!(
+        app.texts_preview().map(|(_, _, _, map)| map),
+        Some(SliceMap::Off),
+        "a tree-less text has no map to cycle"
     );
 }
 
