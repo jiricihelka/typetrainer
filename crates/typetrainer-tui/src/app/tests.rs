@@ -69,9 +69,8 @@ fn app() -> App {
     App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/one"),
         SmallRng::seed_from_u64(1),
     )
@@ -335,23 +334,34 @@ fn switching_texts_reseats_the_session() {
 #[test]
 fn every_mode_windows_the_text_it_loads() {
     // Owner ruling: the unit of practice is a slice, so no mode serves an
-    // uncut text — whole mode cuts at a paragraph boundary too.
-    let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
+    // uncut text — whole mode cuts at a paragraph boundary too (round 2
+    // M7: the length target is the window).
+    let ten = "one two three four five six seven eight nine ten";
+    let corpus = corpus_with(&[("cut", &format!("{ten}\n\n{ten}\n\n{ten}"))]);
+    let mut rows = RowSet::default();
+    rows.length.target = 20.0;
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        rows,
         TrialMode::Whole,
-        2,
         Some("books/en/cut"),
         SmallRng::seed_from_u64(1),
     )
     .expect("fixture");
-    assert_eq!(app.trial.text, "aa bb", "whole mode cuts to the window");
+    assert_eq!(
+        app.trial.text,
+        format!("{ten}\n\n{ten}"),
+        "whole mode cuts to the length target"
+    );
     assert_eq!(app.trial.start, 0, "an explicit load starts at the top");
     app.cycle_mode();
     assert_eq!(app.mode, TrialMode::TimeTrial { secs: 30 });
-    assert_eq!(app.trial.text, "aa bb", "time trial windows the same way");
+    assert_eq!(
+        app.trial.text,
+        format!("{ten}\n\n{ten}"),
+        "time trial windows the same way"
+    );
     assert_eq!(app.session.pos(), 0, "mode switch restarts the run");
 }
 
@@ -361,9 +371,8 @@ fn zero_second_time_trial_expires_on_next_tick() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::TimeTrial { secs: 0 },
-        60,
         Some("books/en/long"),
         SmallRng::seed_from_u64(1),
     )
@@ -381,26 +390,26 @@ fn recommender_page_edits_and_commits() {
     press(&mut app, KeyCode::Tab); // to config — the page opens at home
     assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
     press(&mut app, KeyCode::Left); // unselected: the slider does not answer
-    assert_eq!(app.draft.window_words, 60, "arrows walk, they do not edit");
-    press(&mut app, KeyCode::Enter); // select the window row
-    press(&mut app, KeyCode::Left); // window row: 60 -> 50
+    assert!(
+        (app.draft.rows.length.target - 60.0).abs() < 1e-9,
+        "arrows walk, they do not edit"
+    );
+    press(&mut app, KeyCode::Enter); // select the length row — off -> preference
+    press(&mut app, KeyCode::Left); // length row: 60 -> 50
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.screen, Screen::Practice, "esc commits and leaves");
-    assert_eq!(app.window_words, 50, "the window row committed");
-    assert_eq!(
-        app.config,
-        RecoConfig::default(),
-        "untouched criteria keep their weights"
+    assert!(
+        (app.rows.length.target - 50.0).abs() < 1e-9,
+        "the length row committed"
     );
-    // Back in: the page re-seeds from what is committed. Cursor down to
-    // the length row, enter selects it at `preference`, the slider
-    // moves, esc applies and closes.
+    // Back in: the page re-seeds from what is committed. The length row
+    // is first, `enter` selects it at `preference`, the slider moves,
+    // `esc` applies and closes.
     press(&mut app, KeyCode::Tab);
-    assert_eq!(
-        app.draft.window_words, 50,
+    assert!(
+        (app.draft.rows.length.target - 50.0).abs() < 1e-9,
         "the draft shows what is in force"
     );
-    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.draft.rows.length.weight,
@@ -409,54 +418,48 @@ fn recommender_page_edits_and_commits() {
     );
     press(&mut app, KeyCode::Right);
     press(&mut app, KeyCode::Right);
-    press(&mut app, KeyCode::Right); // 60 -> 90 words
+    press(&mut app, KeyCode::Right); // 50 -> 80 words
     press(&mut app, KeyCode::Up); // relevance, not the cursor: preference -> priority
     assert_eq!(app.draft.rows.length.weight, Weight::Priority);
     press(&mut app, KeyCode::Down);
     assert_eq!(app.draft.rows.length.weight, Weight::Preference);
-    assert_eq!(app.draft.window_words, 50, "the window row was left alone");
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.screen, Screen::Practice);
     assert!(
-        (app.config.prose.length.target - 90.0).abs() < 1e-9,
+        (app.rows.length.target - 80.0).abs() < 1e-9,
         "target {}",
-        app.config.prose.length.target
+        app.rows.length.target
     );
-    assert_eq!(app.config.prose.length.weight, Weight::Preference);
-    assert_eq!(app.config.prose.novelty.weight, Weight::Off, "still off");
+    assert_eq!(app.rows.length.weight, Weight::Preference);
+    assert_eq!(app.rows.novelty.weight, Weight::Off, "still off");
 }
 
 #[test]
 fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
     let mut app = app();
     press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Char('f'));
-    press(&mut app, KeyCode::Enter); // select the window row
+    press(&mut app, KeyCode::Enter); // select the length row
     let press_mods = |app: &mut App, code: KeyCode, mods: KeyModifiers| {
         app.on_key(KeyEvent::new(code, mods));
     };
     press_mods(&mut app, KeyCode::Right, KeyModifiers::NONE); // 60 + 10
-    assert_eq!(app.draft.window_words, 70);
+    assert!((app.draft.rows.length.target - 70.0).abs() < 1e-9);
     press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // + 2
-    assert_eq!(app.draft.window_words, 72);
+    assert!(
+        (app.draft.rows.length.target - 72.0).abs() < 1e-9,
+        "shift is a fifth of a bar char"
+    );
     press_mods(&mut app, KeyCode::Left, KeyModifiers::CONTROL); // - 30
-    assert_eq!(app.draft.window_words, 42);
-    // Clamped into the shared 20–200 axis.
+    assert!((app.draft.rows.length.target - 42.0).abs() < 1e-9);
+    // Clamped into the 20–200 word axis.
     for _ in 0..10 {
         press_mods(&mut app, KeyCode::Right, KeyModifiers::CONTROL);
     }
-    assert_eq!(app.draft.window_words, 200, "the axis tops out at 200");
-    // Length shares the axis and the steps; difficulty runs 3–9 ch/word.
-    press(&mut app, KeyCode::Esc); // commit and leave
-    press(&mut app, KeyCode::Tab); // back in: the draft re-seeds
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
-    press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // 60 + 2 words
     assert!(
-        (app.draft.rows.length.target - 62.0).abs() < 1e-9,
-        "shift is a fifth of a bar char: {}",
-        app.draft.rows.length.target
+        (app.draft.rows.length.target - 200.0).abs() < 1e-9,
+        "the axis tops out at 200"
     );
+    // Difficulty runs 3–9 ch/word on its own axis.
     press(&mut app, KeyCode::Enter); // deselect — the cursor is free again
     press(&mut app, KeyCode::Down); // difficulty row
     press(&mut app, KeyCode::Enter);
@@ -474,7 +477,6 @@ fn selecting_keeps_the_level_and_frees_the_cursor() {
     let mut app = app();
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down); // onto weakness, on by default
     press(&mut app, KeyCode::Enter); // select — already on, level untouched
     assert_eq!(app.draft.rows.weakness.weight, Weight::Preference);
@@ -487,14 +489,14 @@ fn selecting_keeps_the_level_and_frees_the_cursor() {
         "deselecting is not switching off"
     );
     for _ in 0..3 {
-        press(&mut app, KeyCode::Up); // the cursor answers now: 3 → 2 → 1 → 0
+        press(&mut app, KeyCode::Up); // the cursor answers now: 2 → 1 → 0 → novelty
     }
     assert_eq!(app.draft.rows.weakness.weight, Weight::Priority);
-    press(&mut app, KeyCode::Enter); // window row: select for its slider
-    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Enter); // the cursor walked to novelty: it starts
     assert_eq!(
-        app.draft.window_words, 50,
-        "the cursor walked to the window"
+        app.draft.rows.novelty.weight,
+        Weight::Preference,
+        "selecting an off row starts it at preference"
     );
 }
 
@@ -505,12 +507,12 @@ fn config_esc_commits_and_closes_the_tab() {
     // `improved-config`).
     let mut app = app();
     press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Enter); // select the window row
+    press(&mut app, KeyCode::Enter); // select the length row
     press(&mut app, KeyCode::Right); // 60 -> 70
     assert_eq!(app.screen, Screen::Config);
     press(&mut app, KeyCode::Esc); // commit and leave
     assert_eq!(app.screen, Screen::Practice);
-    assert_eq!(app.window_words, 70);
+    assert!((app.rows.length.target - 70.0).abs() < 1e-9);
     assert!(!app.should_quit);
     // An unedited page just closes: no commit, no re-cut, no warning.
     let text = app.trial.text.clone();
@@ -788,9 +790,8 @@ fn cold_pick_repeats_from_the_same_seed() {
         App::with_rng(
             corpus_with(&pairs),
             Filter::default(),
-            RecoConfig::default(),
+            RowSet::default(),
             TrialMode::Whole,
-            60,
             Some("books/en/one"),
             SmallRng::seed_from_u64(seed),
         )
@@ -831,9 +832,8 @@ fn named_pick_offers_only_nodes_and_joins() {
         let mut app = App::with_rng(
             corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
             Filter::default(),
-            RecoConfig::default(),
+            RowSet::default(),
             TrialMode::Whole,
-            60,
             Some("books/en/two"),
             SmallRng::seed_from_u64(seed),
         )
@@ -860,9 +860,8 @@ fn time_mode_pick_lands_on_paragraph_slices() {
     let mut app = App::with_rng(
         corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::TimeTrial { secs: 30 },
-        60,
         Some("books/en/two"),
         SmallRng::seed_from_u64(3),
     )
@@ -893,9 +892,8 @@ fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     let mut app = App::with_rng(
         corpus_meta("two", "aa bb\n\ncc dd", TWO_SLICES),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::TimeTrial { secs: 30 },
-        60,
         Some("books/en/two"),
         SmallRng::seed_from_u64(11),
     )
@@ -911,7 +909,7 @@ fn weakness_pulls_the_pick_to_the_failing_paragraph() {
     app.set_keyboard(KeyboardProfile::default_us());
     assert_eq!(app.seqs.len(), 1, "the text is indexed for scoring");
     press(&mut app, KeyCode::Esc);
-    app.config.prose.weakness.weight = Weight::Requirement; // drive the pick hard
+    app.rows.weakness.weight = Weight::Requirement; // drive the pick hard
     let mut failing = 0;
     let mut clean = 0;
     for _ in 0..20 {
@@ -944,30 +942,36 @@ fn finished_trial_absorbs_into_the_model() {
 }
 
 #[test]
-fn the_window_row_recuts_the_current_text() {
-    let corpus = corpus_with(&[("cut", "aa bb\n\ncc dd\n\nee ff")]);
+fn the_length_target_recuts_the_current_text() {
+    let ten = "one two three four five six seven eight nine ten";
+    let corpus = corpus_with(&[("cut", &format!("{ten}\n\n{ten}\n\n{ten}\n\n{ten}"))]);
+    let mut rows = RowSet::default();
+    rows.length.target = 20.0;
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        rows,
         TrialMode::Whole,
-        2,
         Some("books/en/cut"),
         SmallRng::seed_from_u64(1),
     )
     .expect("fixture");
-    assert_eq!(app.trial.text, "aa bb", "cut to the 2-word window");
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Enter); // select the window row — its 2 is off-axis
     assert_eq!(
-        app.draft.window_words, 20,
-        "a sub-axis window loads clamped"
+        app.trial.text,
+        format!("{ten}\n\n{ten}"),
+        "cut to the 20-word target"
     );
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter); // select the length row
     press(&mut app, KeyCode::Right); // 20 → 30 words
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.window_words, 30, "the row committed");
+    assert!(
+        (app.rows.length.target - 30.0).abs() < 1e-9,
+        "the row committed"
+    );
     assert_eq!(
-        app.trial.text, "aa bb\n\ncc dd\n\nee ff",
+        app.trial.text,
+        format!("{ten}\n\n{ten}\n\n{ten}"),
         "applying the configuration re-cuts the run in hand"
     );
 }
@@ -976,8 +980,8 @@ fn the_window_row_recuts_the_current_text() {
 fn weight_keys_walk_the_five_stops() {
     let mut app = app();
     press(&mut app, KeyCode::Tab);
-    for _ in 0..3 {
-        press(&mut app, KeyCode::Down); // window → length → difficulty → weakness
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down); // length → difficulty → weakness
     }
     let before = app.draft.rows.weakness;
     press(&mut app, KeyCode::Right);
@@ -1023,12 +1027,12 @@ fn weight_keys_walk_the_five_stops() {
     );
     press(&mut app, KeyCode::Esc);
     assert_eq!(
-        app.config.prose.weakness.weight,
+        app.rows.weakness.weight,
         Weight::Preference,
         "the draft is what got applied"
     );
     assert_eq!(
-        app.config.prose.speed.weight,
+        app.rows.speed.weight,
         Weight::Preference,
         "its neighbour untouched"
     );
@@ -1075,9 +1079,8 @@ fn mixed_app() -> App {
     App::with_rng(
         mixed_corpus(),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/one"),
         SmallRng::seed_from_u64(3),
     )
@@ -1224,7 +1227,7 @@ fn the_selection_survives_a_restart_through_the_file() {
     crate::persist::save_settings_to(&path, &app.settings()).expect("save");
     let src = std::fs::read_to_string(&path).expect("read");
     assert!(
-        src.contains("\"sources\""),
+        src.contains("\"filters\""),
         "the section rides along: {src}"
     );
 
@@ -1236,9 +1239,8 @@ fn the_selection_survives_a_restart_through_the_file() {
     let restarted = App::with_rng(
         mixed_corpus(),
         filter,
-        loaded.config,
+        loaded.rows,
         TrialMode::Whole,
-        60,
         None,
         SmallRng::seed_from_u64(9),
     )
@@ -1262,7 +1264,7 @@ fn p_walks_the_panels_and_the_row_cursor_survives() {
     let mut app = mixed_app();
     press(&mut app, KeyCode::Tab); // to config
     assert_eq!(app.draft.panel, DraftPanel::Criteria);
-    press(&mut app, KeyCode::Down); // window -> length
+    press(&mut app, KeyCode::Down); // length → difficulty
     press(&mut app, KeyCode::Char('p'));
     assert_eq!(app.draft.panel, DraftPanel::Sources);
     press(&mut app, KeyCode::Char('p'));
@@ -1274,7 +1276,7 @@ fn p_walks_the_panels_and_the_row_cursor_survives() {
     assert_eq!(app.draft.row, 1, "the row cursor rode along");
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        app.draft.rows.length.weight,
+        app.draft.rows.difficulty.weight,
         Weight::Preference,
         "`enter` still selects the row the cursor was left on"
     );
@@ -1288,11 +1290,14 @@ fn tab_leaves_the_tab_and_the_draft_rides_out_unrecut() {
     let mut app = app();
     let text = app.trial.text.clone();
     press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Enter); // select the window row
+    press(&mut app, KeyCode::Enter); // select the length row
     press(&mut app, KeyCode::Right); // 60 -> 70
     press(&mut app, KeyCode::Tab); // config -> texts
     assert_eq!(app.screen, Screen::Texts, "tab leaves the config tab");
-    assert_eq!(app.window_words, 70, "the edit applied on the way out");
+    assert!(
+        (app.rows.length.target - 70.0).abs() < 1e-9,
+        "the edit applied on the way out"
+    );
     assert_eq!(app.trial.text, text, "but the run was left in hand");
 }
 
@@ -1387,90 +1392,64 @@ pub(crate) fn kinds_corpus() -> Corpus {
 }
 
 #[test]
-fn the_page_opens_at_the_runs_kind_and_commits_only_that_slot() {
+fn the_page_opens_on_the_committed_criteria_and_commits_them() {
+    // Round 2 M7: prose and code score through the one working profile —
+    // the page opens on it whatever kind the run sits on, and a commit
+    // writes the one slot there.
     let mut app = App::with_rng(
         kinds_corpus(),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("algorithms/c/sort"),
         SmallRng::seed_from_u64(7),
     )
     .expect("corpus has texts");
-    assert_eq!(app.trial_kind(), Kind::Code, "the run sits on code");
-    // Give the prose profile a loud row first: the draft must not touch it.
-    app.config.prose.length.weight = Weight::Requirement;
     press(&mut app, KeyCode::Tab); // to config
     assert_eq!(
-        app.draft.kind,
-        Kind::Code,
-        "the page opens on the kind being practised"
+        app.draft.rows, app.rows,
+        "the page shows the criteria in force, kind-blind"
     );
-    assert_eq!(app.draft.rows, RecoConfig::default().code);
-    press(&mut app, KeyCode::Down); // window -> length
-    press(&mut app, KeyCode::Enter); // select: off -> preference
+    press(&mut app, KeyCode::Enter); // select the length row: off -> preference
     press(&mut app, KeyCode::Esc); // commit
     assert_eq!(
-        app.config.code.length.weight,
+        app.rows.length.weight,
         Weight::Preference,
-        "the drafted rows land in the kind they came from"
-    );
-    assert_eq!(
-        app.config.prose.length.weight,
-        Weight::Requirement,
-        "the other profile is not the draft's business"
+        "the drafted rows land in the one working profile"
     );
 }
 
 #[test]
-fn k_flips_the_profile_under_the_draft_and_esc_commits_both() {
+fn edits_reseed_and_the_page_survives_a_kind_change() {
     let mut app = App::with_rng(
         kinds_corpus(),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/one"),
         SmallRng::seed_from_u64(5),
     )
     .expect("corpus has texts");
-    app.config.code.length.weight = Weight::Priority;
+    app.rows.length.weight = Weight::Priority;
     press(&mut app, KeyCode::Tab); // to config
-    assert_eq!(app.draft.kind, Kind::Prose);
-    // Light prose `length`: off -> preference by selecting it.
-    press(&mut app, KeyCode::Down); // window -> length
-    press(&mut app, KeyCode::Enter);
-    // `k`: the code profile takes the stage, drafts swap, cursor stays put.
-    press(&mut app, KeyCode::Char('k'));
-    assert_eq!(
-        app.draft.kind,
-        Kind::Code,
-        "the switch lands on the other kind"
-    );
     assert_eq!(
         app.draft.rows.length.weight,
         Weight::Priority,
-        "its saved rows"
+        "the draft re-seeds from what is committed"
     );
+    // Light the row further and leave mid-edit for the Texts tab: the
+    // silent apply keeps it; coming back re-seeds from the commit.
+    press(&mut app, KeyCode::Enter); // select — Priority is kept
+    press(&mut app, KeyCode::Up); // Priority wraps along the stops
+    press(&mut app, KeyCode::Tab); // config -> texts, applying on the way
+    assert_eq!(app.screen, Screen::Texts);
+    assert_eq!(app.rows.length.weight, app.draft.rows.length.weight);
+    press(&mut app, KeyCode::Char('f')); // back to the Recommender page
+    assert_eq!(app.screen, Screen::Config);
     assert_eq!(
-        app.draft.other.length.weight,
-        Weight::Preference,
-        "the prose edit rides along, nothing lost to the flip"
+        app.draft.rows.length.weight, app.rows.length.weight,
+        "a fresh draft matches the commit"
     );
-    // Edit the code side too, flip back to check the drafts swap cleanly.
-    press(&mut app, KeyCode::Up); // priority -> requirement
-    press(&mut app, KeyCode::Char('k'));
-    assert_eq!(
-        app.draft.rows.length.weight,
-        Weight::Preference,
-        "prose again"
-    );
-    assert_eq!(app.draft.other.length.weight, Weight::Requirement);
-    press(&mut app, KeyCode::Char('k'));
-    press(&mut app, KeyCode::Esc); // commit both slots
-    assert_eq!(app.config.prose.length.weight, Weight::Preference);
-    assert_eq!(app.config.code.length.weight, Weight::Requirement);
 }
 
 #[test]
@@ -2125,9 +2104,8 @@ pub(crate) fn named_app(text: &str, tail: &str) -> App {
     App::with_rng(
         corpus_meta("one", text, tail),
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/one"),
         SmallRng::seed_from_u64(3),
     )
@@ -2625,9 +2603,8 @@ fn texts_page_lists_the_tree_and_enter_scrolls_to_the_slice() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/t"),
         SmallRng::seed_from_u64(1),
     )
@@ -2691,9 +2668,8 @@ fn a_selected_text_previews_before_it_is_opened() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/t"),
         SmallRng::seed_from_u64(5),
     )
@@ -2777,9 +2753,8 @@ fn the_slice_map_rides_across_entries() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/t"),
         SmallRng::seed_from_u64(9),
     )
@@ -2849,9 +2824,8 @@ fn the_preview_autoscrolls_to_the_slice_the_cursor_lands_on() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/t"),
         SmallRng::seed_from_u64(6),
     )
@@ -2953,9 +2927,8 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
     let mut app = App::with_rng(
         corpus,
         Filter::default(),
-        RecoConfig::default(),
+        RowSet::default(),
         TrialMode::Whole,
-        60,
         Some("books/en/t"),
         SmallRng::seed_from_u64(3),
     )

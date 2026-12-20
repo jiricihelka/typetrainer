@@ -1,7 +1,7 @@
 //! The Config tab (plan `improved-config`): a sidebar of config **pages**
 //! beside the focused page's controls, with a help window under them
 //! naming the option the cursor is on. Two pages: the *Recommender* —
-//! the trial window, the per-kind criteria and the source chips, the
+//! the five criteria and the source chips, the
 //! whole vocabulary the old `f` overlay edited (plan
 //! `recommendation-config`) — and the *Text sets* page, where named
 //! subsets of the corpus are made in a tree and one of them becomes the
@@ -14,8 +14,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, TextSets, WINDOW_MAX,
-    WINDOW_MIN, Weight,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, TextSets, Weight,
 };
 
 use super::{App, Draft, DraftPanel, Screen, SourceChips};
@@ -310,24 +309,19 @@ impl App {
     /// real edit, never just for being looked at.
     #[must_use]
     pub fn draft_changed(&self) -> bool {
-        let kind = self.draft.kind;
-        self.window_words != self.draft.window_words
-            || self.config.for_kind(kind) != self.draft.rows
-            || self.config.for_kind(kind.other()) != self.draft.other
-            || self.sources != self.draft.sources
+        self.rows != self.draft.rows || self.sources != self.draft.sources
     }
 
     /// The Recommender page's keys — the `f` overlay's language without
     /// its `Tab` (the tab bar owns that key on a tab): `↑`/`↓` walk the
     /// cursor, `enter` selects the row under it, and on a selected row
     /// the arrows change meaning (`↑`/`↓` the five relevance stops,
-    /// `←`/`→` the slider); `k` flips the prose · code profile, `p`
-    /// walks criteria ⇄ sources. `Esc` is the tab's.
+    /// `←`/`→` the slider); `p` walks criteria ⇄ sources. `Esc` is the
+    /// tab's.
     fn on_recommender_key(&mut self, key: KeyEvent) {
         match key.code {
-            // The prose · code switch and the panel walk answer on both
-            // halves, so neither key can trap the cursor.
-            KeyCode::Char('k') => self.switch_kind(),
+            // The panel walk answers on both halves, so the key can
+            // never trap the cursor.
             KeyCode::Char('p') => self.switch_panel(true),
             _ if self.draft.panel == DraftPanel::Sources => self.on_sources_key(key),
             KeyCode::Enter => self.toggle_select(),
@@ -349,33 +343,19 @@ impl App {
         }
     }
 
-    /// Re-cut the draft from the committed configuration, aimed at the
-    /// kind of the text the run is on: every fresh visit to the Config
-    /// tab starts the Recommender page showing what is actually in
-    /// force, so looking around never implies an edit (plan
-    /// `improved-config`).
+    /// Re-cut the draft from the committed configuration: every fresh
+    /// visit to the Config tab starts the Recommender page showing what
+    /// is actually in force, so looking around never implies an edit
+    /// (plan `improved-config`).
     pub(crate) fn seed_draft(&mut self) {
-        let kind = self.trial_kind();
         self.draft = Draft {
-            window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
-            rows: self.config.for_kind(kind),
-            kind,
-            other: self.config.for_kind(kind.other()),
+            rows: self.rows,
             sources: self.sources.clone(),
             panel: DraftPanel::default(),
             chip: 0,
             row: 0,
             edit: false,
         };
-    }
-
-    /// `k`: switch which kind's profile the criteria panel is tuning. The
-    /// two drafts swap — edits made on either side survive the flip, and
-    /// the row cursor and selection ride along (both panels have the same
-    /// rows), so tuning prose then code then walking back loses nothing.
-    fn switch_kind(&mut self) {
-        self.draft.kind = self.draft.kind.other();
-        std::mem::swap(&mut self.draft.rows, &mut self.draft.other);
     }
 
     /// `p`: criteria gauges ⇄ source chips. (The tab *bar* owns `Tab`
@@ -525,7 +505,7 @@ impl App {
 
     /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
     fn move_cursor(&mut self, up: bool) {
-        let rows = self.draft.rows.rows().len() + 1;
+        let rows = self.draft.rows.rows().len();
         self.draft.row = if up {
             (self.draft.row + rows - 1) % rows
         } else {
@@ -533,15 +513,15 @@ impl App {
         };
     }
 
-    /// The criterion the cursor is on (`None` on the window row).
+    /// The criterion the cursor is on — every row of the criteria panel
+    /// is one (the trial window row left the page with M7).
     fn criterion(&self) -> Option<usize> {
-        self.draft.row.checked_sub(1)
+        (self.draft.row < self.draft.rows.rows().len()).then_some(self.draft.row)
     }
 
     /// `enter`: select the row under the cursor — a criterion at `off` is
     /// selected at `preference`, the smallest real want — or deselect it,
-    /// keeping whatever level it was at. Selecting the window row is legal:
-    /// it has no relevance, only the slider to edit.
+    /// keeping whatever level it was at.
     fn toggle_select(&mut self) {
         self.draft.edit = !self.draft.edit;
         if self.draft.edit
@@ -552,8 +532,7 @@ impl App {
         }
     }
 
-    /// Selected `↑`/`↓`: one stop along the five relevance stops. Only
-    /// criteria have a relevance — the window row never reaches here.
+    /// Selected `↑`/`↓`: one stop along the five relevance stops.
     fn nudge_weight(&mut self, up: bool) {
         if let Some(idx) = self.criterion() {
             let weight = self.draft.rows.rows()[idx].1.weight;
@@ -565,27 +544,18 @@ impl App {
     /// Selected `←`/`→`: one step of the row's slider. A plain arrow moves
     /// the needle one character of the bar, `shift` a fifth of one and `ctrl`
     /// three — each axis rounds that bar arithmetic to nice numbers, so every
-    /// bar behaves the same way (owner key map, 2026-12-17). The window and
-    /// length rows share the 20–200 word axis; the model-driven rows have no
-    /// slider, only a relevance.
+    /// bar behaves the same way (owner key map, 2026-12-17). The length row
+    /// runs the 20–200 word axis; the model-driven rows have no slider, only
+    /// a relevance.
     fn nudge_value(&mut self, up: bool, mods: KeyModifiers) {
         match self.draft.row {
             0 => {
-                let clamped = self.draft.window_words.clamp(WINDOW_MIN, WINDOW_MAX);
-                let step = words_step(mods) as usize;
-                self.draft.window_words = if up {
-                    clamped.saturating_add(step).min(WINDOW_MAX)
-                } else {
-                    clamped.saturating_sub(step).max(WINDOW_MIN)
-                };
-            }
-            1 => {
                 let step = f64::from(words_step(mods));
                 let target = self.draft.rows.length.target;
                 self.draft.rows.length.target =
                     if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
             }
-            2 => {
+            1 => {
                 let step = difficulty_step(mods);
                 let target = self.draft.rows.difficulty.target;
                 self.draft.rows.difficulty.target = if up { target + step } else { target - step }
@@ -636,27 +606,23 @@ impl App {
                 } else {
                     let mut lines = match self.draft.row {
                         0 => vec![
-                            "window — how many words one run shows".to_owned(),
+                            "length — the slice length the pick reaches for".to_owned(),
                             format!(
-                                "The recommender cuts slices about {} words long from what it picks.",
-                                self.draft.window_words
+                                "Target: {:.0} words — a run is cut about that long, whether or not the row pulls the pick.",
+                                self.draft.rows.length.target
                             ),
                         ],
                         1 => vec![
-                            "length — the slice length the pick reaches for".to_owned(),
-                            format!("Target: {:.0} words.", self.draft.rows.length.target),
-                        ],
-                        2 => vec![
                             "difficulty — characters per word the run should average".to_owned(),
                             format!("Target: {:.1} ch/word.", self.draft.rows.difficulty.target),
                         ],
-                        3 => vec![
+                        2 => vec![
                             "weakness — leans picks toward text where your typing breaks"
                                 .to_owned(),
                             "The keyboard model measures it; the row only carries a relevance."
                                 .to_owned(),
                         ],
-                        4 => vec![
+                        3 => vec![
                             "speed — leans toward the keys you type slowest".to_owned(),
                             "The keyboard model measures it; the row only carries a relevance."
                                 .to_owned(),
@@ -670,8 +636,7 @@ impl App {
                         "selected — enter deselects · ↑/↓ relevance · ←/→ the slider · esc applies"
                             .to_owned()
                     } else {
-                        "↑/↓ walk the rows · enter selects for editing · k prose · code · p sources"
-                            .to_owned()
+                        "↑/↓ walk the rows · enter selects for editing · p sources".to_owned()
                     });
                     lines
                 }

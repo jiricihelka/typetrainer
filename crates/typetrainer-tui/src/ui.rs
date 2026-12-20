@@ -28,9 +28,7 @@ use ratatui::widgets::{
     Axis, Block, BorderType, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Wrap,
 };
 use typetrainer_core::engine::{Session, Typed};
-use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
-};
+use typetrainer_core::select::{DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, Weight};
 use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
@@ -150,21 +148,19 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
                 hint("p", "criteria");
             } else if app.draft.edit {
                 hint("enter", "deselect");
-                if (1..=2).contains(&app.draft.row) {
+                if (0..=1).contains(&app.draft.row) {
                     hint("↑↓", "relevance");
                 }
                 match app.draft.row {
-                    0 | 1 => hint("←→", "words"),
-                    2 => hint("←→", "ch/word"),
-                    3..=5 => hint("↑↓", "relevance"),
+                    0 => hint("←→", "words"),
+                    1 => hint("←→", "ch/word"),
+                    2..=4 => hint("↑↓", "relevance"),
                     _ => {}
                 }
-                hint("k", "profile");
                 hint("p", "sources");
             } else {
                 hint("↑↓", "row");
                 hint("enter", "select");
-                hint("k", "profile");
                 hint("p", "sources");
             }
         }
@@ -426,8 +422,9 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
 /// rank among all scored candidates, and the slice's char range.
 fn why_line(w: &crate::app::WhyLine, mixed: bool, th: &Theme) -> Paragraph<'static> {
     let end = w.start + w.len;
-    // With both kinds in the pool, say which profile did the ranking —
-    // `code · weakness · rank 3/5` ranks within the code slices only.
+    // With both kinds in the pool, say which kind of slice did the
+    // ranking — `code · weakness · rank 3/5` ranks within the code slices
+    // only.
     let kind = if mixed {
         format!("{} · ", w.kind.label())
     } else {
@@ -602,21 +599,23 @@ fn gate_pool(app: &App) -> String {
 }
 
 /// The Config location line and its detail row: the tab and the focused
-/// page, then the facts the page works on — the draft's profile and
-/// window and the store's gate on the Recommender, the store's size and
-/// gate on the Text sets page (owner, 2026-12-20: "the config tab should
-/// also include the location top bar as every other tab"). The shape of
-/// [`texts_headline`].
+/// page, then the facts the page works on — the draft's criteria and the
+/// store's gate on the Recommender, the store's size and gate on the Text
+/// sets page (owner, 2026-12-20: "the config tab should also include the
+/// location top bar as every other tab"). The shape of [`texts_headline`].
 fn config_headline(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
     let pool = gate_pool(app);
     let detail = match app.config_nav.top() {
-        ConfigPage::Recommender => format!(
-            " {} profile · window {} words · offers {} ",
-            app.draft.kind.label(),
-            app.draft.window_words,
-            pool
-        ),
+        ConfigPage::Recommender => {
+            let summary = app.draft.rows.summary();
+            let summary = if summary.is_empty() {
+                "history only"
+            } else {
+                &summary
+            };
+            format!(" {summary} · offers {pool} ")
+        }
         ConfigPage::TextSets => {
             let sets = app.set_rows().len();
             let plural = if sets == 1 { "" } else { "s" };
@@ -2893,9 +2892,10 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The Recommender page's criteria body: the trial window plus the five
-/// weighted gauges. Nothing here excludes a text — a weight only decides
-/// how much that criterion pulls the next pick towards its slider.
+/// The Recommender page's criteria body: the five weighted gauges.
+/// Nothing here excludes a text — a weight only decides how much that
+/// criterion pulls the next pick towards its slider, and the length
+/// row's target is also what the run is cut to (round 2 M7).
 ///
 /// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
@@ -2911,19 +2911,6 @@ fn reco_lines(app: &App) -> Vec<Line<'static>> {
     // The page's own mini tab row: the keys follow the panel it marks,
     // `p` walks criteria ⇄ sources (the tab bar owns `Tab`).
     let mut lines = vec![panel_tabs(DraftPanel::Criteria, th)];
-    // The window row is a trial parameter, not a criterion: needle and
-    // read-out, no relevance. It shares the 20–200 word axis with length.
-    lines.push(gauge_line(
-        RowCursor {
-            focused: d.row == 0,
-            selected: d.edit,
-        },
-        "window",
-        Some((d.window_words as f64, WINDOW_MIN as f64, WINDOW_MAX as f64)),
-        &format!("{} words", d.window_words),
-        None,
-        th,
-    ));
     for (i, (name, dial)) in d.rows.rows().into_iter().enumerate() {
         let (target, value) = match i {
             0 => (
@@ -2938,7 +2925,7 @@ fn reco_lines(app: &App) -> Vec<Line<'static>> {
         };
         lines.push(gauge_line(
             RowCursor {
-                focused: d.row == i + 1,
+                focused: d.row == i,
                 selected: d.edit,
             },
             name,
@@ -3201,7 +3188,6 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("esc pops one page · from the first page it applies and types on"),
         note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
-        note("recommender: k switches the prose · code profile · esc applies both"),
         note("recommender: p → sources · arrows chip · space toggle · a all"),
         note("sets: n new · r rename · d delete · a gates the pool with the set"),
         note("  → the tree · space selects whole parts · t opens a part on Texts"),

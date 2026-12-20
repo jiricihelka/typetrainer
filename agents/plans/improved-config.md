@@ -1,6 +1,6 @@
 # Plan: improved-config
 
-Status: M1–M4 implemented; Round 2 (profile rework + picker UX) planned — awaiting owner go
+Status: M1–M7 implemented; Round 2 (profile rework + picker UX) in progress
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -26,7 +26,7 @@ navigation pushes a new one.
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | done |
 | M5 | Config picker UX: full-width escape strip at Config's foot; sidebar gloss lines removed; set tree red/yellow/green marks + collapsible sections | done |
 | M6 | Unbind `s` from every Stats-tab crosslink (keep slice-map `s`, Texts preview map `s`, all `t` bindings) | done |
-| M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles | planned |
+| M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles — the TUI rewired mechanically, the single-panel rebuild is M8 | done |
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | planned |
 | M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | planned |
 

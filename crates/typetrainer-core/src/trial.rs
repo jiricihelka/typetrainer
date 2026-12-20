@@ -63,17 +63,17 @@ pub struct Trial {
 ///
 /// Both modes window: a trial is never an uncut text (owner ruling, plan
 /// `recommendation-config`), so [`paragraph_window`] cuts at paragraph
-/// boundaries down to `window_words` — in [`TrialMode::Whole`] that is the
+/// boundaries down to `target_words` — in [`TrialMode::Whole`] that is the
 /// whole run the user types, in [`TrialMode::TimeTrial`] the ceiling the
-/// clock is meant to reach. Texts at or under the window, and texts without
+/// clock is meant to reach. Texts at or under the target, and texts without
 /// a blank line, stay whole: a paragraph is never split.
 #[must_use]
-pub fn build(entry: &TextEntry, mode: TrialMode, window_words: usize) -> Trial {
+pub fn build(entry: &TextEntry, mode: TrialMode, target_words: usize) -> Trial {
     Trial {
         text_id: entry.meta.id.clone(),
         title: entry.meta.title.clone(),
         start: 0,
-        text: paragraph_window(&entry.text, window_words.max(1)),
+        text: paragraph_window(&entry.text, target_words.max(1)),
         mode,
         slice_label: None,
     }

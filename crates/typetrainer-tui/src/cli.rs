@@ -39,10 +39,11 @@ pub struct Cli {
     /// Seconds on the time-trial clock.
     #[arg(long, default_value_t = 60)]
     pub seconds: u16,
-    /// Target run length, in words: the ceiling on a slice in either mode
-    /// (and the length criterion while that row is off).
-    #[arg(long, default_value_t = 60)]
-    pub window_words: usize,
+    /// Seed for the run-length target, in words: overrides the `length`
+    /// row's target for this run (clamped onto its 20–200 axis). The row's
+    /// target is what a run is cut to, whether or not the row pulls picks.
+    #[arg(long)]
+    pub window_words: Option<usize>,
     /// Only these categories (repeatable); default: all.
     #[arg(long)]
     pub category: Vec<String>,

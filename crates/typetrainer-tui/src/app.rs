@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    Filter, RecoConfig, RowSet, Settings, Sources, TextSets, select, weighted_sample,
+    Filter, Profile, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord};
@@ -572,7 +572,7 @@ impl Replay {
 /// tab bar above.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum DraftPanel {
-    /// The window row and the five criteria gauges.
+    /// The five criteria gauges.
     #[default]
     Criteria,
     /// The language and category chips selecting the pool.
@@ -616,21 +616,13 @@ pub struct SourceChips {
 }
 
 /// Editing state behind the configuration screen; committed on `Esc`.
-/// The screen tunes **one kind's profile** at a time — [`Draft::kind`]
-/// says which — and `k` flips to the other, both drafts riding along; a
-/// commit writes [`Draft::rows`] and [`Draft::other`] back into their
-/// slots of [`App::config`].
+/// The screen tunes the **one working profile** — prose and code no
+/// longer score apart (plan `improved-config` round 2 M7) — and a commit
+/// writes [`Draft::rows`] back into [`App::rows`].
 #[derive(Debug, Clone)]
 pub struct Draft {
-    /// Draft window size in words — row 0, a trial parameter with no weight.
-    pub window_words: usize,
-    /// The five criteria of the kind being tuned, as drafted.
+    /// The five criteria, as drafted.
     pub rows: RowSet,
-    /// Which kind's profile the rows belong to.
-    pub kind: Kind,
-    /// The *other* kind's rows, held live so `k` can flip back and forth
-    /// without losing edits; `Esc` commits both slots.
-    pub other: RowSet,
     /// The language/category chips being toggled on the sources panel.
     pub sources: Sources,
     /// Which half of the overlay the keys belong to.
@@ -638,8 +630,8 @@ pub struct Draft {
     /// The cursor on the sources panel: an index into [`App::source_chips`]
     /// flattened languages-first.
     pub chip: usize,
-    /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
-    /// [`RowSet::rows`] order.
+    /// Which row the cursor is on: the criteria in [`RowSet::rows`] order,
+    /// 0-based.
     pub row: usize,
     /// Whether the row under the cursor is *selected* — `enter` toggles it,
     /// and only a selected row answers the arrows: `↑`/`↓` move its
@@ -681,13 +673,15 @@ pub struct App {
     /// while the CLI's id-prefix lists stay untouched by the tab.
     pub sources: Sources,
     /// What the user wants the next pick to look like (the committed half
-    /// of [`App::draft`]); `f` edits a draft of it.
-    pub config: RecoConfig,
+    /// of [`App::draft`]); the Recommender page edits a draft of it.
+    pub rows: RowSet,
     /// The user's named text sets and which one gates the pool (plan
     /// `improved-config`); the sets page edits it directly — its edits
     /// commit at once, there is no draft.
     pub sets: TextSets,
-    pub window_words: usize,
+    /// The named profiles read from disk, kept whole so a save never
+    /// drops them; `s`/`l` dialogs (round 2 M8) edit the list.
+    pub profiles: Vec<Profile>,
     pub mode: TrialMode,
     pub trial: Trial,
     pub session: Session,
@@ -791,17 +785,15 @@ impl App {
     pub fn new(
         corpus: Corpus,
         filter: Filter,
-        config: RecoConfig,
+        rows: RowSet,
         mode: TrialMode,
-        window_words: usize,
         preferred_id: Option<&str>,
     ) -> Option<Self> {
         Self::with_rng(
             corpus,
             filter,
-            config,
+            rows,
             mode,
-            window_words,
             preferred_id,
             SmallRng::seed_from_u64(dart_seed(std::env::var("TYPETRAINER_SEED").ok())),
         )
@@ -812,28 +804,26 @@ impl App {
     pub fn with_rng(
         corpus: Corpus,
         filter: Filter,
-        config: RecoConfig,
+        rows: RowSet,
         mode: TrialMode,
-        window_words: usize,
         preferred_id: Option<&str>,
         mut rng: SmallRng,
     ) -> Option<Self> {
         let entry = preferred_id
             .and_then(|id| corpus.find(id))
-            .or_else(|| select(&corpus, &filter, &config, &mut rng))?;
-        let trial = trial::build(entry, mode, window_words);
+            .or_else(|| select(&corpus, &filter, &rows, &mut rng))?;
+        let trial = trial::build(entry, mode, rows.slice_budget());
         let session = Session::new(trial.text.clone());
         // The pool the tab will show is the one the (already merged — CLI
         // flags plus saved file, see `main.rs`) filter carries.
         let sources = Sources::from_filter(&filter);
-        let kind = entry.meta.kind();
         Some(Self {
             corpus,
             filter,
             sources: sources.clone(),
-            config,
+            rows,
             sets: TextSets::default(),
-            window_words,
+            profiles: Vec::new(),
             mode,
             trial,
             session,
@@ -842,10 +832,7 @@ impl App {
             config_nav: ConfigNav::default(),
             viewport: ratatui::layout::Rect::ZERO,
             draft: Draft {
-                window_words,
-                rows: config.for_kind(kind),
-                kind,
-                other: config.for_kind(kind.other()),
+                rows,
                 sources,
                 panel: DraftPanel::default(),
                 chip: 0,
@@ -2626,18 +2613,10 @@ impl App {
         let Some(entry) = self.corpus.find(id) else {
             return;
         };
-        let budget = self.slice_budget_for(entry.meta.kind());
+        let budget = self.rows.slice_budget();
         self.trial = trial::build(entry, self.mode, budget);
         self.why = None;
         self.restart_trial();
-    }
-
-    /// The kind of the text the run is on (prose when the corpus lost it).
-    #[must_use]
-    pub fn trial_kind(&self) -> Kind {
-        self.corpus
-            .find(&self.trial.text_id)
-            .map_or(Kind::Prose, |entry| entry.meta.kind())
     }
 
     /// Whether the chosen pool still holds both kinds — then the why-line
@@ -2656,12 +2635,6 @@ impl App {
         prose && code
     }
 
-    /// How long a run of *this* kind to offer: its length criterion while it
-    /// is on, else the trial window (see [`RowSet::slice_budget`]).
-    fn slice_budget_for(&self, kind: Kind) -> usize {
-        self.config.for_kind(kind).slice_budget(self.window_words)
-    }
-
     /// The recommender's pick: named slice candidates of
     /// every surviving text, scored through the live model
     /// (`selection_weights`), sampled with the shared dart sampler.
@@ -2676,15 +2649,15 @@ impl App {
         };
         let mut cands: Vec<Candidate> = Vec::new();
         let mut slices: Vec<Slice> = Vec::new();
+        // One working profile scores every candidate and cuts every slice
+        // budget (round 2 M7: kinds no longer score apart).
+        let rows = self.rows;
+        let budget = rows.slice_budget();
         for entry in self.corpus.entries() {
             if !self.filter.passes(entry) {
                 continue;
             }
-            // The candidate belongs to its kind: the kind's profile scores
-            // it and its length row cuts the slice budget.
             let kind = entry.meta.kind();
-            let rows = self.config.for_kind(kind);
-            let budget = rows.slice_budget(self.window_words);
             for s in
                 trial::named_candidates(&entry.text, &entry.meta.slices, self.mode, band, budget)
             {
@@ -2711,8 +2684,9 @@ impl App {
         }
         let history = TextHistory::from_attempts(&self.attempts);
         let mut kernel = score::Kernel::new(&self.model, now);
+        // The kernel keeps its prefs per kind, but the one working profile
+        // now feeds both (the recommender stopped telling kinds apart).
         for kind in [Kind::Prose, Kind::Code] {
-            let rows = self.config.for_kind(kind);
             kernel.set_kind_prefs(
                 kind,
                 Prefs {
@@ -2799,13 +2773,11 @@ impl App {
         }
     }
 
-    /// Write the draft into the committed configuration (window, both
-    /// kind profiles, the pool selection) without touching the running
+    /// Write the draft into the committed configuration (the working
+    /// criteria and the pool selection) without touching the running
     /// trial. The Recommender page's silent apply.
     pub(crate) fn apply_draft(&mut self) {
-        self.window_words = self.draft.window_words;
-        *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
-        *self.config.for_kind_mut(self.draft.kind.other()) = self.draft.other;
+        self.rows = self.draft.rows;
         self.commit_sources();
     }
 
@@ -2850,8 +2822,9 @@ impl App {
     #[must_use]
     pub fn settings(&self) -> Settings {
         Settings {
-            config: self.config,
+            rows: self.rows,
             sources: self.sources.clone(),
+            profiles: self.profiles.clone(),
             sets: self.sets.clone(),
         }
     }
@@ -2861,6 +2834,12 @@ impl App {
     pub fn set_sets(&mut self, sets: TextSets) {
         self.sets = sets;
         self.sync_gate();
+    }
+
+    /// Adopt the saved profiles loaded from disk (main, at startup); the
+    /// `s`/`l` dialogs are the only later writers (round 2 M8).
+    pub fn set_profiles(&mut self, profiles: Vec<Profile>) {
+        self.profiles = profiles;
     }
 
     /// Mirror the active set into the pool filter (plan `improved-config`):

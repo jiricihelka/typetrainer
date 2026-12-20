@@ -27,9 +27,8 @@ fn app_on(text: &str) -> App {
     App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -587,9 +586,9 @@ fn config_tab_shows_the_pages_and_the_focused_page() {
         screen.contains("▸ Recommender") && screen.contains("Text sets"),
         "the page sidebar lists the pages:\n{screen}"
     );
-    assert!(screen.contains("window"), "the page's gauges: {screen}");
+    assert!(screen.contains("length"), "the page's gauges: {screen}");
     assert!(
-        screen.contains("window — how many words one run shows"),
+        screen.contains("length — the slice length the pick reaches for"),
         "the help window names the focused row:\n{screen}"
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
@@ -636,11 +635,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
 }
 
 #[test]
-fn the_recommender_page_lists_the_window_and_the_five_criteria() {
+fn the_recommender_page_lists_the_five_criteria() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Tab.into()); // to config — home page
     let screen = render(&app);
-    assert!(screen.contains("window"), "{screen}");
     assert!(screen.contains("length"), "{screen}");
     assert!(screen.contains("difficulty"), "{screen}");
     assert!(screen.contains("measured"), "{screen}");
@@ -649,14 +647,14 @@ fn the_recommender_page_lists_the_window_and_the_five_criteria() {
     assert!(screen.contains("60 words"), "{screen}");
     assert!(screen.contains("nothing here excludes a text"), "{screen}");
     assert!(
-        screen.contains("▸ window"),
-        "cursor starts on the window row: {screen}"
+        screen.contains("▸ length"),
+        "cursor starts on the first criterion: {screen}"
     );
 }
 
 #[test]
 fn reco_rows_are_gauges_needle_and_stops() {
-    // M4: every row can be read as a shape — three needles (window, length,
+    // M4: every row can be read as a shape — two needles (length,
     // difficulty), weight ladders filled to the active stop, words carrying
     // the same values for any terminal.
     let mut app = app_fixture();
@@ -664,7 +662,7 @@ fn reco_rows_are_gauges_needle_and_stops() {
     let screen = render_config(&app);
     assert_eq!(
         screen.matches('┼').count(),
-        3,
+        2,
         "one needle per targeted row:\n{screen}"
     );
     assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
@@ -689,11 +687,10 @@ fn reco_footer_and_help_follow_the_selection() {
     assert!(screen.contains("[esc] apply · back"), "{screen}");
     assert!(screen.contains("[alt-↑↓] pages"), "{screen}");
     assert!(
-        screen.contains("window — how many words one run shows"),
+        screen.contains("length — the slice length the pick reaches for"),
         "the help window names the row under the cursor:\n{screen}"
     );
-    app.on_key(KeyCode::Down.into()); // onto the length row
-    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // select the length row
     let screen = render(&app);
     assert!(
         screen.contains("length — the slice length the pick reaches for"),
@@ -750,9 +747,8 @@ fn a_timed_run_shows_its_leftovers_on_the_result_screen() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::TimeTrial { secs: 0 },
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -1139,8 +1135,8 @@ fn config_screen_shows_the_weighted_criteria() {
         "the location bar names the tab and the page:\n{screen}"
     );
     assert!(
-        screen.contains("prose profile · window 60 words · offers every text"),
-        "the headline details the profile it tunes:\n{screen}"
+        screen.contains("weakness preference · speed preference · offers every text"),
+        "the headline details the drafted criteria:\n{screen}"
     );
     assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
@@ -1161,9 +1157,8 @@ fn sources_app() -> App {
     App::with_rng(
         corpus_with(&[("one", "hello world"), ("two", "again hello")]),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/one"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -1217,9 +1212,8 @@ fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
     let mut app = App::with_rng(
         crate::app::tests::mixed_corpus(),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/one"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -1266,9 +1260,8 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
     let mut app = App::with_rng(
         crate::app::tests::kinds_corpus(),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("algorithms/c/sort"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -1291,7 +1284,9 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
 }
 
 #[test]
-fn the_recommender_page_names_the_profile_and_k_flips_it() {
+fn the_recommender_headline_summarises_the_draft() {
+    // Round 2 M7: the page tunes the one working profile, so the headline
+    // reads as its summary plus the gate's pool — no kinds, no window row.
     let mut app = app_fixture();
     app.on_key(KeyCode::Tab.into());
     let screen = buffer(&app, 100, 30)
@@ -1301,11 +1296,10 @@ fn the_recommender_page_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("prose profile · window"),
-        "the headline details the profile it tunes:\n{screen}"
+        screen.contains("weakness preference · speed preference · offers every text"),
+        "the headline reads the default rows:\n{screen}"
     );
-    assert!(screen.contains("profile"), "k is in the footer: {screen}");
-    app.on_key(KeyCode::Char('k').into());
+    app.draft.rows.length.weight = Weight::Requirement;
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -1313,9 +1307,10 @@ fn the_recommender_page_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("code profile · window"),
-        "`k` flips the detailed profile:\n{screen}"
+        screen.contains("length requirement"),
+        "the draft is what the headline details:\n{screen}"
     );
+    assert!(!screen.contains("profile ·"), "`k` is gone: {screen}");
 }
 
 #[test]
@@ -2561,9 +2556,8 @@ fn texts_tab_renders_tree_location_and_preview() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -2631,9 +2625,8 @@ fn the_texts_explorer_previews_the_selected_text() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(8),
     )
@@ -2733,9 +2726,8 @@ fn sets_fixture() -> App {
     let mut app = App::with_rng(
         mixed_corpus(),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/one"),
         rand::SeedableRng::seed_from_u64(5),
     )
