@@ -1,6 +1,6 @@
 # Plan: improved-config
 
-Status: implemented — branch awaiting owner review
+Status: M1–M4 implemented; Round 2 (profile rework + picker UX) planned — awaiting owner go
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -24,6 +24,11 @@ navigation pushes a new one.
 | M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | done |
 | M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | done |
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | done |
+| M5 | Config picker UX: full-width escape strip at Config's foot; sidebar gloss lines removed; set tree red/yellow/green marks + collapsible sections | planned |
+| M6 | Unbind `s` from every Stats-tab crosslink (keep slice-map `s`, Texts preview map `s`, all `t` bindings) | planned |
+| M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles | planned |
+| M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | planned |
+| M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | planned |
 
 ## Context
 
@@ -183,6 +188,118 @@ headline builders. The body panel's bold page title became a quiet note
 name. Layout: `Constraint::Length(4)` headline row above the sidebar /
 body / help split; `config_hit` follows automatically. All tape
 screenshots re-rendered and the config family reviewed.
+
+## Round 2 — profiles reworked (owner request, 2026-12-20)
+
+Owner scope answers: `window` **merges into `length`**; prose/code
+**removed entirely**; a profile = **set + sliders + filters**, saved as
+**v4 of `recommendation.json`**; the sources chips are **replaced — the
+whole Recommender page is one panel**; `t` stays bound where it is,
+**only the `s`→Stats tab crosslinks unbind**; the work rides **this
+branch**.
+
+### M5 — picker UX (independent of the core rework)
+
+- **Strip placement**: `config_layout` cuts the strip row from the full
+  `area` (like `stats_layout`/`texts_layout`) instead of inside the
+  right column, so it starts at the left edge like everywhere else.
+  `config_hit` follows the layout as always.
+- **Sidebar**: `config_pages_panel` drops the muted gloss line — page
+  names only (they overflowed at 1000 px and added nothing the headline
+  and help don't say).
+- **Set tree marks**: `░/▤/▣` keep, plus colour — nothing selected =
+  **red**, some = **yellow**, all = **green**. New theme helpers
+  (`set_none/set_part/set_all` or reuse of the typo palette) routed
+  through the theme so the ANSI-fallback theme still renders.
+- **Collapsible sections**: `ConfigNav` gains `collapsed: Vec<String>`
+  (paths, not persisted); `set_tree` skips rows under a collapsed
+  ancestor; `Enter` toggles a directory row (leaves: no-op; `t` still
+  jumps, `space` still toggles membership). `▸`/`▾` marks the collapsed
+  state like the Texts tree.
+
+### M6 — unbind `s`→Stats
+
+Remove `Char('s') => goto(Screen::Stats)` from the Config page, the Help
+tab and the finished-run Practice screen. Keep: the Texts preview `s`
+(slice-map cycle) and the viewer map `s` — those are not tab jumps. All
+`t` bindings stay (sets-tree *open on Texts*, results time-trial). The
+quick menu is unchanged (it has no `s`). Footer hints and the help
+manual follow; tapes that answered a finished run with `s` re-aim to
+`Tab` (M9).
+
+### M7 — core rework (`typetrainer-core`)
+
+- **One `RowSet`**: `RecoConfig { prose, code }` → `RecoConfig { rows:
+  RowSet }`; `for_kind`/`for_kind_mut`/`Kind::other` go from the
+  recommender. `corpus::Kind` (text classification) and the stats
+  scoring `kind_prefs` stay untouched.
+- **Window merged**: `slice_budget(window_words)` →
+  `RowSet::slice_budget()` = the `length` target, round()ed, always;
+  weight `Off` now means only "no preference in the pick".
+  `trial::build(entry, mode, words)` keeps its word-count parameter —
+  the app passes the budget (whole mode: the run; time trial: the
+  ceiling). `App::window_words`, `Draft::window_words` and the whole-
+  text fallback go; the CLI window flag is re-aimed to *seed the
+  starting slice-length target* (clamped to the length axis).
+- **v4 file** (tolerant reader unchanged — it still reads by shape, not
+  by `v`):
+  `{"v":4,"current":{"set":"winter","rows":{…},"filters":{"languages":[…],"categories":[…]}},
+  "profiles":[{"name":"…","set":…,"rows":…,"filters":…}], "sets":[…]}`.
+  `Profile` is a core type `{ name, set: String, rows: RowSet,
+  filters: Sources }` (`Sources` reused as-is: empty group = all).
+  `active` lives on `current.set` — the single gate the sets page's `a`
+  also writes. Migration: v1 flat rows / v2 or v3 `profiles.prose`
+  become `current.rows`; the `code` rows and the two-profile split are
+  dropped (owner decision — prose/code gone); v3 `sets`/`active`/
+  `sources` carry over. The writer only ever writes v4.
+
+### M8 — the Recommender page, one panel
+
+The page body is a single panel (no criteria/sources split, no `p`, no
+`k` — `DraftPanel` and `Draft::other` die). Cursor rows top-down:
+
+1. **set** row — the active set's name; `←/→` cycles every set
+   (same gate `a` sets on the Text sets page).
+2. **five criterion sliders** — existing edit model unchanged (`Enter`
+   selects, `↑↓` weight, `←→` target); the old window row is gone, so
+   rows index 0..5 = `length..novelty`.
+3. **types** filter — chips for the categories *present in the set*,
+   `←→` moves the chip cursor, `space` toggles; empty = all.
+4. **languages** filter — chips for the languages of the set's texts
+   *after* the type filter; same keys.
+
+Help window under the body follows the cursor row as today. Headline
+detail becomes `profile {name|"unsaved"} · set {active}` (`gate_pool`
+wording stays for the quick menu). The whole panel edits the working
+profile — an in-memory `Profile` in the App; leaving the page applies it
+silently exactly as the draft did.
+
+- **`s` save**: a name-input overlay (the sets page's `Naming`
+  mechanism); `Enter` on a new name saves, on an existing name asks to
+  confirm (`enter again overwrites`), `default` refused as a name,
+  `Esc` cancels. Footer/help name the keys.
+- **`l` load**: a list overlay of saved profiles (name + its set), `↑↓`
+  select, `Enter` applies, `Esc` cancels; empty store → footer warning.
+  A profile naming a deleted set loads `default` with a warning.
+- Loading/saving never touches `sets` itself; `q`-quit persists the
+  working profile into `current` as today's draft-apply persists config.
+
+### M9 — surface + gate
+
+In-app help (`?`) pages for the Recommender keys and the sets tree
+rewritten; footer hints re-aimed. Tapes: `04b-sources`/`04c-reco-*`
+re-aim (no `p`/`k`), new `19-profile` (filters from a set, save, modify,
+load), finished-run `s` presses become `Tab` (05/12/15 family), `10`/
+`12` help screens follow the manual; every PNG re-rendered and
+reviewed.
+
+Tests: core — `Profile`/v4 round-trip + tolerant legacy reads,
+`slice_budget`, derived type/language candidate lists; tui app — save/
+load key flows incl. overwrite confirm and deleted-set fallback,
+collapse state, `s`-unbind regressions, window removal; ui — single-
+panel render, tree colours via cell styles, both dialogs. Gate:
+`fmt --check`, clippy `-D warnings`, `cargo test --workspace`,
+`nix flake check`. No new dependencies.
 
 ## Notes / open questions
 
