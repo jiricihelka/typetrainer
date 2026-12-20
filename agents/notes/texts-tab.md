@@ -1,6 +1,6 @@
 Plan: texts-tab — text explorer tab
 
-Status: active
+Status: done — merged 2026-12-20 (PR #5 with named-slices)
 Created: 2026-12-20
 
 ## Goal

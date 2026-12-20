@@ -197,5 +197,5 @@ leaf parts too. Sentence split guards `Mr.` style: cut
 after `[.?!]"'` only when the next token starts uppercase/quote/digit. A
 single sentence over 55 words cannot split — its chunk goes over and the
 cut lands right after it. Re-runnable generator rules live in
-`plans/named-slices.md` (M9 section); it rewrites sidecars wholesale, so
+`notes/named-slices.md` (M9 section); it rewrites sidecars wholesale, so
 `git diff` must show ONLY slice-node rows changed.
