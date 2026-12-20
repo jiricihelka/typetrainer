@@ -170,6 +170,20 @@ None new — serde/serde_json and the persist paths already exist.
       the footer warning is truncated away on the sets page at tape
       width (long hint row fills the line) — backlog.
 
+## Addendum — Config location bar (owner follow-up, 2026-12-20)
+
+"The config tab should also include the location top bar as every other
+tab." `App::location()` answers `Config > Recommender` / `Config > Text
+sets`; `config_headline` draws the trail plus a detail row — Recommender:
+`{kind} profile · window {n} words · offers {pool}`; Text sets: `{n}
+set{s} · offers {pool}` (`gate_pool` shares the quick menu's wording).
+The trail-span loop moved to `location_trail`, now used by all three
+headline builders. The body panel's bold page title became a quiet note
+(" nothing here excludes a text " etc.) — the headline owns the page
+name. Layout: `Constraint::Length(4)` headline row above the sidebar /
+body / help split; `config_hit` follows automatically. All tape
+screenshots re-rendered and the config family reviewed.
+
 ## Notes / open questions
 
 - Rename/new-set needs a small text input; the `f` overlay's wordlist

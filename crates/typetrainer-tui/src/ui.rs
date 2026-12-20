@@ -562,36 +562,26 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 /// texts/stats reading order. The clock is paused while this tab is up.
 fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
     let rects = config_layout(app, area);
+    frame.render_widget(config_headline(app), rects.headline);
     frame.render_widget(config_pages_panel(app), rects.pages);
     let inner = (
         usize::from(rects.body.width).saturating_sub(2),
         usize::from(rects.body.height).saturating_sub(2),
     );
+    // The page's name is the headline's; the panel keeps only the quiet
+    // note of what its body is for.
+    let note = match app.config_nav.top() {
+        ConfigPage::Recommender => if app.draft.panel == DraftPanel::Sources {
+            " which texts may be offered "
+        } else {
+            " nothing here excludes a text "
+        }
+        .to_owned(),
+        ConfigPage::TextSets => " which texts may be picked ".to_owned(),
+    };
     frame.render_widget(
-        Paragraph::new(config_body_lines(app, inner.0, inner.1)).block(panel(app).title(
-            Line::from(vec![
-                Span::raw(" "),
-                Span::styled(
-                    app.config_nav.top().label().to_owned(),
-                    app.theme.value().add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    match app.config_nav.top() {
-                        ConfigPage::Recommender => format!(
-                            " — {} profile · {} ",
-                            app.draft.kind.label(),
-                            if app.draft.panel == DraftPanel::Sources {
-                                "which texts may be offered"
-                            } else {
-                                "nothing here excludes a text"
-                            }
-                        ),
-                        ConfigPage::TextSets => " — which texts may be picked ".to_owned(),
-                    },
-                    app.theme.muted(),
-                ),
-            ]),
-        )),
+        Paragraph::new(config_body_lines(app, inner.0, inner.1))
+            .block(panel(app).title(Line::from(Span::styled(note, app.theme.muted())))),
         rects.body,
     );
     frame.render_widget(config_help_panel(app), rects.help);
@@ -601,13 +591,57 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The config tab's regions: the page sidebar at the texts/stats column's
-/// place, the focused page's body on the right, its help window under
-/// the body and the escape strip at the foot (plan `improved-config`
-/// M4). Cut once so the renderer and [`config_hit`] agree.
+/// The set the recommender draws from, in the quick menu's words:
+/// `every text` or `` `name` ``. Shared by the headline and the quick
+/// menu so the two name the gate the same way.
+fn gate_pool(app: &App) -> String {
+    if app.sets.is_default() {
+        "every text".to_owned()
+    } else {
+        format!("set `{}`", app.sets.active)
+    }
+}
+
+/// The Config location line and its detail row: the tab and the focused
+/// page, then the facts the page works on — the draft's profile and
+/// window and the store's gate on the Recommender, the store's size and
+/// gate on the Text sets page (owner, 2026-12-20: "the config tab should
+/// also include the location top bar as every other tab"). The shape of
+/// [`texts_headline`].
+fn config_headline(app: &App) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let pool = gate_pool(app);
+    let detail = match app.config_nav.top() {
+        ConfigPage::Recommender => format!(
+            " {} profile · window {} words · offers {} ",
+            app.draft.kind.label(),
+            app.draft.window_words,
+            pool
+        ),
+        ConfigPage::TextSets => {
+            let sets = app.set_rows().len();
+            let plural = if sets == 1 { "" } else { "s" };
+            format!(" {sets} set{plural} · offers {pool} ")
+        }
+    };
+    Paragraph::new(vec![
+        Line::from(location_trail(app)),
+        Line::from(Span::styled(detail, dim)),
+    ])
+    .block(panel(app).title(" config "))
+}
+
+/// The config tab's regions: the location bar across the top as in the
+/// shell tabs, then the page sidebar at the texts/stats column's place,
+/// the focused page's body on the right, its help window under the body
+/// and the escape strip at the foot (plan `improved-config` M4; the
+/// headline the owner asked for on 2026-12-20). Cut once so the renderer
+/// and [`config_hit`] agree.
 #[derive(Debug, Clone, Copy)]
 struct ConfigRects {
-    /// The clickable page list, left, full height.
+    /// The location line and the page's own numbers, across the top.
+    headline: Rect,
+    /// The clickable page list, left, under the headline.
     pages: Rect,
     /// The focused page's controls, right, sized to its content.
     body: Rect,
@@ -621,14 +655,17 @@ struct ConfigRects {
 /// (it lists two pages, not a corpus), wide enough for the longest note.
 pub(crate) const PAGE_COLS: u16 = 24;
 
-/// The config tab's geometry. The body claims exactly the rows its own
-/// lines need at its own width (the chip board grows with the corpus),
-/// the help window keeps the rest — and at least four rows, so the body
-/// is what gives on a short terminal. The strip row is the same single
-/// line the shell tabs keep at their foot.
+/// The config tab's geometry. The headline keeps the four rows the
+/// shell tabs keep at their top; under it the body claims exactly the
+/// rows its own lines need at its own width (the chip board grows with
+/// the corpus), the help window keeps the rest — and at least four rows,
+/// so the body is what gives on a short terminal. The strip row is the
+/// same single line the shell tabs keep at their foot.
 fn config_layout(app: &App, area: Rect) -> ConfigRects {
+    let [headline, rest] =
+        Layout::vertical([Constraint::Length(4), Constraint::Min(3)]).areas(area);
     let [pages, right] =
-        Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(area);
+        Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(rest);
     let inner = usize::from(right.width).saturating_sub(2);
     // The Recommender body is exactly as tall as its gauges or chips; the
     // sets page fills the column instead — its tree is windowed, so it
@@ -645,6 +682,7 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
     ])
     .areas(right);
     ConfigRects {
+        headline,
         pages,
         body,
         help,
@@ -863,11 +901,7 @@ fn quick_panel(app: &App) -> Paragraph<'static> {
             Span::styled(value, th.value()),
         ])
     };
-    let pool = if app.sets.is_default() {
-        "every text".to_owned()
-    } else {
-        format!("set `{}`", app.sets.active)
-    };
+    let pool = gate_pool(app);
     Paragraph::new(vec![
         row("text", trial_heading(app)),
         row("pool", pool),
@@ -1333,20 +1367,7 @@ pub(crate) fn texts_preview_rect(frame: Rect) -> Rect {
 /// of [`headline_panel`], with the corpus where Stats shows the runs.
 fn texts_headline(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
-    let parts = app.location();
-    let last = parts.len().saturating_sub(1);
-    let mut trail = vec![Span::styled(" » ", dim)];
-    for (n, part) in parts.iter().enumerate() {
-        if n > 0 {
-            trail.push(Span::styled(" > ", dim));
-        }
-        let style = if n == last {
-            app.theme.value().add_modifier(Modifier::BOLD)
-        } else {
-            app.theme.text()
-        };
-        trail.push(Span::styled(part.clone(), style));
-    }
+    let trail = location_trail(app);
     let detail = if let Some((id, _)) = app.texts_page() {
         let rows = app.texts_page_rows(id);
         let words = rows.first().map_or(0, |(_, words)| *words);
@@ -2121,13 +2142,10 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
     Some(usize::from(at.1 - inner.y))
 }
 
-/// The location bar (round 3, owner: the top is the location, the escape
-/// stack the bottom): the path in the menu tree in dictionary human
-/// names — ` » Statistics > By Type > Poetry > English > The Tyger >
-/// Slice 0-11` — and the scope's **EWPM** under it. A plain label; the
-/// layers you can pop through are the clickable strip at the bottom
-/// ([`strip_line`]).
-fn headline_panel(app: &App) -> Paragraph<'static> {
+/// The location line's trail spans: the parts of [`App::location`]
+/// joined by ` > ` under a leading ` » `, the deepest part bold — the
+/// shape every tab's headline draws.
+fn location_trail(app: &App) -> Vec<Span<'static>> {
     let dim = app.theme.muted();
     let parts = app.location();
     let last = parts.len().saturating_sub(1);
@@ -2143,6 +2161,18 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
         };
         trail.push(Span::styled(part.clone(), style));
     }
+    trail
+}
+
+/// The location bar (round 3, owner: the top is the location, the escape
+/// stack the bottom): the path in the menu tree in dictionary human
+/// names — ` » Statistics > By Type > Poetry > English > The Tyger >
+/// Slice 0-11` — and the scope's **EWPM** under it. A plain label; the
+/// layers you can pop through are the clickable strip at the bottom
+/// ([`strip_line`]).
+fn headline_panel(app: &App) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let trail = location_trail(app);
     let runs = app.stats_runs().len();
     let plural = if runs == 1 { "" } else { "s" };
     let speed = match app.stats_ewpm() {

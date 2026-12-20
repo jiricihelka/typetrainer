@@ -58,6 +58,16 @@ fn render(app: &App) -> String {
         .collect()
 }
 
+/// Like [`render`], but four rows taller — tall enough for a config
+/// body under the location headline to keep all of its lines.
+fn render_config(app: &App) -> String {
+    buffer(app, 100, 24)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect()
+}
+
 fn buffer(app: &App, width: u16, height: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("create TestBackend");
     terminal
@@ -651,7 +661,7 @@ fn reco_rows_are_gauges_needle_and_stops() {
     // the same values for any terminal.
     let mut app = app_fixture();
     app.on_key(KeyCode::Tab.into());
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert_eq!(
         screen.matches('┼').count(),
         3,
@@ -661,7 +671,7 @@ fn reco_rows_are_gauges_needle_and_stops() {
     assert!(screen.contains("▱▱▱▱ off"), "{screen}");
     // The top of the ladder lights every segment — nothing is unreachable.
     app.draft.rows.novelty.weight = Weight::Requirement;
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
 }
 
@@ -1125,8 +1135,12 @@ fn config_screen_shows_the_weighted_criteria() {
         "the two rows the default profile lights:\n{screen}"
     );
     assert!(
-        screen.contains("Recommender — prose profile"),
-        "the body titles the page and the profile it tunes:\n{screen}"
+        screen.contains("» Config > Recommender"),
+        "the location bar names the tab and the page:\n{screen}"
+    );
+    assert!(
+        screen.contains("prose profile · window 60 words · offers every text"),
+        "the headline details the profile it tunes:\n{screen}"
     );
     assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
@@ -1287,8 +1301,8 @@ fn the_recommender_page_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("Recommender — prose profile"),
-        "the body titles the profile it tunes:\n{screen}"
+        screen.contains("prose profile · window"),
+        "the headline details the profile it tunes:\n{screen}"
     );
     assert!(screen.contains("profile"), "k is in the footer: {screen}");
     app.on_key(KeyCode::Char('k').into());
@@ -1299,8 +1313,8 @@ fn the_recommender_page_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("Recommender — code profile"),
-        "`k` flips the titled profile:\n{screen}"
+        screen.contains("code profile · window"),
+        "`k` flips the detailed profile:\n{screen}"
     );
 }
 
@@ -2772,7 +2786,7 @@ fn the_sets_page_paints_the_name_input_and_the_edited_set() {
     for c in "default".chars() {
         app.on_key(KeyCode::Char(c).into());
     }
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(
         screen.contains("new: default_"),
         "letters are letters while naming:\n{screen}"
@@ -2782,7 +2796,7 @@ fn the_sets_page_paints_the_name_input_and_the_edited_set() {
         "help follows: {screen}"
     );
     app.on_key(KeyCode::Enter.into());
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(
         screen.contains("new: default_"),
         "the refusal keeps the input open with its letters:\n{screen}"
@@ -2800,7 +2814,7 @@ fn the_sets_page_paints_the_name_input_and_the_edited_set() {
         app.on_key(KeyCode::Char(c).into());
     }
     app.on_key(KeyCode::Enter.into());
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(
         screen.contains("▸ winter"),
         "the cursor followed the fresh set:\n{screen}"
@@ -2819,7 +2833,7 @@ fn the_sets_page_paints_the_name_input_and_the_edited_set() {
     app.on_key(KeyCode::Char(' ').into());
     app.config_nav.col = SetCol::List;
     app.on_key(KeyCode::Char('a').into());
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(
         screen.contains("●"),
         "the active row carries its mark:\n{screen}"

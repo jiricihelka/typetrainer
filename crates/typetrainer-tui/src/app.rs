@@ -1625,11 +1625,22 @@ impl App {
     /// tab it is). A released scope (round 10: the root stepped back)
     /// stops at `All runs`. The run menu is not a place, so it leaves
     /// the location at the page below; replay and the text view append
-    /// theirs. A plain label — escaping is the bottom strip's job.
+    /// theirs. The Config tab answers `Config > Recommender` or
+    /// `Config > Text sets` — the tab and its focused page. A plain
+    /// label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         if self.screen == Screen::Texts {
             return self.texts_location();
+        }
+        // The tab and the page whose body fills the right column —
+        // "where you are", while the strip below says "how out"
+        // (plan `improved-config`).
+        if self.screen == Screen::Config {
+            return vec![
+                "Config".to_owned(),
+                self.config_nav.top().label().to_owned(),
+            ];
         }
         let mut parts = vec!["Statistics".to_owned()];
         parts.extend(self.stats_path());

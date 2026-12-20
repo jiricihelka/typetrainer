@@ -1325,9 +1325,11 @@ fn page_keys_walk_the_sidebar_where_alt_cannot_reach() {
     // (plan `improved-config` M4).
     let mut app = app();
     press(&mut app, KeyCode::Tab); // to config — home page
+    assert_eq!(app.location(), ["Config", "Recommender"]);
     press(&mut app, KeyCode::PageDown); // Recommender -> Text sets
     assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
     assert_eq!(app.escape_strip(), ["Text sets"], "the strip follows");
+    assert_eq!(app.location(), ["Config", "Text sets"]);
     press(&mut app, KeyCode::PageDown); // wraps home, peeling the stack
     assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
     assert!(
