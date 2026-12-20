@@ -122,6 +122,9 @@ fn main() -> io::Result<()> {
         }
         process::exit(2);
     };
+    // The text sets ride in after construction; M3 wires the gate into
+    // the pool itself (plan `improved-config`).
+    app.set_sets(settings.sets);
     let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;
     // The loop feeds `now` on every tick, but it draws the first frame

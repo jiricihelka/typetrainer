@@ -3,7 +3,9 @@
 //! naming the option the cursor is on. Two pages: the *Recommender* —
 //! the trial window, the per-kind criteria and the source chips, the
 //! whole vocabulary the old `f` overlay edited (plan
-//! `recommendation-config`) — and the *Text sets* page (M2).
+//! `recommendation-config`) — and the *Text sets* page, where named
+//! subsets of the corpus are made in a tree and one of them becomes the
+//! gate the pool is cut through.
 //!
 //! The page stack is the tab's own escape stack: opening a page pushes
 //! one item, `Esc` pops the rightmost, and from the home page `Esc`
@@ -12,7 +14,8 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, WINDOW_MAX, WINDOW_MIN, Weight,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, TextSets, WINDOW_MAX, WINDOW_MIN,
+    Weight,
 };
 
 use super::{App, Draft, DraftPanel, Screen, SourceChips};
@@ -76,6 +79,15 @@ impl ConfigPage {
 pub struct ConfigNav {
     /// The pages pushed over the home, oldest first; the last is shown.
     pub stack: Vec<ConfigPage>,
+    /// The Text sets page: the set-list cursor (`0` is `default`).
+    pub set_sel: usize,
+    /// The Text sets page: the corpus-tree cursor.
+    pub tree_sel: usize,
+    /// The Text sets page: which column owns the cursor.
+    pub col: SetCol,
+    /// The Text sets page: a name being typed (`n` / `r`); while this
+    /// holds, the page's keys feed the input instead of the lists.
+    pub naming: Option<Naming>,
 }
 
 impl ConfigNav {
@@ -101,6 +113,64 @@ impl ConfigNav {
     /// where the next `Esc` leaves the tab.
     pub fn back(&mut self) -> bool {
         self.stack.pop().is_some()
+    }
+}
+
+/// Which column of the Text sets page carries the cursor: the list of
+/// sets or the corpus tree of the one being browsed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SetCol {
+    /// The set list: `n` new, `r` rename, `d` delete, `a` activate.
+    #[default]
+    List,
+    /// The corpus tree: `space` selects whole parts, `t` jumps to Texts.
+    Tree,
+}
+
+/// A set name being typed on the Text sets page (`n` creates, `r`
+/// renames); [`App::on_textsets_key`] feeds it keys until `enter` or
+/// `esc` closes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Naming {
+    /// The set being renamed; `None` while creating a new one.
+    pub old: Option<String>,
+    /// What has been typed so far.
+    pub buf: String,
+}
+
+/// One flattened row of the Text sets page's corpus tree (plan
+/// `improved-config` M2): a corpus directory or text leaf with how much
+/// of it the browsed set holds — the renderer draws `mark` plus an
+/// `chosen/total` count, so the state reads without colour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetNode {
+    /// The node path: an id prefix for a directory, a full id for a leaf.
+    pub path: String,
+    /// 0 for a top directory, deeper for deeper ones; a leaf sits at its
+    /// own depth.
+    pub depth: usize,
+    /// What the row is called: the last path segment, a text's title for
+    /// leaves.
+    pub label: String,
+    /// Whether the row is a text rather than a directory.
+    pub leaf: bool,
+    /// Texts under the node that the browsed set holds.
+    pub chosen: usize,
+    /// Texts under the node at all.
+    pub total: usize,
+}
+
+impl SetNode {
+    /// The tri-state mark: ▣ whole part in, ▤ some, ░ none.
+    #[must_use]
+    pub fn mark(&self) -> char {
+        if self.chosen == 0 {
+            '░'
+        } else if self.chosen >= self.total {
+            '▣'
+        } else {
+            '▤'
+        }
     }
 }
 
@@ -135,6 +205,13 @@ impl App {
     /// walk the page sidebar, the shell keys (`Tab`, `?`, `q`, `f`) work
     /// as everywhere, and everything else belongs to the focused page.
     pub(crate) fn on_config_key(&mut self, key: KeyEvent) {
+        // While the sets page is typing a name it owns the whole
+        // keyboard — `f`, `q` and `?` are ordinary letters of a name
+        // (plan `improved-config`). Only `esc`/`enter` close the input.
+        if self.config_nav.naming.is_some() {
+            self.on_naming_key(key);
+            return;
+        }
         if key.modifiers.intersects(KeyModifiers::ALT) {
             self.on_config_alt(key.code);
             return;
@@ -149,9 +226,7 @@ impl App {
             KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => match self.config_nav.top() {
                 ConfigPage::Recommender => self.on_recommender_key(key),
-                // The sets page takes its keys (`n`/`r`/`d`/`a`/`space`/`t`)
-                // from plan `improved-config` M2.
-                ConfigPage::TextSets => {}
+                ConfigPage::TextSets => self.on_textsets_key(key),
             },
         }
     }
@@ -523,10 +598,7 @@ impl App {
     #[must_use]
     pub fn config_help(&self) -> Vec<String> {
         match self.config_nav.top() {
-            ConfigPage::TextSets => vec![
-                "Text sets — named subsets of the corpus".to_owned(),
-                "  the sets page opens with the M2 milestone".to_owned(),
-            ],
+            ConfigPage::TextSets => self.sets_help(),
             ConfigPage::Recommender => {
                 if self.draft.panel == DraftPanel::Sources {
                     let chips = self.source_chips();
@@ -597,6 +669,368 @@ impl App {
                     });
                     lines
                 }
+            }
+        }
+    }
+
+    // --------------------------------------------------------------
+    // The Text sets page (plan `improved-config` M2): named subsets of
+    // the corpus, edited straight against the store — no draft, every
+    // change commits (and persists) at once.
+    // --------------------------------------------------------------
+
+    /// The set list's rows: the implicit `default` first (it can always
+    /// be browsed), then the user's sets in creation order.
+    #[must_use]
+    pub fn set_rows(&self) -> Vec<String> {
+        let mut rows = vec![TextSets::DEFAULT.to_owned()];
+        rows.extend(self.sets.sets.iter().map(|s| s.name.clone()));
+        rows
+    }
+
+    /// The name of the set the list cursor rests on, clamped: the set
+    /// the tree browses and the list keys (`r`/`d`/`a`) act on.
+    #[must_use]
+    pub fn set_cur(&self) -> String {
+        let rows = self.set_rows();
+        rows[self.config_nav.set_sel.min(rows.len() - 1)].clone()
+    }
+
+    /// Whether the browsed set is the implicit one: everything on it
+    /// reads, nothing changes.
+    #[must_use]
+    pub fn browsing_default(&self) -> bool {
+        self.set_cur() == TextSets::DEFAULT
+    }
+
+    /// The browsed set's corpus tree, flattened: every directory path
+    /// and text id the corpus holds, sorted so parents always precede
+    /// their children, each row counting how much of it the browsed set
+    /// covers. Browsing `default` lights every part.
+    #[must_use]
+    pub fn set_tree(&self) -> Vec<SetNode> {
+        let open = self.browsing_default();
+        let browsed = self.set_cur();
+        let set = self.sets.find(&browsed);
+        let mut paths: Vec<String> = Vec::new();
+        for entry in self.corpus.entries() {
+            let id = &entry.meta.id;
+            for (at, _) in id.match_indices('/') {
+                paths.push(id[..at].to_owned());
+            }
+            paths.push(id.clone());
+        }
+        paths.sort();
+        paths.dedup();
+        paths
+            .into_iter()
+            .map(|path| {
+                let pre = format!("{path}/");
+                let (mut total, mut chosen) = (0usize, 0usize);
+                for entry in self.corpus.entries() {
+                    let id = &entry.meta.id;
+                    if id == &path || id.starts_with(&pre) {
+                        total += 1;
+                        if open || set.is_some_and(|s| s.contains(id)) {
+                            chosen += 1;
+                        }
+                    }
+                }
+                let leaf = self.corpus.entries().iter().any(|e| e.meta.id == path);
+                let label = match leaf.then(|| self.corpus.find(&path)) {
+                    Some(Some(entry)) => entry.meta.title.clone(),
+                    _ => path.rsplit('/').next().unwrap_or(&path).to_owned(),
+                };
+                SetNode {
+                    depth: path.matches('/').count(),
+                    leaf,
+                    path,
+                    label,
+                    chosen,
+                    total,
+                }
+            })
+            .collect()
+    }
+
+    /// The Text sets page's keys: `↑/↓` walk the focused column; `→` or
+    /// `enter` opens the tree from the list, `←` walks back, `p` toggles
+    /// the columns. On the list `n` makes, `r` renames, `d` deletes and
+    /// `a` activates a set; on the tree `space` selects whole parts and
+    /// `t` jumps to the Texts tab. (A name being typed is answered by
+    /// [`App::on_naming_key`] before the page is ever consulted.)
+    fn on_textsets_key(&mut self, key: KeyEvent) {
+        let list_last = self.set_rows().len() - 1;
+        let tree_last = self.set_tree().len().saturating_sub(1);
+        self.config_nav.set_sel = self.config_nav.set_sel.min(list_last);
+        self.config_nav.tree_sel = self.config_nav.tree_sel.min(tree_last);
+        match self.config_nav.col {
+            SetCol::List => match key.code {
+                KeyCode::Up => self.config_nav.set_sel -= self.config_nav.set_sel.min(1),
+                KeyCode::Down => {
+                    self.config_nav.set_sel = (self.config_nav.set_sel + 1).min(list_last);
+                }
+                KeyCode::Right | KeyCode::Enter | KeyCode::Char('p') => {
+                    self.config_nav.col = SetCol::Tree;
+                }
+                KeyCode::Char('n') => {
+                    self.config_nav.naming = Some(Naming {
+                        old: None,
+                        buf: String::new(),
+                    });
+                }
+                KeyCode::Char('r') => {
+                    if self.browsing_default() {
+                        self.warning = Some(
+                            "default is every text together — it cannot be renamed".to_owned(),
+                        );
+                    } else {
+                        let old = self.set_cur();
+                        self.config_nav.naming = Some(Naming {
+                            buf: old.clone(),
+                            old: Some(old),
+                        });
+                    }
+                }
+                KeyCode::Char('d') => self.sets_delete(),
+                KeyCode::Char('a') => self.sets_activate(),
+                _ => {}
+            },
+            SetCol::Tree => match key.code {
+                KeyCode::Up => self.config_nav.tree_sel -= self.config_nav.tree_sel.min(1),
+                KeyCode::Down => {
+                    self.config_nav.tree_sel = (self.config_nav.tree_sel + 1).min(tree_last);
+                }
+                KeyCode::Left | KeyCode::Enter | KeyCode::Char('p') => {
+                    self.config_nav.col = SetCol::List;
+                }
+                KeyCode::Char(' ') => self.sets_toggle(),
+                KeyCode::Char('t') => self.sets_goto_texts(),
+                _ => {}
+            },
+        }
+    }
+
+    /// Keys while a name is being typed: plain characters land in the
+    /// buffer, backspace takes one off, `enter` accepts, `esc` cancels.
+    fn on_naming_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.config_nav.naming = None,
+            KeyCode::Backspace => {
+                if let Some(naming) = &mut self.config_nav.naming {
+                    naming.buf.pop();
+                }
+            }
+            KeyCode::Enter => self.sets_name_commit(),
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let Some(naming) = &mut self.config_nav.naming {
+                    naming.buf.push(c);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `enter` on the name input: create the set or move the old name
+    /// onto the new one. A refused name — blank-trimmed, `default`, or
+    /// already taken — keeps the input open with a warning; a blank
+    /// buffer simply cancels.
+    fn sets_name_commit(&mut self) {
+        let Some(naming) = self.config_nav.naming.take() else {
+            return;
+        };
+        let name = naming.buf.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let ok = match &naming.old {
+            None => self.sets.add_set(&name),
+            Some(old) => self.sets.rename(old, &name),
+        };
+        if !ok {
+            self.warning = Some(format!(
+                "a set cannot be named `{name}` — `default` and existing names are taken"
+            ));
+            self.config_nav.naming = Some(naming);
+            return;
+        }
+        // The list cursor follows the fresh or renamed set.
+        if let Some(at) = self.set_rows().iter().position(|r| r == &name) {
+            self.config_nav.set_sel = at;
+        }
+    }
+
+    /// `d`: delete the chosen set. `default` is locked; deleting the
+    /// *active* set releases the gate (the store does that itself).
+    fn sets_delete(&mut self) {
+        if self.browsing_default() {
+            self.warning = Some("default is every text together — it cannot be deleted".to_owned());
+            return;
+        }
+        let name = self.set_cur();
+        self.sets.remove_set(&name);
+        let last = self.set_rows().len() - 1;
+        self.config_nav.set_sel = self.config_nav.set_sel.min(last);
+    }
+
+    /// `a`: gate the pool through the chosen set; on the `default` row
+    /// it releases the gate. A set whose every text the source chips
+    /// already exclude would starve the pool, so `a` refuses it.
+    fn sets_activate(&mut self) {
+        let name = self.set_cur();
+        if name != TextSets::DEFAULT {
+            let Some(set) = self.sets.find(&name) else {
+                return;
+            };
+            let offered = self
+                .corpus
+                .entries()
+                .iter()
+                .filter(|e| self.filter.passes(e) && set.contains(&e.meta.id))
+                .count();
+            if offered == 0 {
+                self.warning = Some(format!(
+                    "no text of `{name}` survives the source selection — it cannot gate the pool"
+                ));
+                return;
+            }
+        }
+        self.sets.active = name;
+    }
+
+    /// `space` on a tree part: the whole subtree in, or out. `default`
+    /// is browsed, never edited. A cut through a stored ancestor spares
+    /// the branches beside the cut — the corpus's own directory names
+    /// reopen them (see `TextSet::remove`).
+    fn sets_toggle(&mut self) {
+        if self.browsing_default() {
+            self.warning = Some(
+                "default is every text — press n to make a set before selecting parts".to_owned(),
+            );
+            return;
+        }
+        let Some(node) = self.set_tree().into_iter().nth(self.config_nav.tree_sel) else {
+            return;
+        };
+        let name = self.set_cur();
+        let ids: Vec<String> = self
+            .corpus
+            .entries()
+            .iter()
+            .map(|e| e.meta.id.clone())
+            .collect();
+        let kids = move |dir: &str| {
+            let pre = format!("{dir}/");
+            let mut kids: Vec<String> = ids
+                .iter()
+                .filter_map(|id| id.strip_prefix(&pre))
+                .map(|tail| tail.split('/').next().unwrap_or(tail).to_owned())
+                .collect();
+            kids.sort_unstable();
+            kids.dedup();
+            kids
+        };
+        if let Some(set) = self.sets.find_mut(&name) {
+            set.toggle(&node.path, kids);
+        }
+    }
+
+    /// `t` on a tree row: the Texts tab on this node — a text leaf opens
+    /// its page, a directory stands the explorer on it. The jump rides
+    /// above a `Link` marker, so one `Esc` returns to the sets page.
+    fn sets_goto_texts(&mut self) {
+        let Some(node) = self.set_tree().into_iter().nth(self.config_nav.tree_sel) else {
+            return;
+        };
+        if node.leaf {
+            self.goto_texts_text(&node.path, None);
+        } else {
+            self.goto_texts_dir(&node.path);
+        }
+    }
+
+    /// The sets page's help window: the set under the list cursor, the
+    /// tree part under the tree cursor, or the name being typed.
+    fn sets_help(&self) -> Vec<String> {
+        if let Some(naming) = &self.config_nav.naming {
+            return vec![
+                match &naming.old {
+                    None => "naming a new set — type its name".to_owned(),
+                    Some(old) => format!("renaming `{old}` — type the new name"),
+                },
+                "enter accepts · esc cancels".to_owned(),
+                "`default` and names already taken are refused".to_owned(),
+            ];
+        }
+        let gating = |name: &str| -> &'static str {
+            if self.sets.active == name {
+                " · ● this set gates the pool right now"
+            } else {
+                ""
+            }
+        };
+        match self.config_nav.col {
+            SetCol::List => {
+                let name = self.set_cur();
+                if name == TextSets::DEFAULT {
+                    vec![
+                        "default — every text at once, always available".to_owned(),
+                        format!(
+                            "The pool stays as the Recommender page's chips cut it{}",
+                            gating(&name)
+                        ),
+                        "It cannot be renamed, deleted, or edited — browse it with →".to_owned(),
+                        "n makes a set · a gates the pool with this row · esc leaves the page"
+                            .to_owned(),
+                    ]
+                } else {
+                    let total = self.corpus.entries().len();
+                    let in_set = self
+                        .corpus
+                        .entries()
+                        .iter()
+                        .filter(|e| {
+                            self.sets
+                                .find(&name)
+                                .is_some_and(|s| s.contains(&e.meta.id))
+                        })
+                        .count();
+                    vec![
+                        format!("`{name}` — {in_set} of {total} texts{}", gating(&name)),
+                        "→ walks to the tree · space selects whole parts".to_owned(),
+                        "r rename · d delete · a gates the pool with this set".to_owned(),
+                    ]
+                }
+            }
+            SetCol::Tree => {
+                let Some(node) = self.set_tree().into_iter().nth(self.config_nav.tree_sel) else {
+                    return vec!["the tree is empty — the corpus holds no texts".to_owned()];
+                };
+                let browsed = self.set_cur();
+                let what = if node.leaf { "a text" } else { "a whole part" };
+                let mut lines = vec![
+                    format!("{}{} — {what}", "  ".repeat(node.depth), node.label),
+                    format!(
+                        "{} {} of {} texts are in `{browsed}`",
+                        node.mark(),
+                        node.chosen,
+                        node.total
+                    ),
+                ];
+                if self.browsing_default() {
+                    lines.push(
+                        "default reads but never changes — n makes a set you can edit".to_owned(),
+                    );
+                } else {
+                    lines.push(
+                        "space puts the whole part in or out · t opens it on Texts".to_owned(),
+                    );
+                }
+                lines
             }
         }
     }

@@ -432,7 +432,7 @@ fn the_config_file_round_trips_and_defaults_tolerantly() {
     let text = cfg.to_json().expect("names and numbers");
     assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
     assert!(
-        text.contains("\"v\": 2"),
+        text.contains("\"v\": 3"),
         "the file names its version: {text}"
     );
 
@@ -594,6 +594,7 @@ fn settings_save_criteria_and_sources_in_one_file() {
             languages: vec!["en".into()],
             categories: vec!["songs".into(), "books".into()],
         },
+        ..Settings::default()
     };
     let text = want.to_json().expect("plain names and numbers");
     assert_eq!(Settings::from_json(&text).expect("round trip"), want);
@@ -617,11 +618,12 @@ fn settings_save_criteria_and_sources_in_one_file() {
     assert_eq!(mid.config.code, RecoConfig::default().code);
     assert_eq!(mid.sources.languages, ["de"]);
 
-    // And a plain settings write stays minimal: no empty sources noise.
+    // And a plain settings write stays minimal: no empty sources noise,
+    // no sets members before the first set exists (plan `improved-config`).
     let plain = Settings::default().to_json().expect("json");
     assert!(
-        !plain.contains("sources"),
-        "an unselected pool writes nothing new: {plain}"
+        !plain.contains("sources") && !plain.contains("sets") && !plain.contains("active"),
+        "an unselected pool and an empty store write nothing new: {plain}"
     );
 }
 

@@ -387,6 +387,7 @@ fn criteria_round_trip_through_the_file() {
             languages: vec!["en".into()],
             categories: vec!["songs".into()],
         },
+        ..Settings::default()
     };
     save_settings_to(&file.0, &want).expect("write");
     let (got, note) = settings_at(Some(&file.0));
@@ -394,7 +395,7 @@ fn criteria_round_trip_through_the_file() {
     assert_eq!(note, None, "a readable file says nothing");
     let src = std::fs::read_to_string(&file.0).expect("read");
     assert!(
-        src.contains("\"v\": 2"),
+        src.contains("\"v\": 3"),
         "the file names its version: {src}"
     );
     assert!(src.contains('\n'), "pretty-printed for a human: {src}");

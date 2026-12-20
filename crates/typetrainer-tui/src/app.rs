@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    Filter, RecoConfig, RowSet, Settings, Sources, select, weighted_sample,
+    Filter, RecoConfig, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord};
@@ -28,7 +28,7 @@ use crate::ui::theme::Theme;
 mod config;
 mod texts;
 
-pub use config::{ConfigNav, ConfigPage};
+pub use config::{ConfigNav, ConfigPage, SetCol};
 pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -681,6 +681,10 @@ pub struct App {
     /// What the user wants the next pick to look like (the committed half
     /// of [`App::draft`]); `f` edits a draft of it.
     pub config: RecoConfig,
+    /// The user's named text sets and which one gates the pool (plan
+    /// `improved-config`); the sets page edits it directly — its edits
+    /// commit at once, there is no draft.
+    pub sets: TextSets,
     pub window_words: usize,
     pub mode: TrialMode,
     pub trial: Trial,
@@ -826,6 +830,7 @@ impl App {
             filter,
             sources: sources.clone(),
             config,
+            sets: TextSets::default(),
             window_words,
             mode,
             trial,
@@ -2793,7 +2798,14 @@ impl App {
         Settings {
             config: self.config,
             sources: self.sources.clone(),
+            sets: self.sets.clone(),
         }
+    }
+
+    /// Adopt the text sets loaded from disk (main, at startup — the app
+    /// constructor itself takes no sets, the file read happens outside it).
+    pub fn set_sets(&mut self, sets: TextSets) {
+        self.sets = sets;
     }
 }
 

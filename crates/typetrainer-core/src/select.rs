@@ -11,9 +11,12 @@
 //! misses, the closest ones simply weigh most. That is what keeps a pick from
 //! ever failing while some text survives the set filters.
 
+pub mod sets;
+
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use sets::{TextSet, TextSets};
 
 use crate::corpus::{Corpus, Kind, TextEntry};
 
@@ -550,26 +553,42 @@ struct SavedProfiles {
     code: SavedSet,
 }
 
-/// The v2 [`Settings`] file:
+/// The current [`Settings`] file (v3):
 ///
 /// ```json
-/// {"v":2,"profiles":{"prose":{"length":{"weight":"off","target":60}, …},
+/// {"v":3,"profiles":{"prose":{"length":{"weight":"off","target":60}, …},
 ///                    "code":{ … }},
-///  "sources":{"languages":["en"],"categories":["songs"]}}
+///  "sources":{"languages":["en"],"categories":["songs"]},
+///  "sets":[{"name":"winter","nodes":["songs/en"]}],"active":"winter"}
 /// ```
 ///
 /// A separate type rather than the config's own derives, so the model rows
-/// can omit their target. Reading is *not* this type's job: the reader works
-/// on the raw JSON value, which is how it can offer both shapes — the flat
-/// v1 rows and the v2 `profiles` object — without `v` ever deciding. A
-/// missing row means the built-in default; an unknown key, a broken row or a
-/// newer version are ignored.
+/// can omit their target, and so the two sets members (plan
+/// `improved-config`) can stay out of the file while no set exists — a v2
+/// reader then sees exactly the file it would have written. Reading is *not*
+/// this type's job: the reader works on the raw JSON value, which is how it
+/// can offer every shape — the flat v1 rows, the v2 `profiles` object, the
+/// v3 sets — without `v` ever deciding. A missing row means the built-in
+/// default; an unknown key, a broken row or a newer version are ignored.
 #[derive(Debug, Clone, Serialize)]
 struct Saved {
     v: u32,
     profiles: SavedProfiles,
     #[serde(skip_serializing_if = "Sources::is_all")]
     sources: Sources,
+    /// The user's text sets; empty until one is made (and `default` is
+    /// never among them), so the section vanishes from a sets-free file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sets: Vec<TextSet>,
+    /// Which set gates the pool; left out while `default` gates nothing.
+    #[serde(skip_serializing_if = "active_is_default")]
+    active: String,
+}
+
+/// Whether an `active` name is the reserved implicit one, for the writer's
+/// `skip_serializing_if`: the file only names a set when a gate is up.
+fn active_is_default(name: &str) -> bool {
+    name == TextSets::DEFAULT
 }
 
 impl From<RecoConfig> for Saved {
@@ -581,6 +600,8 @@ impl From<RecoConfig> for Saved {
                 code: SavedSet::from(&cfg.code),
             },
             sources: Sources::default(),
+            sets: Vec::new(),
+            active: TextSets::DEFAULT.to_owned(),
         }
     }
 }
@@ -589,6 +610,8 @@ impl From<&Settings> for Saved {
     fn from(settings: &Settings) -> Self {
         Self {
             sources: settings.sources.clone(),
+            sets: settings.sets.sets.clone(),
+            active: settings.sets.active.clone(),
             ..Self::from(settings.config)
         }
     }
@@ -624,11 +647,13 @@ fn read_set(obj: Option<&Value>) -> RowSet {
     set
 }
 
-/// Read a settings document of either shape: a `profiles` object opens the
+/// Read a settings document of any shape: a `profiles` object opens the
 /// v2 reading, anything else is the flat v1 body — its rows are the prose
 /// profile, and `code` gets the built-in defaults (the owner had no code
-/// profile to have tuned). The `sources` section rides along with either.
-fn read_doc(doc: &Value) -> (RecoConfig, Sources) {
+/// profile to have tuned). The `sources` section rides along with either,
+/// and so do the v3 `sets`/`active` members (plan `improved-config`): a
+/// file without them simply means "no sets, active `default`".
+fn read_doc(doc: &Value) -> (RecoConfig, Sources, TextSets) {
     let config = match doc.get("profiles") {
         Some(profiles) => RecoConfig {
             prose: read_set(profiles.get("prose")),
@@ -643,7 +668,16 @@ fn read_doc(doc: &Value) -> (RecoConfig, Sources) {
         .get("sources")
         .and_then(|s| serde_json::from_value::<Sources>(s.clone()).ok())
         .unwrap_or_default();
-    (config, sources)
+    let sets = doc
+        .get("sets")
+        .and_then(|s| serde_json::from_value::<Vec<TextSet>>(s.clone()).ok())
+        .unwrap_or_default();
+    let active = doc
+        .get("active")
+        .and_then(Value::as_str)
+        .unwrap_or(TextSets::DEFAULT)
+        .to_owned();
+    (config, sources, TextSets { sets, active }.sanitized())
 }
 
 /// The criteria the configuration screen tunes, **one row set per kind**:
@@ -660,8 +694,9 @@ pub struct RecoConfig {
 impl RecoConfig {
     /// Format version written into the saved settings. Readers do not branch
     /// on it — the presence of a `profiles` object decides the shape — but a
-    /// human opening the file sees what was written.
-    pub const FILE_VERSION: u32 = 2;
+    /// human opening the file sees what was written. v2 added the `sources`
+    /// section, v3 the `sets`/`active` members (plan `improved-config`).
+    pub const FILE_VERSION: u32 = 3;
 
     /// The profile a text of this kind is scored against.
     #[must_use]
@@ -892,21 +927,24 @@ impl Sources {
 }
 
 /// Everything the app persists in `recommendation.json`: the criteria the
-/// configuration screen tunes plus the pool the sources tab tunes. One type
-/// because one file holds both — the `sources` section simply rides along.
+/// configuration screen tunes, the pool the sources chips tune, and the
+/// named text sets the sets page tunes (plan `improved-config`). One type
+/// because one file holds all three — each section simply rides along.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
     /// The two per-kind profiles.
     pub config: RecoConfig,
     /// The pool selection.
     pub sources: Sources,
+    /// The user's text sets and which one gates the pool.
+    pub sets: TextSets,
 }
 
 impl Settings {
     /// Read a whole saved file, as tolerantly as [`RecoConfig::from_json`]:
     /// every row and section is defaulted, so a criteria-only file carries
     /// no selection and a selection-only file carries default criteria —
-    /// in either file shape.
+    /// in either file shape, and with or without the v3 sets.
     ///
     /// ```
     /// # use typetrainer_core::select::Settings;
@@ -914,6 +952,7 @@ impl Settings {
     ///     .expect("one section is a whole file");
     /// assert_eq!(s.sources.languages, ["de"]);
     /// assert!(s.config.to_json().is_ok(), "the criteria rode in as defaults");
+    /// assert!(s.sets.is_default(), "a v2 file has no gate");
     /// ```
     ///
     /// # Errors
@@ -921,19 +960,28 @@ impl Settings {
     /// [`serde_json::Error`] when `src` is not JSON at all.
     pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
         let doc: Value = serde_json::from_str(src)?;
-        let (config, sources) = read_doc(&doc);
-        Ok(Self { config, sources })
+        let (config, sources, sets) = read_doc(&doc);
+        Ok(Self {
+            config,
+            sources,
+            sets,
+        })
     }
 
     /// Render the whole file. The `sources` section is omitted while nothing
-    /// is selected, so a plain criteria file keeps its old, minimal shape.
+    /// is selected and the two sets members while no set exists, so a plain
+    /// criteria file keeps its old, minimal shape.
     ///
     /// ```
-    /// # use typetrainer_core::select::{Settings, Sources};
+    /// # use typetrainer_core::select::{Settings, Sources, TextSet, TextSets};
     /// let s = Settings {
     ///     sources: Sources {
     ///         languages: vec!["en".into()],
     ///         categories: vec![],
+    ///     },
+    ///     sets: TextSets {
+    ///         sets: vec![TextSet { name: "winter".into(), nodes: vec!["songs/en".into()] }],
+    ///         active: "winter".into(),
     ///     },
     ///     ..Settings::default()
     /// };

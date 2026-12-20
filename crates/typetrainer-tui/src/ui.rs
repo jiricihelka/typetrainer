@@ -36,7 +36,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, ConfigPage, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
-    SelectorRow, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
+    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -119,9 +119,25 @@ fn pad_line(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -
 /// keys, and every one of them names `p`/`alt-↑↓` and the way out.
 fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     match app.config_nav.top() {
-        // M2 gives the sets page its keys; until then only the tab's
-        // own walk-and-leave keys below are true.
-        ConfigPage::TextSets => {}
+        ConfigPage::TextSets => {
+            if app.config_nav.naming.is_some() {
+                hint("type", "the name");
+                hint("enter", "accept");
+                hint("esc", "cancel the name");
+            } else if app.config_nav.col == SetCol::List {
+                hint("↑↓", "set");
+                hint("n", "new");
+                hint("r", "rename");
+                hint("d", "delete");
+                hint("a", "activate");
+                hint("→", "tree");
+            } else {
+                hint("↑↓", "part");
+                hint("space", "select");
+                hint("t", "open on Texts");
+                hint("←", "set list");
+            }
+        }
         ConfigPage::Recommender => {
             if app.draft.panel == DraftPanel::Sources {
                 hint("↑↓←→", "chip");
@@ -150,7 +166,13 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
         }
     }
     hint("alt-↑↓", "pages");
-    hint("esc", "apply · back");
+    if app.config_nav.top() == ConfigPage::TextSets {
+        // The sets page commits every change as it happens — `esc` only
+        // walks back, there is nothing to apply.
+        hint("esc", "back");
+    } else {
+        hint("esc", "apply · back");
+    }
     hint("?", "help");
     hint("q", "quit");
 }
@@ -529,30 +551,35 @@ fn result_headline(app: &App) -> Paragraph<'static> {
 fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
     let rects = config_layout(app, area);
     frame.render_widget(config_pages_panel(app), rects.pages);
-    let inner = usize::from(rects.body.width).saturating_sub(2);
+    let inner = (
+        usize::from(rects.body.width).saturating_sub(2),
+        usize::from(rects.body.height).saturating_sub(2),
+    );
     frame.render_widget(
-        Paragraph::new(config_body_lines(app, inner)).block(panel(app).title(Line::from(vec![
-            Span::raw(" "),
-            Span::styled(
-                app.config_nav.top().label().to_owned(),
-                app.theme.value().add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                match app.config_nav.top() {
-                    ConfigPage::Recommender => format!(
-                        " — {} profile · {} ",
-                        app.draft.kind.label(),
-                        if app.draft.panel == DraftPanel::Sources {
-                            "which texts may be offered"
-                        } else {
-                            "nothing here excludes a text"
-                        }
-                    ),
-                    ConfigPage::TextSets => " — which texts may be picked ".to_owned(),
-                },
-                app.theme.muted(),
-            ),
-        ]))),
+        Paragraph::new(config_body_lines(app, inner.0, inner.1)).block(panel(app).title(
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(
+                    app.config_nav.top().label().to_owned(),
+                    app.theme.value().add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    match app.config_nav.top() {
+                        ConfigPage::Recommender => format!(
+                            " — {} profile · {} ",
+                            app.draft.kind.label(),
+                            if app.draft.panel == DraftPanel::Sources {
+                                "which texts may be offered"
+                            } else {
+                                "nothing here excludes a text"
+                            }
+                        ),
+                        ConfigPage::TextSets => " — which texts may be picked ".to_owned(),
+                    },
+                    app.theme.muted(),
+                ),
+            ]),
+        )),
         rects.body,
     );
     frame.render_widget(config_help_panel(app), rects.help);
@@ -583,7 +610,13 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
     let [pages, right] =
         Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(area);
     let inner = usize::from(right.width).saturating_sub(2);
-    let want = config_body_lines(app, inner).len() as u16 + 2;
+    // The Recommender body is exactly as tall as its gauges or chips; the
+    // sets page fills the column instead — its tree is windowed, so it
+    // never *needs* more room (plan `improved-config`).
+    let want = match app.config_nav.top() {
+        ConfigPage::TextSets => u16::MAX,
+        ConfigPage::Recommender => config_body_lines(app, inner, 1).len() as u16 + 2,
+    };
     let cap = right.height.saturating_sub(5).max(6);
     let [body, help] =
         Layout::vertical([Constraint::Length(want.min(cap)), Constraint::Min(4)]).areas(right);
@@ -640,18 +673,9 @@ fn config_help_panel(app: &App) -> Paragraph<'static> {
 /// [`config_layout`] (for the body's height) and the renderer, so they
 /// agree on every row. `width` flows the chip board; the gauge rows are
 /// fixed art and simply clip in a narrow terminal.
-fn config_body_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+fn config_body_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
     match app.config_nav.top() {
-        ConfigPage::TextSets => vec![
-            Line::from(Span::styled(
-                " named subsets of the corpus — the editor opens with the next milestone",
-                app.theme.muted(),
-            )),
-            Line::from(Span::styled(
-                " the pool recommender already filters by language and category",
-                app.theme.faint(),
-            )),
-        ],
+        ConfigPage::TextSets => sets_lines(app, width, height),
         ConfigPage::Recommender => {
             if app.draft.panel == DraftPanel::Sources {
                 sources_lines(app, width)
@@ -662,11 +686,134 @@ fn config_body_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     }
 }
 
+/// The sets page's left column: one row per set (the implicit
+/// `default` first) with its member count and the `●` gate mark, plus
+/// the name echo while an input is open. Each row carries its own
+/// visible width so the join can pad it to the column.
+fn set_list_rows(app: &App) -> Vec<(Vec<Span<'static>>, usize)> {
+    let th = &app.theme;
+    let mut left: Vec<(Vec<Span<'static>>, usize)> = Vec::new();
+    left.push((vec![Span::styled(" sets", th.muted())], " sets".len()));
+    for (i, name) in app.set_rows().iter().enumerate() {
+        let on = app.config_nav.col == SetCol::List && i == app.config_nav.set_sel;
+        let head = if on {
+            th.value().add_modifier(Modifier::BOLD)
+        } else {
+            th.text()
+        };
+        let count = if name == typetrainer_core::select::TextSets::DEFAULT {
+            "all".to_owned()
+        } else {
+            app.corpus
+                .entries()
+                .iter()
+                .filter(|e| app.sets.find(name).is_some_and(|s| s.contains(&e.meta.id)))
+                .count()
+                .to_string()
+        };
+        let mut used = 1 + 1 + name.len() + 2 + count.len();
+        let mut spans = vec![
+            Span::styled(if on { "▸" } else { " " }, th.accent()),
+            Span::styled(format!(" {name}"), head),
+        ];
+        if &app.sets.active == name {
+            spans.push(Span::styled(" ●", th.ok()));
+            used += 2;
+        }
+        spans.push(Span::styled(format!("  {count}"), th.muted()));
+        left.push((spans, used));
+    }
+    if let Some(naming) = &app.config_nav.naming {
+        left.push((vec![Span::raw("")], 0));
+        let word = match &naming.old {
+            None => "new",
+            Some(_) => "rename",
+        };
+        let shown = format!(" {word}: {}_", naming.buf);
+        let used = shown.chars().count();
+        left.push((
+            vec![
+                Span::styled(format!(" {word}: "), th.muted()),
+                Span::styled(
+                    format!("{}_", naming.buf),
+                    th.value().add_modifier(Modifier::BOLD),
+                ),
+            ],
+            used,
+        ));
+    }
+    left
+}
+
+/// The Text sets page's body: the **set list** at a fixed width and,
+/// beside it, the **corpus tree** of the set under the list cursor —
+/// each part marked ▣ whole / ▤ some / ░ none of it in the set, counted
+/// `chosen/total` so the reading never leans on colour. The tree window
+/// follows its cursor the way the texts tree does; a name being typed
+/// echoes under the list.
+fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
+    let th = &app.theme;
+    let left_w = (width / 3).clamp(14, 26);
+    let tree = app.set_tree();
+    let (first, rows) = list_window(
+        tree.len(),
+        height.saturating_sub(1) as u16,
+        app.config_nav.tree_sel,
+    );
+    let left = set_list_rows(app);
+    let mut right: Vec<Line<'static>> = vec![Line::from(Span::styled(
+        if app.browsing_default() {
+            " corpus — read only"
+        } else {
+            " corpus"
+        },
+        th.muted(),
+    ))];
+    for (k, node) in tree.iter().skip(first).take(rows).enumerate() {
+        let at = first + k;
+        let on = app.config_nav.col == SetCol::Tree && at == app.config_nav.tree_sel;
+        let style = if node.leaf { th.text() } else { th.value() };
+        let style = if on {
+            style.add_modifier(Modifier::BOLD)
+        } else {
+            style
+        };
+        right.push(Line::from(vec![
+            Span::styled(if on { "▸" } else { " " }, th.accent()),
+            Span::styled(
+                format!(" {} {} ", "  ".repeat(node.depth), node.mark()),
+                style,
+            ),
+            Span::styled(node.label.clone(), style),
+            Span::styled(format!(" {}/{}", node.chosen, node.total), th.muted()),
+        ]));
+    }
+    let n = left.len().max(right.len());
+    (0..n)
+        .map(|i| {
+            let mut spans = left.get(i).map_or_else(
+                || vec![Span::raw(" ".repeat(left_w))],
+                |(spans, used)| {
+                    let mut spans = spans.clone();
+                    spans.push(Span::raw(" ".repeat(left_w.saturating_sub(*used))));
+                    spans
+                },
+            );
+            spans.push(Span::styled(" │", th.faint()));
+            if let Some(line) = right.get(i) {
+                spans.extend(line.spans.iter().cloned());
+            }
+            Line::from(spans)
+        })
+        .collect()
+}
+
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 41 rows: 39 content lines since the texts tab joined the manual
-    // (plan `texts-tab`), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 41, area));
+    // 44 rows: 42 content lines since the text sets page joined the
+    // manual (plan `improved-config`), plus the border. Smaller terminals
+    // get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 44, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -2914,6 +3061,9 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
         note("recommender: k switches the prose · code profile · esc applies both"),
         note("recommender: p → sources · arrows chip · space toggle · a all"),
+        note("sets: n new · r rename · d delete · a gates the pool with the set"),
+        note("  → the tree · space selects whole parts · t opens a part on Texts"),
+        note("  default is every text together — browsable, never editable"),
         Line::from(""),
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),

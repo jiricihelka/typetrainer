@@ -2981,3 +2981,234 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
     assert_eq!(app.texts_level(), 3);
     assert_eq!(app.texts_selected(), 0);
 }
+
+// ------------------------------------------------------------
+// The Text sets page (plan `improved-config` M2).
+// ------------------------------------------------------------
+
+/// Park the app on the Config tab's Text sets page.
+fn open_sets(app: &mut App) {
+    press(app, KeyCode::Esc); // to config
+    press_alt(app, KeyCode::Down); // Recommender -> Text sets
+    assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
+}
+
+/// Stand the tree cursor on the node with this path (the `↑/↓` stepping
+/// itself rides on the list cursor's tests).
+fn tree_at(app: &mut App, path: &str) {
+    let at = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == path)
+        .expect("node in the tree");
+    app.config_nav.tree_sel = at;
+}
+
+fn type_name(app: &mut App, name: &str) {
+    for c in name.chars() {
+        press(app, KeyCode::Char(c));
+    }
+}
+
+#[test]
+fn a_set_is_named_renamed_and_deleted_from_the_page() {
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    assert!(app.config_nav.naming.is_some(), "n opens the name input");
+    type_name(&mut app, "default");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.config_nav.naming.is_some() && app.warning.is_some(),
+        "the reserved name is refused and the input stays open"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.config_nav.naming.is_none(), "esc cancels the input");
+    assert!(app.sets.sets.is_empty(), "and nothing was created");
+    press(&mut app, KeyCode::Char('n'));
+    type_name(&mut app, " winter "); // real names trim around the edges
+    press(&mut app, KeyCode::Enter);
+    assert!(app.config_nav.naming.is_none());
+    assert_eq!(app.sets.sets.len(), 1, "a trimmed real name created a set");
+    assert_eq!(app.sets.sets[0].name, "winter");
+    assert_eq!(
+        app.config_nav.set_sel, 1,
+        "the cursor stands on the fresh set"
+    );
+    // `r` opens the input filled with the old name; clearing it and typing
+    // a new one moves the set (and the active name would follow).
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.config_nav.naming.as_ref().expect("open").buf, "winter");
+    for _ in 0.."winter".len() {
+        press(&mut app, KeyCode::Backspace);
+    }
+    type_name(&mut app, "spring");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.sets.sets[0].name, "spring", "r renames");
+    // `d` deletes the row the cursor stands on.
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.sets.sets.is_empty(), "d deletes");
+    assert_eq!(
+        app.config_nav.set_sel, 0,
+        "the cursor falls back to default"
+    );
+}
+
+#[test]
+fn the_default_set_browses_but_refuses_every_edit() {
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    assert!(app.browsing_default());
+    press(&mut app, KeyCode::Char('r'));
+    assert!(
+        app.config_nav.naming.is_none(),
+        "no rename input on default"
+    );
+    assert!(app.warning.is_some(), "and it says why");
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.sets.sets.is_empty(), "default cannot be deleted");
+    // Its tree opens fully lit — browsable, never editable.
+    press(&mut app, KeyCode::Right);
+    tree_at(&mut app, "songs");
+    assert_eq!(app.set_tree()[app.config_nav.tree_sel].mark(), '▣');
+    press(&mut app, KeyCode::Char(' '));
+    assert!(
+        app.sets.sets.is_empty(),
+        "the tree reads, it does not change"
+    );
+    assert!(
+        app.warning.is_some(),
+        "and names the way to an editable set"
+    );
+}
+
+#[test]
+fn space_selects_whole_parts_and_a_cut_spares_the_siblings() {
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    type_name(&mut app, "mix");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
+    tree_at(&mut app, "songs");
+    press(&mut app, KeyCode::Char(' '));
+    let set = app.sets.find("mix").expect("just created");
+    assert!(
+        set.contains("songs/en/four") && set.contains("songs/de/funf"),
+        "space took the whole part in"
+    );
+    assert!(!set.contains("books/en/one"));
+    // A cut inside the stored part spares the branches beside the cut.
+    tree_at(&mut app, "songs/en");
+    press(&mut app, KeyCode::Char(' '));
+    let set = app.sets.find("mix").expect("still there");
+    assert!(!set.contains("songs/en/four"), "the cut part went");
+    assert!(set.contains("songs/de/funf"), "its sibling stayed in");
+    // The tree reads the result as tri-state marks.
+    let tree = app.set_tree();
+    let at = |p: &str| tree.iter().find(|n| n.path == p).expect("node");
+    assert_eq!(at("songs").mark(), '▤', "some of songs is left");
+    assert_eq!(at("songs/de").mark(), '▣');
+    assert_eq!(at("songs/en").mark(), '░');
+    assert_eq!(at("books").mark(), '░');
+    // space on the cut part puts it back — whole part in, whole part out.
+    tree_at(&mut app, "songs/en");
+    press(&mut app, KeyCode::Char(' '));
+    let tree = app.set_tree();
+    assert_eq!(
+        tree.iter()
+            .find(|n| n.path == "songs")
+            .expect("node")
+            .mark(),
+        '▣',
+        "space put the whole part back in"
+    );
+}
+
+#[test]
+fn activating_a_set_gates_the_pool_and_an_empty_one_is_refused() {
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    type_name(&mut app, "narrow");
+    press(&mut app, KeyCode::Enter);
+    // The cursor stands on the fresh, empty set: activating it would
+    // starve the pool, so `a` refuses with a warning.
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.sets.is_default(), "an empty set cannot gate");
+    assert!(
+        app.warning
+            .as_deref()
+            .expect("a refusal says why")
+            .contains("survives"),
+        "the warning names the starvation"
+    );
+    // Put a text in and the gate goes up.
+    press(&mut app, KeyCode::Right);
+    tree_at(&mut app, "songs/de");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('p')); // back to the list
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(
+        app.sets.active, "narrow",
+        "a set with an offered text may gate"
+    );
+    // Deleting the active set releases the pool again.
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.sets.is_default(), "deleting the gate releases it");
+}
+
+#[test]
+fn t_lands_the_texts_tab_on_the_node_and_one_esc_walks_back() {
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Right); // the default tree is browsable at once
+    tree_at(&mut app, "songs/en");
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(app.screen, Screen::Texts, "the jump crosses over");
+    assert_eq!(app.explore.category.as_deref(), Some("songs"));
+    assert_eq!(app.explore.lang.as_deref(), Some("en"));
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::Link {
+                from: Screen::Config
+            })
+        ),
+        "the jump rides a crosslink marker: {:?}",
+        app.nav
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Config, "one esc walks it back");
+    assert_eq!(
+        app.config_nav.top(),
+        ConfigPage::TextSets,
+        "onto the page it left"
+    );
+    // A text leaf opens its page instead of standing the explorer — and
+    // one esc closes page and marker together, the texts-tab rule.
+    tree_at(&mut app, "books/en/one");
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(app.screen, Screen::Texts);
+    assert!(matches!(app.nav.last(), Some(Layer::TextsPage { .. })));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Config);
+}
+
+#[test]
+fn the_page_edits_the_store_the_settings_file_carries() {
+    let mut app = mixed_app();
+    assert!(
+        app.settings().sets.is_empty(),
+        "a fresh app has nothing to save"
+    );
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    type_name(&mut app, "winter");
+    press(&mut app, KeyCode::Enter);
+    let saved = app.settings();
+    assert_eq!(saved.sets.sets.len(), 1);
+    let text = saved.to_json().expect("json");
+    let back = Settings::from_json(&text).expect("round trip");
+    assert_eq!(back.sets, app.sets, "the store rides the settings file");
+}

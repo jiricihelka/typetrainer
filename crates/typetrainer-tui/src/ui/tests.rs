@@ -11,9 +11,10 @@ use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::{
-    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
+    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, mixed_corpus, named_app, replay_of, scope_of,
+    stored_attempt,
 };
-use crate::app::{App, Layer, Screen, SidebarTab};
+use crate::app::{App, ConfigPage, Layer, Screen, SetCol, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -593,10 +594,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 43 rows: the whole manual panel (39 content lines since the texts
-    // tab joined it, plan `texts-tab`) plus the tab bar and footer must
-    // fit for the bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 43)).join("\n");
+    // 46 rows: the whole manual panel (42 content lines since the text
+    // sets page joined it, plan `improved-config`) plus the tab bar and
+    // footer must fit for the bottom lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 46)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -795,10 +796,10 @@ fn the_manual_reports_the_history_store() {
     // footer of every tab.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 40)).join("\n");
+    let screen = lines(&buffer(&app, 100, 43)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let screen = lines(&buffer(&app, 100, 40)).join("\n");
+    let screen = lines(&buffer(&app, 100, 43)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
@@ -2695,4 +2696,132 @@ fn texts_clicks_open_rows_and_crumbs_step_back() {
     );
     app.on_hit(Hit::TextsCrumb(1));
     assert_eq!(app.texts_level(), 1, "the click steps back to Built in");
+}
+
+// ------------------------------------------------------------
+// The Text sets page (plan `improved-config` M2).
+// ------------------------------------------------------------
+
+/// An app on the sets page, its store still fresh.
+fn sets_fixture() -> App {
+    let mut app = App::with_rng(
+        mixed_corpus(),
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/one"),
+        rand::SeedableRng::seed_from_u64(5),
+    )
+    .expect("fixture");
+    open_config(&mut app);
+    app.config_nav.open(ConfigPage::TextSets);
+    app
+}
+
+#[test]
+fn the_sets_page_lists_the_store_and_lights_the_default_tree() {
+    let app = sets_fixture();
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ default"),
+        "the list cursor rests on default:\n{screen}"
+    );
+    assert!(
+        screen.contains("▣ books"),
+        "default's tree is fully lit: {screen}"
+    );
+    assert!(
+        screen.contains("│"),
+        "the tree sits beside the list: {screen}"
+    );
+    assert!(
+        screen.contains("read only"),
+        "and says it cannot be edited: {screen}"
+    );
+    assert!(
+        screen.contains("every text at once"),
+        "the help window names the focused row:\n{screen}"
+    );
+    assert!(
+        screen.contains("[n] new"),
+        "footer names the keys: {screen}"
+    );
+    assert!(
+        screen.contains("[a] activate"),
+        "footer names the keys: {screen}"
+    );
+}
+
+#[test]
+fn the_sets_page_paints_the_name_input_and_the_edited_set() {
+    let mut app = sets_fixture();
+    app.on_key(KeyCode::Char('n').into());
+    for c in "default".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("new: default_"),
+        "letters are letters while naming:\n{screen}"
+    );
+    assert!(
+        screen.contains("naming a new set"),
+        "help follows: {screen}"
+    );
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("new: default_"),
+        "the refusal keeps the input open with its letters:\n{screen}"
+    );
+    assert!(
+        app.warning
+            .as_deref()
+            .is_some_and(|w| w.contains("cannot be named `default`")),
+        "the refusal warns (the footer clips it at this width)"
+    );
+    for _ in 0.."default".len() {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    for c in "winter".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ winter"),
+        "the cursor followed the fresh set:\n{screen}"
+    );
+    assert!(
+        screen.contains("░ books"),
+        "an empty set lights nothing: {screen}"
+    );
+    // Select a whole part and gate the pool with it.
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs/en")
+        .expect("node");
+    app.on_key(KeyCode::Char(' ').into());
+    app.config_nav.col = SetCol::List;
+    app.on_key(KeyCode::Char('a').into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("●"),
+        "the active row carries its mark:\n{screen}"
+    );
+    assert!(
+        screen.contains("▤ songs"),
+        "the parent reads partly in: {screen}"
+    );
+    assert!(
+        screen.contains("▣ en"),
+        "the selected part reads all in: {screen}"
+    );
+    assert!(
+        screen.contains("gates the pool right now"),
+        "the help names the gate:\n{screen}"
+    );
 }

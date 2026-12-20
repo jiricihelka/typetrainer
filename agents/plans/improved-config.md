@@ -21,7 +21,7 @@ navigation pushes a new one.
 | # | Milestone | Status |
 | --- | --- | --- |
 | M1 | Config-tab shell: page sidebar + body + focused-option help window; Recommender page replaces `Overlay::Reco` (`f` lands on the page) | done |
-| M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | planned |
+| M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | done |
 | M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | planned |
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | planned |
 
@@ -145,11 +145,11 @@ None new — serde/serde_json and the persist paths already exist.
 
 ## Steps
 
-- [ ] M1: `app/config.rs` + `ConfigNav` + layout + Recommender page widgets
+- [x] M1: `app/config.rs` + `ConfigNav` + layout + Recommender page widgets
       moved from `Overlay::Reco`; help window; `f` rerouted. Verify: unit
       tests (page nav, focus, commit-persist round trip), TestBackend
       layout test, `cargo test -p typetrainer-tui`.
-- [ ] M2: core `select::sets` (serde v3, membership, locked `default`) with
+- [x] M2: core `select::sets` (serde v3, membership, locked `default`) with
       doc examples; persist wiring; sets page + tree + `t` jump. Verify:
       core unit tests, state tests (subtree toggle, default refused, `t`
       lands explorer + `Link`), render fixture.

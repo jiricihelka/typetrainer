@@ -118,6 +118,38 @@ impl App {
         self.texts_follow();
     }
 
+    /// Stand the explorer on the Texts tab at a corpus **directory**
+    /// (plan `improved-config`): the sets page's `t` on a tree part, the
+    /// sibling of [`App::goto_texts_text`] for paths that name no text.
+    /// The jump rides above a [`Layer::Link`] marker, so one `Esc`
+    /// returns to the sets page. A directory deeper than the explorer's
+    /// two levels stops at its language half.
+    pub(crate) fn goto_texts_dir(&mut self, path: &str) {
+        while matches!(
+            self.nav.last(),
+            Some(Layer::TextsPage { .. } | Layer::Link { .. })
+        ) {
+            self.nav.pop();
+        }
+        let from = self.screen;
+        self.nav.push(Layer::Link { from });
+        self.explore = ExplorerNav::default();
+        self.explore.source = Some(SOURCE_BUILT_IN.to_owned());
+        let mut parts = path.split('/');
+        if let Some(cat) = parts.next() {
+            let categories = self.corpus_categories();
+            self.explore.sel[1] = categories.iter().position(|c| c == cat).unwrap_or(0);
+            self.explore.category = Some(cat.to_owned());
+        }
+        if let Some(lang) = parts.next() {
+            let langs = self.corpus_langs(path.split('/').next().unwrap_or(path));
+            self.explore.sel[2] = langs.iter().position(|l| l == lang).unwrap_or(0);
+            self.explore.lang = Some(lang.to_owned());
+        }
+        self.session.pause();
+        self.screen = Screen::Texts;
+    }
+
     /// Steer the explorer to a text's place in the corpus: descend to
     /// its category and language directories and stand each level's
     /// cursor on it — the *Go to* version of walking the tree by hand.
