@@ -18,6 +18,7 @@ Enter
 Sleep 1.2s
 Type "TO MRS. BIXBY."
 Sleep 0.6s
+# Esc opens the quick menu over the run; `r` restarts it there, Esc types on.
 Escape
 Sleep 0.3s
 Type "r"
@@ -27,8 +28,7 @@ Sleep 0.3s
 Set TypingSpeed 320ms
 Type "TO MRS. BIXBY."
 Sleep 0.8s
-Escape
-Sleep 0.3s
+# The run is finished, so `s` answers from practice itself: straight to stats.
 Type "s"
 Sleep 0.8s
 Screenshot "target/screenshots/13-stats.png"
@@ -63,7 +63,7 @@ Screenshot "target/screenshots/13-showtext.png"
 # The crosslink escapes as a unit (the owner's review): one Esc closes
 # the page and pops the marker together, back on the stats list the
 # jump came from. From the root, Esc steps out of the row scope and out
-# of the tab; config takes the last one and `q` quits there.
+# of the tab; the quick menu takes the last one and `q` quits from it.
 Escape
 Sleep 0.3s
 Escape

@@ -595,11 +595,16 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
         rects.body,
     );
     frame.render_widget(config_help_panel(app), rects.help);
+    frame.render_widget(
+        strip_line(app, &app.escape_strip(), rects.strip.width),
+        rects.strip,
+    );
 }
 
 /// The config tab's regions: the page sidebar at the texts/stats column's
-/// place, the focused page's body on the right and its help window under
-/// the body. Cut once so the renderer and [`config_hit`] agree.
+/// place, the focused page's body on the right, its help window under
+/// the body and the escape strip at the foot (plan `improved-config`
+/// M4). Cut once so the renderer and [`config_hit`] agree.
 #[derive(Debug, Clone, Copy)]
 struct ConfigRects {
     /// The clickable page list, left, full height.
@@ -608,6 +613,8 @@ struct ConfigRects {
     body: Rect,
     /// The focused option's help, under the body.
     help: Rect,
+    /// The clickable escape stack, one line above the footer.
+    strip: Rect,
 }
 
 /// The page sidebar's width — narrower than the trees of the shell tabs
@@ -617,7 +624,8 @@ pub(crate) const PAGE_COLS: u16 = 24;
 /// The config tab's geometry. The body claims exactly the rows its own
 /// lines need at its own width (the chip board grows with the corpus),
 /// the help window keeps the rest — and at least four rows, so the body
-/// is what gives on a short terminal.
+/// is what gives on a short terminal. The strip row is the same single
+/// line the shell tabs keep at their foot.
 fn config_layout(app: &App, area: Rect) -> ConfigRects {
     let [pages, right] =
         Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(area);
@@ -629,10 +637,19 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
         ConfigPage::TextSets => u16::MAX,
         ConfigPage::Recommender => config_body_lines(app, inner, 1).len() as u16 + 2,
     };
-    let cap = right.height.saturating_sub(5).max(6);
-    let [body, help] =
-        Layout::vertical([Constraint::Length(want.min(cap)), Constraint::Min(4)]).areas(right);
-    ConfigRects { pages, body, help }
+    let cap = right.height.saturating_sub(6).max(6);
+    let [body, help, strip] = Layout::vertical([
+        Constraint::Length(want.min(cap)),
+        Constraint::Min(4),
+        Constraint::Length(1),
+    ])
+    .areas(right);
+    ConfigRects {
+        pages,
+        body,
+        help,
+        strip,
+    }
 }
 
 /// The page sidebar: each page's name with its gloss under it, `▸` and
@@ -822,10 +839,10 @@ fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 44 rows: 42 content lines since the text sets page joined the
-    // manual (plan `improved-config`), plus the border. Smaller terminals
-    // get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 44, area));
+    // 52 rows: 50 content lines since the escape-strip section joined the
+    // manual (plan `improved-config` M4), plus the border. Smaller
+    // terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 52, area));
 }
 
 /// The Practice tab's `Esc` menu (plan `improved-config` M3): what the
@@ -1155,7 +1172,7 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
         .block(panel(app).title(" words you missed "))
 }
 
-/// The Stats tab (`s`, or `Tab` to it): a breadcrumb location bar over the
+/// The Stats tab (`s`, or `Tab` to it): a location bar over the
 /// drill-down — every number and list follows the scope (the deepest tree
 /// layer, or the root's language), the top stack layer decides what the
 /// body shows: the lists, the run menu, the replay or a plain text view.
@@ -1221,7 +1238,10 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             }
         }
     }
-    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
+    frame.render_widget(
+        strip_line(app, &app.escape_strip(), rects.strip.width),
+        rects.strip,
+    );
 }
 
 /// Darken everything already drawn inside `area`: each painted cell keeps
@@ -1251,7 +1271,10 @@ fn draw_texts(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(texts_headline(app), rects.headline);
     frame.render_widget(texts_tree_panel(app, rects.tree.height), rects.tree);
     texts_body(frame, app, &rects);
-    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
+    frame.render_widget(
+        strip_line(app, &app.escape_strip(), rects.strip.width),
+        rects.strip,
+    );
 }
 
 /// The Texts tab's regions: [`stats_layout`]'s geometry — the location
@@ -1261,8 +1284,8 @@ fn draw_texts(frame: &mut Frame, app: &App, area: Rect) {
 struct TextsRects {
     /// The location line and the corpus counts, across the top.
     headline: Rect,
-    /// The clickable escape stack, one line above the footer.
-    crumbs: Rect,
+    /// The clickable escape strip, one line above the footer.
+    strip: Rect,
     /// The corpus tree, left.
     tree: Rect,
     /// The identity card, right column top — inside `right`.
@@ -1276,14 +1299,14 @@ struct TextsRects {
 fn texts_layout(area: Rect) -> TextsRects {
     let [headline, rest] =
         Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
-    let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
+    let [body, strip] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
     let [tree, right] =
         Layout::horizontal([Constraint::Length(TREE_COLS), Constraint::Min(16)]).areas(body);
     let [meta, preview] =
         Layout::vertical([Constraint::Length(META_ROWS), Constraint::Min(4)]).areas(right);
     TextsRects {
         headline,
-        crumbs,
+        strip,
         tree,
         meta,
         preview,
@@ -1530,8 +1553,8 @@ struct StatsRects {
     /// Everything a dialog dims: selector, chart, runs — between the
     /// headline and the escape strip.
     body: Rect,
-    /// The clickable escape stack, one line above the footer.
-    crumbs: Rect,
+    /// The clickable escape strip, one line above the footer.
+    strip: Rect,
     /// The selector column, left: languages at the root, the level below
     /// in the drill-down.
     languages: Rect,
@@ -1549,7 +1572,7 @@ struct StatsRects {
 fn stats_layout(area: Rect) -> StatsRects {
     let [headline, rest] =
         Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
-    let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
+    let [body, strip] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
     let [languages, right] =
         Layout::horizontal([Constraint::Length(40), Constraint::Min(16)]).areas(body);
     let [chart, runs] =
@@ -1557,7 +1580,7 @@ fn stats_layout(area: Rect) -> StatsRects {
     StatsRects {
         headline,
         body,
-        crumbs,
+        strip,
         languages,
         chart,
         runs,
@@ -1881,13 +1904,15 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     let rects = stats_layout(shell_rows(area)[1]);
     // The escape strip at the foot always answers first — even with a
     // dialog floating, it is how you get out.
-    let strip = rects.crumbs;
+    let strip = rects.strip;
     if strip.width > 0
         && at.1 == strip.y
         && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
     {
-        let shown = visible_crumbs(app, usize::from(strip.width));
-        return crumb_at(app, &shown, usize::from(at.0 - strip.x)).map_or(Hit::Nothing, Hit::Crumb);
+        let items = app.escape_strip();
+        let shown = visible_strip(&items, usize::from(strip.width));
+        return strip_at(&items, &shown, usize::from(at.0 - strip.x))
+            .map_or(Hit::Nothing, Hit::Strip);
     }
     match app.top_layer() {
         Some(Layer::Menu { target, .. }) => {
@@ -1980,7 +2005,7 @@ pub(crate) fn stats_wheel(app: &mut App, area: Rect, at: (u16, u16), up: bool) {
 }
 
 /// A press on the Texts tab (plan `texts-tab`): the escape strip pops
-/// the explorer to the crumb clicked and a press on the tree opens its
+/// the explorer to the item clicked and a press on the tree opens its
 /// row like `Enter` — the same cheap pair the Stats tab answers with,
 /// off [`texts_layout`]'s own geometry. Anywhere else answers nothing.
 pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
@@ -1988,14 +2013,15 @@ pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
         return Hit::Nothing;
     }
     let rects = texts_layout(shell_rows(area)[1]);
-    let strip = rects.crumbs;
+    let strip = rects.strip;
     if strip.width > 0
         && at.1 == strip.y
         && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
     {
-        let shown = visible_crumbs(app, usize::from(strip.width));
-        return crumb_at(app, &shown, usize::from(at.0 - strip.x))
-            .map_or(Hit::Nothing, Hit::TextsCrumb);
+        let items = app.escape_strip();
+        let shown = visible_strip(&items, usize::from(strip.width));
+        return strip_at(&items, &shown, usize::from(at.0 - strip.x))
+            .map_or(Hit::Nothing, Hit::Strip);
     }
     if let Some(row) = row_in(rects.tree, at) {
         // The tree's rows are its window, so the hit adds the window's
@@ -2026,13 +2052,24 @@ pub fn hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
 }
 
 /// What a mouse press on the Config tab was aimed at (plan
-/// `improved-config`): a page name or its note in the sidebar opens that
-/// page; anywhere else — body, help window, border — answers nothing.
+/// `improved-config`): a page name or its note in the sidebar opens
+/// that page, a strip item pops to that level (M4); anywhere else —
+/// body, help window, border — answers nothing.
 pub(crate) fn config_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     if app.screen != Screen::Config {
         return Hit::Nothing;
     }
     let rects = config_layout(app, shell_rows(area)[1]);
+    let strip = rects.strip;
+    if strip.width > 0
+        && at.1 == strip.y
+        && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
+    {
+        let items = app.escape_strip();
+        let shown = visible_strip(&items, usize::from(strip.width));
+        return strip_at(&items, &shown, usize::from(at.0 - strip.x))
+            .map_or(Hit::Nothing, Hit::Strip);
+    }
     if let Some(row) = row_in(rects.pages, at) {
         // The sidebar writes each page as name, note, gap — the third
         // row is air and takes no click.
@@ -2044,30 +2081,28 @@ pub(crate) fn config_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     Hit::Nothing
 }
 
-/// The crumbs that fit a bar `width` columns wide, as indices into
-/// `App::crumbs`: when the path is too long, the front drops off — an IDE
+/// The strip items that fit a bar `width` columns wide, as indices into
+/// `items`: when the stack is too long, the front drops off — an IDE
 /// keeps the tail — and a leading ellipsis says so.
-fn visible_crumbs(app: &App, width: usize) -> Vec<usize> {
-    let crumbs = app.crumbs();
+fn visible_strip(items: &[String], width: usize) -> Vec<usize> {
     let fits = |from: usize| {
-        let labels: usize = crumbs[from..].iter().map(|c| c.chars().count()).sum();
-        3 + usize::from(from > 0) * 2 + labels + 3 * (crumbs.len() - from - 1) <= width
+        let labels: usize = items[from..].iter().map(|c| c.chars().count()).sum();
+        3 + usize::from(from > 0) * 2 + labels + 3 * (items.len() - from - 1) <= width
     };
     let mut from = 0;
-    while from + 1 < crumbs.len() && !fits(from) {
+    while from + 1 < items.len() && !fits(from) {
         from += 1;
     }
-    (from..crumbs.len()).collect()
+    (from..items.len()).collect()
 }
 
-/// Which crumb the column `col` (relative to the strip's left edge) lands
-/// on, walking the same widths [`crumb_strip`] drew; separators and the
-/// leading arrow hit nothing.
-fn crumb_at(app: &App, shown: &[usize], col: usize) -> Option<usize> {
-    let all = app.crumbs();
+/// Which strip item the column `col` (relative to the strip's left
+/// edge) lands on, walking the same widths [`strip_line`] drew;
+/// separators and the leading arrow hit nothing.
+fn strip_at(items: &[String], shown: &[usize], col: usize) -> Option<usize> {
     let mut pos = 3 + usize::from(shown.first().is_some_and(|&i| i > 0)) * 2;
     for &i in shown {
-        let w = all[i].chars().count();
+        let w = items[i].chars().count();
         if (pos..pos + w).contains(&col) {
             return Some(i);
         }
@@ -2091,7 +2126,7 @@ fn row_in(area: Rect, at: (u16, u16)) -> Option<usize> {
 /// names — ` » Statistics > By Type > Poetry > English > The Tyger >
 /// Slice 0-11` — and the scope's **EWPM** under it. A plain label; the
 /// layers you can pop through are the clickable strip at the bottom
-/// ([`crumb_strip`]).
+/// ([`strip_line`]).
 fn headline_panel(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
     let parts = app.location();
@@ -2130,20 +2165,24 @@ fn headline_panel(app: &App) -> Paragraph<'static> {
     .block(panel(app).title(" stats "))
 }
 
-/// The escape stack at the foot of the Stats tab (round 3): the stack of
-/// layers `Esc` pops through — ` » By lang │ Books │ English │ alice` —
-/// separated by pipes, so it reads apart from the arrowed location line
-/// above (owner, 2026-12-19: "should not be separate by arrows, but
-/// with pipes to differentiate it from the logical navbar"). Drawn in
-/// quiet ink so it reads as chrome, with the deepest stop in normal
-/// ink. Still a button row: [`stats_hit`] maps a press on this line to
-/// [`Hit::Crumb`] with the very widths drawn here.
-fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
+/// The escape strip at the foot of a stacking tab (plan
+/// `improved-config` M4): the items of [`App::escape_strip`] — one per
+/// `Esc` still pressed, the stack read bottom-up, ` » Books │ English │
+/// alice` — separated by pipes, so it reads apart from the arrowed
+/// location line above (owner, 2026-12-19: "should not be separate by
+/// arrows, but with pipes to differentiate it from the logical navbar").
+/// Drawn in quiet ink so it reads as chrome, with the deepest step — the
+/// one the next `Esc` takes — in normal ink. Still a button row: the
+/// tab's `*_hit` maps a press on this line to [`Hit::Strip`] with the
+/// very widths drawn here.
+fn strip_line(app: &App, items: &[String], width: u16) -> Paragraph<'static> {
     let dim = app.theme.muted();
-    let shown = visible_crumbs(app, usize::from(width));
-    let all = app.crumbs();
+    let shown = visible_strip(items, usize::from(width));
     let last = shown.last().copied();
-    let mut trail = vec![Span::styled(" » ", dim)];
+    let mut trail = Vec::new();
+    if !shown.is_empty() {
+        trail.push(Span::styled(" » ", dim));
+    }
     if shown.first().is_some_and(|&i| i > 0) {
         trail.push(Span::styled("… ", dim));
     }
@@ -2156,7 +2195,7 @@ fn crumb_strip(app: &App, width: u16) -> Paragraph<'static> {
         } else {
             dim
         };
-        trail.push(Span::styled(all[i].clone(), style));
+        trail.push(Span::styled(items[i].clone(), style));
     }
     Paragraph::new(Line::from(trail))
 }
@@ -3106,8 +3145,14 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("tab switch tabs · esc menu · s stats · ? help · q quit"),
         note("f opens the recommender page from any tab"),
         Line::from(""),
+        head("the escape strip"),
+        note("the line above the footer lists what esc still unwinds"),
+        note("one item per esc left · esc peels the right end first"),
+        note("click an item to walk back to that level · deepest = here"),
+        note("the top line says where you are · the strip says how out"),
+        Line::from(""),
         head("config tab"),
-        note("pages down the left · alt-↑↓ walks them · alt-← peels one back"),
+        note("pages down the left · alt-↑↓ or pagedown walks them · alt-← peels"),
         note("esc pops one page · from the first page it applies and types on"),
         note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),

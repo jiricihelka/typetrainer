@@ -50,8 +50,7 @@ Type "# wordcount.sh -- rank the words on standard input by frequency."
 Sleep 0.5s
 Ctrl+D
 Sleep 0.5s
-Escape
-Sleep 0.3s
+# The run is finished, so `s` answers from practice itself.
 Type "s"
 Sleep 0.8s
 
@@ -92,7 +91,8 @@ Screenshot "target/screenshots/14-map.png"
 # marker go together, back onto the stats menu it crossed from. Esc
 # retires the menu. One more steps the root out of the row scope into
 # the single `all runs` entry (round 11), the screenshot; two more
-# leave the tab for practice and release to config, where `q` quits.
+# leave the tab for practice and open the quick menu over the run,
+# where `q` quits.
 Escape
 Sleep 0.3s
 Escape

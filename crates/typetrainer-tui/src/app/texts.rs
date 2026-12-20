@@ -605,12 +605,12 @@ impl App {
         }
     }
 
-    /// The escape-stack breadcrumbs of the Texts tab: `Texts ▸ Built in
-    /// ▸ Books ▸ English ▸ title` — the shape [`App::crumbs`] takes when
-    /// the tab is in view.
+    /// The descended path of the Texts tab: `Built in ▸ Books ▸ English
+    /// ▸ title` — the shape [`App::location`] takes when the tab is in
+    /// view.
     #[must_use]
-    pub fn texts_crumbs(&self) -> Vec<String> {
-        let mut out = vec!["Texts".to_owned()];
+    pub fn texts_path(&self) -> Vec<String> {
+        let mut out = Vec::new();
         if let Some(source) = &self.explore.source {
             out.push(source_label(source).to_owned());
         }
@@ -626,11 +626,35 @@ impl App {
         out
     }
 
-    /// The location line of the Texts tab: the crumbs plus the page's
-    /// focused slice, named without the sidebar's indent.
+    /// The Texts tab's items in [`App::escape_strip`] (plan
+    /// `improved-config` M4): the explorer's descended parts and the
+    /// open page — one item per `Esc`, bottom of the stack first, the
+    /// way [`App::texts_back`] walks them. A crosslink marker tops the
+    /// walk with a single item naming the tab it leads back to: one
+    /// `Esc` pops the marker (and the page resting on it) as the unit
+    /// the tab's `Esc` treats them as, and the explorer the jump only
+    /// *placed* below is not this tab's way out — it never shows.
+    #[must_use]
+    pub(crate) fn texts_escape_steps(&self) -> Vec<String> {
+        let linked = match self.nav.as_slice() {
+            [.., Layer::Link { from }, Layer::TextsPage { .. }] | [.., Layer::Link { from }] => {
+                Some(*from)
+            }
+            _ => None,
+        };
+        if let Some(from) = linked {
+            return vec![format!("back to {}", from.label())];
+        }
+        self.texts_path()
+    }
+
+    /// The location line of the Texts tab: the tab's own `Texts` word,
+    /// then the descended path plus the page's focused slice, named
+    /// without the sidebar's indent.
     #[must_use]
     pub fn texts_location(&self) -> Vec<String> {
-        let mut parts = self.texts_crumbs();
+        let mut parts = vec!["Texts".to_owned()];
+        parts.extend(self.texts_path());
         if let Some((id, entry)) = self.texts_page()
             && let Some((start, len)) = self.texts_slice(id, entry)
         {
@@ -641,21 +665,6 @@ impl App {
             parts.push(label);
         }
         parts
-    }
-
-    /// A Texts crumb click (plan `texts-tab`): step back until the
-    /// clicked crumb is the deepest one — crumb `k` has exactly `k`
-    /// descended parts, `Texts` itself none. The walk is the `Esc`
-    /// walk, one step at a time, so every level in between stays
-    /// consistent; the crosslink marker under the root is not this
-    /// tab's way out and stays put.
-    pub(crate) fn texts_goto_crumb(&mut self, i: usize) {
-        let steps = self.texts_crumbs().len().saturating_sub(i + 1);
-        for _ in 0..steps {
-            if !self.texts_back() {
-                break;
-            }
-        }
     }
 
     /// The corpus's category directories, alphabetical — the tree the

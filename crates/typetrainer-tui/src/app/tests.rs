@@ -1318,6 +1318,28 @@ fn alt_steps_pages_and_esc_peels_them() {
     assert_eq!(app.screen, Screen::Practice);
 }
 
+#[test]
+fn page_keys_walk_the_sidebar_where_alt_cannot_reach() {
+    // `PageUp`/`PageDown` are the same step the Alt chords take,
+    // spelled in literal keys — the only page walk a VHS tape can send
+    // (plan `improved-config` M4).
+    let mut app = app();
+    press(&mut app, KeyCode::Tab); // to config — home page
+    press(&mut app, KeyCode::PageDown); // Recommender -> Text sets
+    assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
+    assert_eq!(app.escape_strip(), ["Text sets"], "the strip follows");
+    press(&mut app, KeyCode::PageDown); // wraps home, peeling the stack
+    assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
+    assert!(
+        app.escape_strip().is_empty(),
+        "wrapping home peels the strip"
+    );
+    press(&mut app, KeyCode::PageUp); // the other way reaches the page too
+    assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
+    press(&mut app, KeyCode::Esc); // peels it, stays on the tab
+    assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
+}
+
 /// Two prose texts (`books/en`) plus one code text (`algorithms` — the
 /// category the kind rule reads as code): a pool where the two profiles
 /// can disagree, shared with `ui::tests`.
@@ -1642,7 +1664,7 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
 }
 
 #[test]
-fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
+fn the_sidebar_tabs_walk_the_log_and_the_strip_follows() {
     let day = 86_400;
     let mut app = app();
     app.attempts
@@ -1656,10 +1678,9 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     assert_eq!(scope_of(&app), "en");
     press(&mut app, KeyCode::Char('l'));
     assert_eq!(app.sidebar_tab, SidebarTab::Type);
-    assert_eq!(
-        app.crumbs(),
-        ["Statistics"],
-        "a root is just `Statistics` now (round 14)"
+    assert!(
+        app.escape_strip().is_empty(),
+        "a root holds nothing to unwind (plan `improved-config` M4)"
     );
     assert_eq!(
         scope_of(&app),
@@ -1671,11 +1692,11 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     // list below it (owner: "text types and then languages").
     press_alt(&mut app, KeyCode::Right);
     assert_eq!(app.type_level(), 1, "`alt+→` descends one level");
-    assert_eq!(app.crumbs(), ["Statistics", "Books"]);
+    assert_eq!(app.escape_strip(), ["Books"]);
     assert_eq!(scope_of(&app), "en", "the kind's languages lead the view");
     press_alt(&mut app, KeyCode::Right);
     assert_eq!(app.type_level(), 2);
-    assert_eq!(app.crumbs(), ["Statistics", "Books", "English"]);
+    assert_eq!(app.escape_strip(), ["Books", "English"]);
     assert_eq!(scope_of(&app), "alice", "the pair's texts lead the view");
     // The text row opens its page with `Alt+→` too; plain `Enter`
     // belongs to the run list and `Alt+Enter` opens the row's menu.
@@ -1688,9 +1709,9 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
         "alt+right opens the selected text's page"
     );
     assert_eq!(
-        app.crumbs(),
-        ["Statistics", "Books", "English", "alice"],
-        "the page hangs under the chain"
+        app.escape_strip(),
+        ["Books", "English", "alice"],
+        "the page hangs on top of the stack"
     );
     // The page lists the text, then its slices — switching rows switches
     // the view in place, no layer is pushed.
@@ -1698,13 +1719,17 @@ fn the_sidebar_tabs_walk_the_log_and_the_breadcrumb_follows() {
     press_alt(&mut app, KeyCode::Down);
     assert_eq!(scope_of(&app), "slice 0-11");
     assert_eq!(app.nav.len(), depth, "switching entries is not drilling");
-    // The kind crumb pops the page first, then stops the chain there.
-    app.goto_crumb(1);
-    assert!(app.nav.is_empty(), "the page pops with its crumb");
+    // Clicking the kind's item pops the page first, then stops the
+    // chain there — the strip's walk is the `Esc` walk.
+    app.pop_strip(0);
+    assert!(app.nav.is_empty(), "the page pops with its item");
     assert_eq!(app.type_level(), 1, "the chain steps back to the kind");
-    // Crumb 0 is the chain's root.
-    app.goto_crumb(0);
-    assert_eq!(app.type_level(), 0, "and clears it");
+    // The deepest item names where you stand: it asks for nothing —
+    // one `Esc` steps past it onto the root.
+    app.pop_strip(0);
+    assert_eq!(app.type_level(), 1, "the deepest item asks for nothing");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.type_level(), 0, "one esc steps past it");
     assert_eq!(scope_of(&app), "books", "its root scopes the first row");
     // Esc steps back through the whole model: out to all runs, exit.
     press(&mut app, KeyCode::Esc);
@@ -3364,4 +3389,74 @@ fn the_gate_mirrors_the_store_into_the_filter() {
         app.filter.set_nodes.is_empty(),
         "deletion releases the mirror"
     );
+}
+
+#[test]
+fn the_strip_stacks_what_each_tab_holds() {
+    // Plan `improved-config` M4: the strip lists the steps each tab
+    // still has under it, bottom of the stack first.
+    //
+    // Config: the pages pushed over the home, oldest first.
+    let mut cfg = mixed_app();
+    press(&mut cfg, KeyCode::Tab); // to config — the home page
+    assert!(
+        cfg.escape_strip().is_empty(),
+        "the home page has nothing to peel"
+    );
+    cfg.config_nav.open(ConfigPage::TextSets);
+    assert_eq!(cfg.escape_strip(), ["Text sets"]);
+    // Practice: the quick menu is the one step out of it.
+    let mut run = app();
+    assert!(
+        run.escape_strip().is_empty(),
+        "typing keeps esc for the menu"
+    );
+    press(&mut run, KeyCode::Esc);
+    assert_eq!(run.escape_strip(), ["type on"]);
+    // Texts: a crosslink jump names its one step back — the explorer
+    // the jump only *placed* below is not part of the walk.
+    let mut jump = mixed_app();
+    open_sets(&mut jump);
+    press(&mut jump, KeyCode::Right); // the default tree is browsable at once
+    tree_at(&mut jump, "books/en/one");
+    press(&mut jump, KeyCode::Char('t'));
+    assert_eq!(jump.screen, Screen::Texts, "fixture jumped");
+    assert_eq!(
+        jump.escape_strip(),
+        ["back to config"],
+        "page and marker pop as the unit they are"
+    );
+    // Texts browsing instead: one item per descended part, esc peels
+    // the right end, and the deepest item asks for nothing.
+    let mut browsed = app();
+    browsed.screen = Screen::Texts;
+    browsed.texts_open_row(0); // Built in
+    browsed.texts_open_row(0); // Books
+    assert_eq!(browsed.escape_strip(), ["Built in", "Books"]);
+    browsed.pop_strip(1);
+    assert_eq!(
+        browsed.texts_level(),
+        2,
+        "the deepest item asks for nothing"
+    );
+    browsed.pop_strip(0);
+    assert_eq!(
+        browsed.texts_level(),
+        1,
+        "clicking Built in steps back to it"
+    );
+    // Stats: the run menu is not a place, the leaf view is a step.
+    let mut stats = app();
+    stats
+        .attempts
+        .push(stored_attempt("books/en/one", 86_400, 40.0, Vec::new()));
+    stats.screen = Screen::Stats;
+    press(&mut stats, KeyCode::Enter);
+    assert!(
+        stats.escape_strip().is_empty(),
+        "the menu floats without a step of its own"
+    );
+    press(&mut stats, KeyCode::Down);
+    press(&mut stats, KeyCode::Enter); // the menu's second item: Replay
+    assert_eq!(stats.escape_strip(), ["Replay"]);
 }

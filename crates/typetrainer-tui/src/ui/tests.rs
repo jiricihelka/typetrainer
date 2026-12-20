@@ -597,7 +597,7 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     // 46 rows: the whole manual panel (42 content lines since the text
     // sets page joined it, plan `improved-config`) plus the tab bar and
     // footer must fit for the bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 46)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -793,13 +793,13 @@ fn footer_shows_a_pending_store_warning() {
 fn the_manual_reports_the_history_store() {
     // The store line left the config tab with plan `improved-config`;
     // the manual carries it, and a pending load warning shows in the
-    // footer of every tab.
+    // footer of every tab. (Height grew with the escape-strip section.)
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 43)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let screen = lines(&buffer(&app, 100, 43)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
@@ -810,13 +810,13 @@ fn a_non_default_profile_names_itself_in_the_manual() {
     // store line left the config tab with plan `improved-config`.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 44)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 44)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
         "the manual must say which dataset the run touches: {screen}"
@@ -1745,8 +1745,8 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics"),
-        "the navbar strip stays under it:\n{screen}"
+        screen.contains("» Replay"),
+        "the navbar strip stays under it, naming the walk out:\n{screen}"
     );
     assert_eq!(
         buf[(0, 1)].symbol(),
@@ -1783,8 +1783,8 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
         stats_hit(&app, area, (5, 24)),
-        Hit::Crumb(0),
-        "the escape strip's root crumb at the bottom is a button"
+        Hit::Nothing,
+        "a strip with nothing to unwind is inert at the root"
     );
     assert_eq!(
         stats_hit(&app, area, (1, 24)),
@@ -2030,8 +2030,8 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the metadata line names author, year, licence, kind and tags:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics"),
-        "the navbar strip stays under the view:\n{screen}"
+        screen.contains("» English"),
+        "the strip walks the stack the view floats on:\n{screen}"
     );
     // Round 5: the view owns the whole empty part of the screen — head-
     // line and body alike. Nothing of the stats page may peek through:
@@ -2052,20 +2052,21 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
 }
 
 #[test]
-fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
+fn the_location_line_names_the_place_and_the_strip_walks_it_back() {
     let mut app = stats_app();
     app.sidebar_tab = SidebarTab::Type;
+    app.stats_type.kind = Some("books".to_owned());
     app.nav.push(Layer::Text {
         id: "books/en/t".to_owned(),
         entry: 0,
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» Statistics > t"),
+        screen.contains("» Statistics > Books > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics │ t"),
+        screen.contains("» Books │ t"),
         "the bottom strip is the escape stack, pipes apart:\n{screen}"
     );
     assert!(
@@ -2079,16 +2080,20 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (16, 24)),
-        Hit::Crumb(1),
-        "the tail crumb is its own button"
+        stats_hit(&app, area, (5, 24)),
+        Hit::Strip(0),
+        "the strip's first step is its own button"
     );
-    app.on_hit(Hit::Crumb(0));
+    app.on_hit(Hit::Strip(0));
     assert!(
         app.nav.is_empty(),
-        "the Statistics crumb pops the whole stack"
+        "clicking `Books` pops the page off the stack"
     );
-    assert_eq!(scope_of(&app), "books", "and lands at the tab's first row");
+    assert_eq!(
+        app.escape_strip(),
+        ["Books"],
+        "and the strip shrinks from the right by one"
+    );
 }
 
 #[test]
@@ -2130,6 +2135,9 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
 #[test]
 fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     let mut app = stats_app();
+    // Descend one facet first: the strip carries a step now, and it
+    // stays live beside the floating menu (plan `improved-config` M4).
+    app.on_key(alt_key(KeyCode::Right));
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
@@ -2150,7 +2158,7 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     );
     assert_eq!(
         stats_hit(&app, area, (5, 24)),
-        Hit::Crumb(0),
+        Hit::Strip(0),
         "the escape strip stays live beside the menu"
     );
     app.on_hit(Hit::MenuItem(1));
@@ -2680,21 +2688,25 @@ fn texts_clicks_open_rows_and_crumbs_step_back() {
     assert_eq!(app.texts_level(), 1, "a click opens Built in");
     app.on_hit(Hit::TextsRow(0)); // Books
     assert_eq!(app.texts_level(), 2);
-    // The crumb strip's second crumb (`Built in`) steps back to level 1.
-    let strip = texts_layout(shell_rows(area)[1]).crumbs;
-    let shown = visible_crumbs(&app, usize::from(strip.width));
+    // The strip's two items (`Built in`, `Books`) walk back to the
+    // item clicked; the deepest one names where you stand.
+    let strip = texts_layout(shell_rows(area)[1]).strip;
+    let shown = visible_strip(&app.escape_strip(), usize::from(strip.width));
     assert_eq!(
         shown,
-        vec![0, 1, 2],
-        "the path Texts > Built in > Books shows"
+        vec![0, 1],
+        "the walk Built in > Books shows: {:?}",
+        app.escape_strip()
     );
-    let col = 3 + "Texts".len() + 3; // leading " » ", crumb 0, one " │ "
+    let col = 3 + "Built in".len() + 3; // leading " » ", item 0, one " │ "
     assert_eq!(
         texts_hit(&app, area, (strip.x + col as u16, strip.y)),
-        Hit::TextsCrumb(1),
-        "the middle crumb answers under its label"
+        Hit::Strip(1),
+        "the deepest item answers under its label"
     );
-    app.on_hit(Hit::TextsCrumb(1));
+    app.on_hit(Hit::Strip(1));
+    assert_eq!(app.texts_level(), 2, "the deepest item asks for nothing");
+    app.on_hit(Hit::Strip(0));
     assert_eq!(app.texts_level(), 1, "the click steps back to Built in");
 }
 
@@ -2871,4 +2883,34 @@ fn the_quick_menu_names_the_active_set_as_the_pool() {
         screen.contains("set `winter`"),
         "the gate is named where the pool is:\n{screen}"
     );
+}
+
+#[test]
+fn the_config_strip_peels_the_page_history() {
+    use crate::app::Hit;
+
+    // Plan `improved-config` M4: the config tab keeps the same strip
+    // row the shell tabs do, listing the pages pushed over the home.
+    let mut app = sets_fixture();
+    let screen = render(&app);
+    assert!(
+        screen.contains("» Text sets"),
+        "the strip holds the pushed page:\n{screen}"
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    let strip = config_layout(&app, shell_rows(area)[1]).strip;
+    assert_eq!(
+        config_hit(&app, area, (strip.x + 3, strip.y)),
+        Hit::Strip(0),
+        "the strip item is a button"
+    );
+    app.on_hit(Hit::Strip(0));
+    assert_eq!(
+        app.escape_strip(),
+        ["Text sets"],
+        "the deepest item names where you stand — it asks for nothing"
+    );
+    app.on_key(KeyCode::Esc.into());
+    assert!(app.escape_strip().is_empty(), "esc peels it onto the home");
+    assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
 }

@@ -143,14 +143,12 @@ pub enum Hit {
     Selector(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
-    /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
-    Crumb(usize),
+    /// The escape strip's item `n` (plan `improved-config` M4): one item
+    /// per `Esc` still pressed; clicking item `n` pops to that level.
+    Strip(usize),
     /// The Texts tree's row `n` of the window it is showing (plan
     /// `texts-tab`): opens like `Enter` does.
     TextsRow(usize),
-    /// The Texts tab's escape strip crumb `n` — crumb `0` is `Texts`
-    /// itself.
-    TextsCrumb(usize),
     /// The Config tab's page sidebar row `n` (plan `improved-config`):
     /// opens that page, the way `Alt+↑/↓` steps to it.
     ConfigPage(usize),
@@ -1404,9 +1402,9 @@ impl App {
         usize::from(self.stats_lang.kind.is_some()) + usize::from(self.stats_lang.lang.is_some())
     }
 
-    /// The tab the strip and the crumb strip show: a text page belongs
-    /// to the tab it was opened from (round 10), so its crumbs and its
-    /// location read in that tab's order.
+    /// The tab the location bar and the escape strip show: a text page
+    /// belongs to the tab it was opened from (round 10), so its path
+    /// reads in that tab's order.
     #[must_use]
     pub fn tab_in_view(&self) -> SidebarTab {
         self.sidebar_tab
@@ -1510,22 +1508,16 @@ impl App {
         self.stats_scope = StatsScope::Row;
     }
 
-    /// The navigation bar at the foot of the Stats tab (round 14,
-    /// owner: "The navigator bar should not show the By Types or By
-    /// languages — that is clear from the type of text that follows. For
-    /// all runs it should show just 'Statistics'"): `Statistics` first,
-    /// then only what the chain has actually descended (kind then
-    /// language on by type, language then kind on by lang) and the open
-    /// text page's name — dictionary human names throughout. The tab
-    /// itself is no crumb; a root, inside the tab or one step out at
-    /// `all runs`, reads as the lone `Statistics`. It is also the
-    /// escape stack — clicking a crumb pops to it.
+    /// The descended part of the Stats chain (round 14, owner: "The
+    /// navigator bar should not show the By Types or By languages —
+    /// that is clear from the type of text that follows"): only what the
+    /// chain has actually descended (kind then language on by type,
+    /// language then kind on by lang) and the open text page's name —
+    /// dictionary human names throughout. [`App::location`] leads it
+    /// with the tab's own `Statistics`.
     #[must_use]
-    pub fn crumbs(&self) -> Vec<String> {
-        if self.screen == Screen::Texts {
-            return self.texts_crumbs();
-        }
-        let mut out = vec!["Statistics".to_owned()];
+    pub(crate) fn stats_path(&self) -> Vec<String> {
+        let mut out = Vec::new();
         let chain = self.chain();
         // The chain's facets read in descent order: by lang leads with
         // the language, by type with the kind.
@@ -1560,64 +1552,87 @@ impl App {
         )
     }
 
-    /// A breadcrumb click: pop to that crumb's depth — crumb 0 is
-    /// `Statistics`, the tab's root, crumb 1 its first descended facet,
-    /// crumb 2 the second; the open page is popped by any crumb above
-    /// it. The deepest crumb names where you already are, so it asks
-    /// for nothing.
-    pub fn goto_crumb(&mut self, i: usize) {
-        let crumbs = self.crumbs();
-        if i >= crumbs.len() || i == crumbs.len() - 1 {
-            return;
-        }
-        // Pop the page and whatever floated above it; at the root, pop
-        // the whole stack (a menu or view can sit there too).
-        match self
-            .nav
-            .iter()
-            .rposition(|layer| matches!(layer, Layer::Text { .. }))
-        {
-            Some(at) => self.nav.truncate(at),
-            None => self.nav.clear(),
-        }
-        match i {
-            0 => *self.chain_mut() = ChainNav::default(),
-            1 => {
-                // Drop the *second* descended facet, keep the first.
-                let lang_tab = self.sidebar_tab == SidebarTab::Lang;
-                let chain = self.chain_mut();
-                if lang_tab {
-                    chain.kind = None;
+    /// The escape strip (plan `improved-config` M4, replacing the crumb
+    /// mirror): one item per `Esc` still pressed to climb out of the
+    /// stack the tab in view is holding, bottom of the stack first —
+    /// the rightmost item is what the next `Esc` pops, and the strip
+    /// shrinks from the right as they go. A navigation action pushes
+    /// one onto the right; a tab switch resets it to the new tab's
+    /// stack (the strip reads the state, so it never needs pushing).
+    /// It names what `Esc` unwinds, never where the eye stands — that
+    /// is the top [`App::location`] bar's job. An empty strip means the
+    /// tab holds nothing above its own root.
+    #[must_use]
+    pub fn escape_strip(&self) -> Vec<String> {
+        match self.screen {
+            // The quick menu is the only thing `Esc` pops on Practice.
+            Screen::Practice => {
+                if self.overlay == Overlay::Quick {
+                    vec!["type on".to_owned()]
                 } else {
-                    chain.lang = None;
+                    Vec::new()
                 }
-                chain.sel[2] = 0;
             }
-            _ => {}
+            // The pages pushed over the tab's home, oldest first.
+            Screen::Config => self
+                .config_nav
+                .stack
+                .iter()
+                .map(|page| page.label().to_owned())
+                .collect(),
+            Screen::Texts => self.texts_escape_steps(),
+            Screen::Stats => {
+                let mut out = self.stats_path();
+                // The leaf views float above the page; the run menu is
+                // not a place, so it never enters the strip.
+                match self.nav.last() {
+                    Some(Layer::Replay(_)) => out.push("Replay".to_owned()),
+                    Some(Layer::Viewer { .. }) => out.push("Text".to_owned()),
+                    _ => {}
+                }
+                out
+            }
+            Screen::Help => Vec::new(),
         }
-        self.stats_selected = 0;
-        self.stats_scope = StatsScope::Row;
+    }
+
+    /// A strip click (plan `improved-config` M4): pop levels until the
+    /// clicked item is the deepest one — the walk is the `Esc` walk,
+    /// one press at a time, so every level in between stays consistent.
+    /// The deepest item names where you already are, so it asks for
+    /// nothing; a press that would leave the tab ends the walk.
+    pub fn pop_strip(&mut self, i: usize) {
+        let from = self.screen;
+        // One iteration per item, plus room for the pops that carry no
+        // item of their own (a menu floating above the strip's levels).
+        let budget = self.escape_strip().len() + 2;
+        for _ in 0..budget {
+            if self.screen != from || self.escape_strip().len() <= i + 1 {
+                break;
+            }
+            self.on_key(KeyCode::Esc.into());
+        }
     }
 
     /// The *logical location* shown in the headline: `Statistics > English`,
     /// `Statistics > Poetry > English > The Tyger`, `Statistics > The
     /// Tyger > Slice 0-11`, `Statistics > All runs` one step out — the
-    /// crumb path (whose leading `Statistics` is this line's own first
-    /// word), then the highlighted row's name (the scope one level below
-    /// the chain) or the open page's slice, all in dictionary human
-    /// names (owner, 2026-12-19; round 14 dropped the redundant `By
-    /// Type`/`By lang` word — the names below say which tab it is). A
-    /// released scope (round 10: the root stepped back) stops at `All
-    /// runs`. The run menu is not a place, so it leaves the location at
-    /// the page below; replay and the text view append theirs. A plain
-    /// label — escaping is the bottom strip's job.
+    /// descended chain path (whose leading `Statistics` is this line's
+    /// own first word), then the highlighted row's name (the scope one
+    /// level below the chain) or the open page's slice, all in
+    /// dictionary human names (owner, 2026-12-19; round 14 dropped the
+    /// redundant `By Type`/`By lang` word — the names below say which
+    /// tab it is). A released scope (round 10: the root stepped back)
+    /// stops at `All runs`. The run menu is not a place, so it leaves
+    /// the location at the page below; replay and the text view append
+    /// theirs. A plain label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         if self.screen == Screen::Texts {
             return self.texts_location();
         }
         let mut parts = vec!["Statistics".to_owned()];
-        parts.extend(self.crumbs().into_iter().skip(1));
+        parts.extend(self.stats_path());
         if let Some((id, entry)) = self.stats_page() {
             if let Some((start, len)) = self.text_slice(id, entry) {
                 parts.push(match self.tree_of(id) {
@@ -2210,30 +2225,33 @@ impl App {
         self.set_selector_selected(next);
     }
 
-    /// A click on the Stats tab: a breadcrumb crumb pops to that depth, a
-    /// selector row selects (root) or drills (tree), a run row selects and
-    /// opens its menu. While the menu floats, every click either picks an
-    /// item or pops it.
+    /// A click: an escape-strip item pops to that level, a selector row
+    /// selects (root) or drills (tree), a run row selects and opens its
+    /// menu. While the menu floats, every click either picks an item or
+    /// pops it.
     pub fn on_hit(&mut self, hit: Hit) {
         if self.screen == Screen::Config {
-            // The config tab takes exactly one clickable thing (plan
-            // `improved-config`): a page name in the sidebar opens it,
-            // applying an edited draft on the way out of the page.
+            // The config tab clicks two things (plan `improved-config`):
+            // a page name in the sidebar opens it, applying an edited
+            // draft on the way out of the page, and a strip item peels
+            // the pushed pages back the way `Esc` does.
             if let Hit::ConfigPage(i) = hit
                 && let Some(&page) = ConfigPage::PAGES.get(i)
             {
                 self.leave_recommender();
                 self.config_nav.open(page);
+            } else if let Hit::Strip(i) = hit {
+                self.pop_strip(i);
             }
             return;
         }
         if self.screen == Screen::Texts {
             // Texts tab (plan `texts-tab`): the tree opens rows with a
             // click the way `Enter` does, and the escape strip steps the
-            // explorer back to the crumb that was clicked.
+            // explorer back to the item that was clicked.
             match hit {
                 Hit::TextsRow(row) => self.texts_open_row(row),
-                Hit::TextsCrumb(i) => self.texts_goto_crumb(i),
+                Hit::Strip(i) => self.pop_strip(i),
                 _ => {}
             }
             return;
@@ -2255,19 +2273,19 @@ impl App {
             }
             return;
         }
-        // A full-body leaf (replay, viewer) only answers to the location
-        // bar — the lists behind it cannot be clicked through it.
+        // A full-body leaf (replay, viewer) only answers to the escape
+        // strip — the lists behind it cannot be clicked through it.
         if matches!(
             self.nav.last(),
             Some(Layer::Replay(_) | Layer::Viewer { .. })
         ) {
-            if let Hit::Crumb(i) = hit {
-                self.goto_crumb(i);
+            if let Hit::Strip(i) = hit {
+                self.pop_strip(i);
             }
             return;
         }
         match hit {
-            Hit::Crumb(i) => self.goto_crumb(i),
+            Hit::Strip(i) => self.pop_strip(i),
             Hit::Tab(tab) => self.select_tab(tab),
             Hit::Selector(row) => {
                 // A click highlights the row it lands on before acting,

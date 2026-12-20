@@ -40,9 +40,24 @@ Everything about the tool (contract, how to add a tape) is in
   now prints the per-tape table (`target/screenshots/timings.txt`) so the
   floor is always named.
 - **A fresh instance opens ON the practice tab** (2026-12-19, `16-viewer`
-  derailed twice): there `s`/`n`/`f` are typed keystrokes, not the config
-  tab's navigation keys — a tape that wants the stats shell sends
-  `Escape` first. And put an anchor `Screenshot` right after the setup
-  that positions the dart (`16-dart.png` must read `Fat Dracula · Verse
-  1`): when a shot derails, the anchor says immediately whether the seed
-  moved or the keys did.
+  derailed twice; updated by `improved-config` M4): there `s`/`n`/`f` are
+  typed keystrokes. A *finished* run answers `s` itself (straight to
+  stats); a *live* one needs `Tab` to config first — `Esc` opens the
+  quick menu, which holds `n`/`p`/`m`/`r` plus the shell keys but not
+  `s`. And put an anchor `Screenshot` right after the setup that
+  positions the dart (`16-dart.png` must read `Fat Dracula · Verse 1`):
+  when a shot derails, the anchor says immediately whether the seed moved
+  or the keys did.
+- **A tape can only show what literal keys can reach** (2026-12-20,
+  `improved-config` M4): the Text sets page was Alt-chord-only, so the
+  `18-config` tape was un-writable — the fix went into the app
+  (`PageUp`/`PageDown` walk the config pages too). A screen a tape
+  cannot drive is a missing key binding, not a missing tape feature.
+- **Startup prompts are line-buffered** (2026-12-20, `12-profile`): the
+  `-p` create-profile prompt is `read_line`, so a tape sends `Type "y"`
+  *and* `Enter`; a bare `y` only echoes. Per-tape wiped data dirs hit
+  the prompt on every render — that silently broke this tape.
+- **The footer right half truncates away** when the left hint row fills
+  the line (`pad_line` in `ui.rs`): on the sets page at 1000 px there is
+  no room for `app.warning`, so refusal warnings never render on tape
+  (`18-default.png`). Backlog: prune hint caps when alerting.

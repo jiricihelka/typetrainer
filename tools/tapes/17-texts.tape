@@ -22,6 +22,8 @@ Env "TYPETRAINER_SEED" "57"
 Type "./target/debug/typetrainer --category songs --language en --mode whole --window-words 60"
 Enter
 Sleep 2.5s
+# The quick menu over the run answers `n`: the seeded dart lands on the
+# `Verse 1` node; the second Esc closes the menu and typing can start.
 Escape
 Sleep 0.5s
 Type "n"
@@ -43,14 +45,14 @@ Sleep 0.3s
 Type "q"
 Sleep 0.5s
 
-# `Tab` from config steps onto the texts tab (the bar order is practice
-# · config · texts · stats · help): the explorer at the corpus root,
-# its one source row, the counts column, and the key lesson in the
-# footer — alt walks the tree, enter opens.
+# Two `Tab`s from practice: onto config, then onto the texts tab (the bar
+# order is practice · config · texts · stats · help): the explorer at the
+# corpus root, its one source row, the counts column, and the key lesson
+# in the footer — alt walks the tree, enter opens.
 Type "./target/debug/typetrainer"
 Enter
 Sleep 2.5s
-Escape
+Tab
 Sleep 0.4s
 Tab
 Sleep 0.4s

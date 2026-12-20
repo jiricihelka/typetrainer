@@ -1,6 +1,6 @@
 # Plan: improved-config
 
-Status: active (planning)
+Status: implemented — branch awaiting owner review
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -23,7 +23,7 @@ navigation pushes a new one.
 | M1 | Config-tab shell: page sidebar + body + focused-option help window; Recommender page replaces `Overlay::Reco` (`f` lands on the page) | done |
 | M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | done |
 | M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | done |
-| M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | planned |
+| M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | done |
 
 ## Context
 
@@ -156,11 +156,19 @@ None new — serde/serde_json and the persist paths already exist.
 - [x] M3: pool gating (`default` no-op test) + `Overlay::Quick` popup with
       moved keys. Verify: gating unit test, popup open/close/state tests,
       render test.
-- [ ] M4: `escape_strip()` per tab + click-to-pop; help-screen section;
+- [x] M4: `escape_strip()` per tab + click-to-pop; help-screen section;
       new tape `18-config` (shell, recommender, sets tree incl. `default`
       read-only, `t` jump) + popup shots; re-aim the strip tails of tapes
       13/14/16/17; review every PNG. Verify: strip-content state tests,
       full gate incl. `nix flake check`.
+      Done: every tape whose `Esc` meant "leave typing for Config" now
+      uses `Tab`/the quick menu (03, 04, 04b, 04c, 06, 13, 14, 15, 16, 17);
+      the sets page gained `PageUp`/`PageDown` page-walk keys because
+      VHS cannot send Alt chords and `18-config` must reach it; help
+      tapes 10/12 grew to 960px for the 52-row manual; `12-profile` now
+      answers the create-profile prompt (`read_line` wants Enter). Found:
+      the footer warning is truncated away on the sets page at tape
+      width (long hint row fills the line) — backlog.
 
 ## Notes / open questions
 

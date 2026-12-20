@@ -224,6 +224,14 @@ impl App {
             // The shell's friendly crosslinks keep working here: the
             // draft applies silently on the way out, the run survives.
             KeyCode::Char('s') => self.goto(Screen::Stats),
+            // `PageUp`/`PageDown` walk the page sidebar — the same step
+            // `Alt+↑/↓` takes, spelled in keys every terminal (and the
+            // VHS tapes, which cannot send Alt chords) can reach.
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let next = self.config_nav.top().shifted(key.code == KeyCode::PageDown);
+                self.leave_recommender();
+                self.config_nav.open(next);
+            }
             _ => match self.config_nav.top() {
                 ConfigPage::Recommender => self.on_recommender_key(key),
                 ConfigPage::TextSets => self.on_textsets_key(key),

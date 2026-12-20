@@ -114,12 +114,22 @@ Format: `- [ ] item` — check off when done, add date when finished.
   section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
   gate); merged 2026-12-20 with named-slices (PR #5); log:
   `notes/texts-tab.md`
-- [ ] `improved-config` (ACTIVE 2026-12-20, branch `feat/improved-config`
-  off main) — config tab as pages (Recommender replaces the `f` overlay,
-  Text sets = named corpus subsets gating the recommender) with a
-  focused-option help window; Practice `Esc` popup for the run leftovers;
-  escape strip replacing the crumb mirror; M1–M4 planned, owner reviewing
-  the plan; plan: `plans/improved-config.md`
+- [ ] `improved-config` (branch `feat/improved-config` off main, **all
+  four milestones done 2026-12-20, awaiting owner review + merge**) —
+  config tab as pages (Recommender replaces the `f` overlay, Text sets =
+  named corpus subsets gating the recommender) with a focused-option
+  help window; Practice `Esc` quick menu for the run leftovers; escape
+  strip replacing the crumb mirror on Texts/Stats/Config; sets pages
+  also walk on `PageUp`/`PageDown` (VHS cannot send Alt chords); tape
+  `18-config`, all tapes re-aimed at the quick-menu key paths, full gate
+  incl. `nix flake check`; plan: `plans/improved-config.md`.
+  Follow-ups found on the tape pass:
+- [ ] Footer warning truncates away on the sets page at tape width (the
+  long hint row fills the line, `pad_line`): refusal warnings never
+  render there (see `18-default.png`) — prune hint caps when
+  `app.warning` is set
+- [ ] The config sidebar clips its page descriptions mid-word at 1000 px
+  ("how the next pick i") — shorten them or widen the sidebar
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

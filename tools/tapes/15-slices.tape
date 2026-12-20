@@ -27,13 +27,13 @@ Env "TYPETRAINER_SEED" "57"
 Type "./target/debug/typetrainer --category songs --language en --mode whole --window-words 60"
 Enter
 Sleep 1.2s
-# Esc to the config tab (the practice tab types, it does not navigate),
-# `n` = next text: the seeded dart lands on the `Verse 1` node.
+# Esc opens the quick menu over the run, `n` = next text (the menu holds,
+# the seeded dart lands on the `Verse 1` node), Esc closes it again.
 Escape
 Sleep 0.3s
 Type "n"
 Sleep 0.6s
-# Esc back to practice — the header now carries the node's name.
+# Back to practice — the header now carries the node's name.
 Escape
 Sleep 0.5s
 Screenshot "target/screenshots/15-title.png"
@@ -78,8 +78,7 @@ Type "A dead tonne"
 Sleep 0.4s
 Ctrl+D
 Sleep 0.5s
-Escape
-Sleep 0.3s
+# The run is finished, so `s` answers from practice itself.
 Type "s"
 Sleep 0.8s
 
