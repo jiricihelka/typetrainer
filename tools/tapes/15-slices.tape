@@ -78,8 +78,12 @@ Type "A dead tonne"
 Sleep 0.4s
 Ctrl+D
 Sleep 0.5s
-# The run is finished, so `s` answers from practice itself.
-Type "s"
+# The run is finished; `Tab` ×3 walks over to the stats tab.
+Tab
+Sleep 0.3s
+Tab
+Sleep 0.3s
+Tab
 Sleep 0.8s
 
 # The run list is newest first: `Down` (a plain arrow moves the run

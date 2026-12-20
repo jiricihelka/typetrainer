@@ -1,6 +1,7 @@
-# typetrainer — the stats tab (`Tab` to config, `s`) at its very start:
-# every tape gets a wiped data dir of its own, so this log is empty — what
-# day one really looks like. With a real log, see 13-stats.tape.
+# typetrainer — the stats tab (`Tab` ×3: practice → config → texts →
+# stats) at its very start: every tape gets a wiped data dir of its own, so
+# this log is empty — what day one really looks like. With a real log, see
+# 13-stats.tape.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -14,7 +15,9 @@ Enter
 Sleep 1.2s
 Tab
 Sleep 0.4s
-Type "s"
+Tab
+Sleep 0.4s
+Tab
 Sleep 0.8s
 Screenshot "target/screenshots/06-stats.png"
 

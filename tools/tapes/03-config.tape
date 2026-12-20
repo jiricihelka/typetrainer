@@ -1,8 +1,9 @@
 # typetrainer — the config tab (`Tab` from practice, plan
 # `improved-config`): its home page shows the Recommender — the page sidebar
-# with its two pages down the left, the window gauge and five criteria on the
-# body, the help window under it. Judged on whether the shell reads at a
-# glance. (`Esc` over a run is the quick menu now, not this tab.)
+# with its two pages down the left, the one panel on the body (set row,
+# five gauges, two chip rows), the help window under it. Judged on whether
+# the shell reads at a glance. (`Esc` over a run is the quick menu now, not
+# this tab.)
 Set Width 1000
 Set Height 620
 Set FontSize 14

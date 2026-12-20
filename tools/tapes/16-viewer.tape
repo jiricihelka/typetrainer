@@ -59,14 +59,16 @@ Type "q"
 Sleep 0.5s
 
 # The stats shell; the single stored run is what the run list selects.
-# (`Tab` first: the fresh instance opens ON practice, where `s` is a typed
-# keystroke; one `Tab` reaches config, where `s` is the stats crosslink.)
+# (`Tab` ×3: the fresh instance opens ON practice, and nothing crosses
+# tabs but `Tab` itself since round 2 took the `s` crosslinks away.)
 Type "./target/debug/typetrainer"
 Enter
 Sleep 2.5s
 Tab
 Sleep 0.3s
-Type "s"
+Tab
+Sleep 0.3s
+Tab
 Sleep 0.8s
 
 # `t` — *to text*: the run's page opens on the Texts tab, the meta

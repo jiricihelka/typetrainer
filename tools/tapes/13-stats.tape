@@ -1,9 +1,10 @@
-# typetrainer — the stats tab (`s`) with history, its run menu, a run
-# replay and the *Go to Text* crosslink to the Texts tab.
+# typetrainer — the stats tab (walked with `Tab` ×3) with history, its run
+# menu, a run replay and the *Go to Text* crosslink to the Texts tab.
 #
-# Two finished runs are typed first (one fast, one slow at 320 ms/char so
-# there is something to watch mid-replay), because the tab is only worth
-# looking at once there is a log. The private data dir is wiped by the
+# Two finished runs are recorded first, both of the Bixby dedication — 14
+# characters a tape can type twice. They are time trials, so a clean
+# `Ctrl-D` seals one: the first fast, the second at 320 ms/char so there is
+# something to watch mid-replay. The private data dir is wiped by the
 # script, so the list, the chart and the EWPM are the same on every run.
 Set Width 1250
 Set Height 620
@@ -13,12 +14,14 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 Set WaitTimeout 8s
 
-Type "./target/debug/typetrainer --id letters/en/lincoln-bixby --mode whole --window-words 3"
+Type "./target/debug/typetrainer --id letters/en/lincoln-bixby --mode time --seconds 60"
 Enter
 Sleep 1.2s
 Type "TO MRS. BIXBY."
+Ctrl+D
 Sleep 0.6s
-# Esc opens the quick menu over the run; `r` restarts it there, Esc types on.
+# Esc opens the quick menu over the sealed run; `r` restarts it there,
+# Esc types on.
 Escape
 Sleep 0.3s
 Type "r"
@@ -27,9 +30,15 @@ Escape
 Sleep 0.3s
 Set TypingSpeed 320ms
 Type "TO MRS. BIXBY."
+Ctrl+D
 Sleep 0.8s
-# The run is finished, so `s` answers from practice itself: straight to stats.
-Type "s"
+# The run is finished; `Tab` walks the tabs — practice → config → texts
+# → stats (`s` no longer crosses tabs; it saves the Recommender's profile).
+Tab
+Sleep 0.3s
+Tab
+Sleep 0.3s
+Tab
 Sleep 0.8s
 Screenshot "target/screenshots/13-stats.png"
 

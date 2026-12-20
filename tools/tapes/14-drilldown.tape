@@ -50,8 +50,12 @@ Type "# wordcount.sh -- rank the words on standard input by frequency."
 Sleep 0.5s
 Ctrl+D
 Sleep 0.5s
-# The run is finished, so `s` answers from practice itself.
-Type "s"
+# The run is finished; `Tab` ×3 walks over to the stats tab.
+Tab
+Sleep 0.3s
+Tab
+Sleep 0.3s
+Tab
 Sleep 0.8s
 
 # The Lang tab: its tabs sit inside the sidebar's top border (`by lang

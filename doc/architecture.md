@@ -147,7 +147,7 @@ set, else `$XDG_DATA_HOME/typetrainer`, else `$HOME/.local/share/typetrainer`:
 <data>/                          the default profile (no `-p`, or `-p default`)
 ├── history/YYYY-MM-DD.bin       binary attempt store, one `TTH1` file per UTC day
 ├── history.jsonl(.v1.bak)       the v1 log — migrated once, then only the backup
-├── recommendation.json          tuned criteria + source pool
+├── recommendation.json          working profile + saved profiles + text sets
 ├── keyboard.json                optional layout override
 └── profiles/<name>/             any `-p <name>`: exactly the above, inside it
 ```
@@ -218,14 +218,28 @@ of leading/trailing whitespace at load.
 Plain letters belong to **typing**, so commands never bind letters while
 typing. The typing screen is deliberately minimal — `type` practice ·
 `bksp` deletes the last keystroke (crossing a space unseals the word before
-it) · `Tab`/`Shift-Tab` walk the tab bar · `Esc` → **config**. `enter` is a
+it) · `Tab`/`Shift-Tab` walk the tab bar — the only way between tabs ·
+`Esc` → **quick menu** over the run. `enter` is a
 whitespace keystroke like space: it writes a line break while a run is live.
-`Ctrl-D` ends a *time trial* — but only a clean one. The config tab (where
-the session clock pauses) carries the run hotkeys: `n` next text · `p` back
-through history · `m` cycle mode (whole/30/60/120s) · `r` restart ·
-`f` recommendation configuration (esc applies and saves; inside it `tab`
-walks criteria ⇄ sources and `k` switches the prose · code profile) ·
-`s` stats (tab: the sidebar tabs in the panel border switch
+`Ctrl-D` ends a *time trial* — but only a clean one. The quick menu (the
+clock pauses with it) carries the run hotkeys: `n` next text · `p` back
+through history · `m` cycle mode (whole/30/60/120s) · `r` restart — these
+keep the menu open; `esc`/`enter` close it. `f` lands on the **Recommender**
+page from every tab that owns shell keys, and the config tab (where the
+session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
+the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel
+whose single cursor walks eight rows: the *set* row — `←/→` cycle the named
+text sets the pool is cut through; the five criterion gauges — `enter`
+selects (an `off` row starting at `preference`), then `↑/↓` set its
+relevance and `←/→` its slider, `shift` a fifth, `ctrl` three; and the two
+chip rows *types* · *languages* — `←/→` step a chip, `space` toggles, `a`
+lights (or clears) the row. `s` saves the whole panel — set, gauges,
+filters — as a named **profile**, `l` loads one back; the headline names
+the profile in hand and its gate. **Text sets** names and curates those
+sets: `n` name · `r` rename · `d` delete · `a` activate, `→`/`←` cross the
+columns to the membership tree, `space` marks a node. `esc` on the tab
+applies, saves and returns to typing. The stats tab (its sidebar tabs in
+the panel border switch
 `by lang` · `by type` — plain `←/→`/`h`/`l` hop tabs; inside a tab the
 Alt chords navigate — **never switching tabs** (round 11): `Alt+↑/↓`
 moves the row, `Alt+→` descends the tab's own language ▸ kind ▸ text
@@ -266,7 +280,9 @@ is the opposite case — developer tooling (the VHS screenshot pipeline,
 - Whether `avg_word_len` means anything for code entries — measured
   2026-12-16 (code 4.78 chars/word, prose 4.37: nearly the same, so the
   difference is *what* goes wrong, not how long the words are). Answered by
-  per-kind criteria and a source selector, `agents/plans/source-selection.md`.
+  a source selector — text sets and the chip filters (`agents/plans/
+  source-selection.md`, `improved-config`); the per-kind criteria that once
+  leaned on this measurement were retired with round 2 of the latter.
 
 Answered since this list was written: persisted settings and the XDG stats
 store shipped as `recommendation.json` and a per-day binary attempt store

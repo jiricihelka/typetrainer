@@ -1,6 +1,7 @@
 # Plan: improved-config
 
-Status: M1–M8 implemented; Round 2 (profile rework + picker UX) in progress — M9 left
+Status: M1–M9 implemented — Round 2 (profile rework + picker UX) complete;
+branch awaits review and merge
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -28,7 +29,7 @@ navigation pushes a new one.
 | M6 | Unbind `s` from every Stats-tab crosslink (keep slice-map `s`, Texts preview map `s`, all `t` bindings) | done |
 | M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles — the TUI rewired mechanically, the single-panel rebuild is M8 | done |
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | done |
-| M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | planned |
+| M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | done |
 
 ## Context
 

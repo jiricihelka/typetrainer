@@ -1,14 +1,16 @@
-# Recommendation configuration (`f`)
+# Recommendation configuration (the Recommender page)
 
-What makes a text *relevant*, and how much you care. Open it with `f` from
-either screen; `esc` applies and closes. It replaces the old filters'
-"length 200–800 words" style ranges: nothing here excludes a text, every row
-only decides how strongly one is preferred.
+What makes a text *relevant*, and how much you care. `f` lands on the page
+from every shell tab (it is the Config tab's home page); `esc` applies and
+closes. Nothing here excludes a text: every criterion row only decides how
+strongly one is preferred. The two chip rows do narrow the pool — they
+select which texts the recommender may offer at all.
 
-Two panels share the keys: `tab` walks **criteria** ⇄ **sources**, and on
-the criteria panel `k` switches which **profile** — prose or code — the
-five rows belong to. `esc` commits everything the overlay holds: both
-profiles and the pool selection.
+The page is **one panel** (plan `improved-config` round 2): one cursor
+walks eight rows — the active **set**, the five criterion **gauges**, and
+the **types** and **languages** chip filters the set feeds. The headline
+names what the page works on: ` profile deep · set focus ` (or
+`unsaved` for a working profile never saved, or edited since).
 
 ## The practice unit is a slice
 
@@ -22,60 +24,63 @@ Because of that, the criteria measure **the run you are offered**, not the
 file it came from: `length` counts the slice's words. (`difficulty` is a
 property of the text: a slice's vocabulary is its text's vocabulary.)
 
-## Two profiles: prose · code
+## One working profile
 
-Every row exists twice, once per kind: a slice is scored against the profile
-of the text it came from, and the three model-measured rows normalize their
-weights **within the kind** — the strongest code slice and the strongest
-prose slice each carry their row's full weight, even if one pool holds five
-files and the other sixty songs.
+There is one set of five rows — the **working profile** — and it tunes every
+pick whatever kind of text the pool holds (round 2 M7 retired the separate
+prose and code profiles; `--window-words` folded into the `length` row on
+the way). Kind survives only as metadata: when the pool mixes prose and
+code the why-line names the kind of the slice that won, and the model rows
+still normalize within a kind so a small pool cannot out-shout a large one.
 
-A text's kind comes from its metadata: category `algorithms` is code, and so
-is any language that is not a two-letter ISO 639-1 code (`c`, `bash`,
-`rust`, `javascript` read as code, `en` and `de` as prose). A `code` or
-`prose` **tag** overrides the rule — the documented escape hatch for
-anything ambiguous.
+A working profile is **saved** with `s`: the dialog names the bundle — the
+active set, the five rows, the two filters — and the save files it in the
+profile list; a taken name asks once and overwrites on the second `enter`.
+`l` opens the load list and puts a saved bundle back; an edit afterwards
+turns the headline name back to `unsaved`. A profile names its set, never
+copies it: load one whose set has since been deleted and the pool reopens
+to `default`, said out loud in the footer.
 
-Why code wants its own rows: brackets, operators and indentation are what go
-wrong there, and the runs worth offering are shorter and denser than prose
-ones. One shared profile would tune the trainer for one kind and mis-tune it
-for the other.
-
-Keys: `↑/↓` move the cursor, `enter` selects the row under it (a row at
+Keys: `↑/↓` walk the eight rows, `enter` selects a criterion (a row at
 `off` starts at `preference`); `enter` again deselects it and keeps the
-level. On a selected row the arrows change meaning: `↑/↓` set its relevance,
-`←/→` its slider — a plain arrow moves the needle one character of the bar,
-`shift` a fifth of one and `ctrl` three, rounded per axis to 10 / 2 / 30
-words and 0.5 / 0.1 / 1.5 ch/word. `k` flips the panel to the other kind's
-rows — edits on either side survive the flip and `esc` commits both. The
-panel title names the profile it is showing. The keys that matter are always
-in the footer, and a selected row explains itself at the bottom of the
-window.
+level. On a selected criterion the arrows change meaning: `↑/↓` set its
+relevance, `←/→` its slider — a plain arrow moves the needle one character
+of the bar, `shift` a fifth of one and `ctrl` three, rounded per axis to
+10 / 2 / 30 words and 0.5 / 0.1 / 1.5 ch/word. `←/→` on the set row cycle
+every text set (the same gate the Text sets page's `a` lights); on a chip
+row they step the chip, `space` toggles and `a` lights the row (a second
+`a` clears it back to *all*). The keys that matter are always in the
+footer, and the help window under the body names the row the cursor rests
+on.
 
 ## The five rows
 
 | Row | Measures | Target | Starts at |
 | --- | --- | --- | --- |
-| `window` | longest run to offer | words, 20–200 | `--window-words` (60) |
-| `length` | the run's own word count | words, 20–200 | off, 60 |
+| `length` | the slice length the pick reaches for — and what the run is cut to | words, 20–200 | off, 60 |
 | `difficulty` | average characters per word | chars/word, 3–9 | off, 5.0 |
 | `weakness` | how often you mistype situations in the run | — | preference |
 | `speed` | how much slower than usual you are there | — | preference |
 | `novelty` | texts you have never finished | — | off |
 
-## The sources panel
+The length target is also the cut: whether or not the row pulls the pick,
+a run is windowed to about that many words (`--window-words` seeds it).
 
-`tab` from the criteria switches to a board of chips: one per language and
-one per category the corpus holds, busiest first, with counts. `↑↓←→` walk
-the chips, `space` or `enter` toggles the one under the cursor, and `a`
-lights the whole board or — on a full board — clears it. A toggled board is
-a **selection**: a text is offered only when its language *and* its category
-are lit; an empty dimension means *all*, so an empty board offers everything
-(the footer shows `12 of 108 texts` as you toggle). A selection that would
-leave no text to practise is refused on `esc`: the panel reopens as it was
-and the footer says why. The selection is saved with the criteria (below)
-and is what `--category` / `--language` flags write too — a flag seeds its
-dimension at startup.
+## The filter rows
+
+The panel's two bottom rows are chips over the **active set**: one per
+category the set's texts carry (`types`), one per language (`languages`,
+counted over the texts the types row admits), busiest first, with counts.
+`←/→` step the chip, `space` or `enter` toggles the one under the cursor,
+`a` lights the row or — on a full row — clears it. A toggled row is a
+**selection**: a text is offered only when its category *and* its language
+are lit; an empty row means *all*, so an empty board offers everything the
+set admits (the read-out says `12 of 108 texts` as you toggle). A selection
+that would leave no text to practise is refused on commit: the pool reopens
+and the footer says why. Switching sets prunes chips the new set cannot
+offer, so a swapped gate never silently empties the pool. The selection is
+saved with the criteria (below) and is what `--category` / `--language`
+flags write too — a flag seeds its dimension at startup.
 
 ## Weights
 
@@ -102,7 +107,7 @@ is a cheaper mistake than a screen with nothing on it.
 ## The math
 
 Each row contributes a term; the metric a dart is thrown at is the sum, and
-every term is read from the slice's **own kind's profile**:
+every term is read from the one working profile:
 
 ```text
 length(σ)    = w_length    · falloff(words(σ),  target, span)
@@ -129,57 +134,65 @@ Why additive rather than multiplied: with weights as products, a
 `requirement` (2.5) against an `advice` (0.5) is a 5:1 ratio that swamps every
 other row; as terms, the same stops stay comparable, and a row you turned off
 is exactly absent (`0`) instead of silently rescaling the rest. When both
-model rows of a kind are off, the model is not even asked for that kind — a
-preference-only pick costs no fit. The one exception is the `requirement`
-damper: a dart thrown proportionally at these metrics weighs one ideal slice
-against the summed mass of every mediocre one, and the additive term alone
-lost that fight — 20-word requirements still served 200+-word slices.
-Punishing a far miss multiplicatively is what makes a requirement mean what
-it says.
+model rows are off, the model is not even asked — a preference-only pick
+costs no fit. The one exception is the `requirement` damper: a dart thrown
+proportionally at these metrics weighs one ideal slice against the summed
+mass of every mediocre one, and the additive term alone lost that fight —
+20-word requirements still served 200+-word slices. Punishing a far miss
+multiplicatively is what makes a requirement mean what it says.
 
 ## Where it is saved
 
-`esc` writes the profiles and the selection to `recommendation.json` beside
-the attempt store (`$TYPETRAINER_ROOT` if set, else
-`$XDG_DATA_HOME/typetrainer/` or `$HOME/.local/share/typetrainer/`, or
-`$TYPETRAINER_CONFIG` for an explicit
-path), and they are read back at startup, so the very first pick already
-honours them. The file is per **data profile** (`-p <name>`, see
-`architecture.md`, "Data and profiles") — a named profile keeps its own copy
-under `profiles/<name>/`; the *profiles* in the JSON above are the prose and
-code criteria sets, a different thing. The file is small, pretty-printed and
-meant to be edited by hand:
+Every commit — `esc` off the page, a tab change, a save — writes
+`recommendation.json` beside the attempt store (`$TYPETRAINER_ROOT` if set,
+else `$XDG_DATA_HOME/typetrainer/` or `$HOME/.local/share/typetrainer/`, or
+`$TYPETRAINER_CONFIG` for an explicit path), and it is read back at startup,
+so the very first pick already honours it. The file is per **data profile**
+(`-p <name>`, see `architecture.md`, "Data and profiles") — a named data
+profile keeps its own copy under `profiles/<name>/`; the recommender
+*profiles* in the JSON below are saved working states, a different thing.
+The file is small, pretty-printed and meant to be edited by hand:
 
 ```json
 {
-  "v": 2,
-  "profiles": {
-    "prose": {
+  "v": 4,
+  "current": {
+    "set": "focus",
+    "rows": {
       "length": { "weight": "off", "target": 60.0 },
       "difficulty": { "weight": "off", "target": 5.0 },
       "weakness": { "weight": "preference" },
       "speed": { "weight": "preference" },
       "novelty": { "weight": "off" }
     },
-    "code": { "length": { "weight": "preference", "target": 40.0 } }
+    "filters": { "languages": ["en"], "categories": [] }
   },
-  "sources": { "languages": ["en"], "categories": [] }
+  "profiles": [
+    { "name": "deep", "set": "focus", "rows": { "length": { "weight": "requirement", "target": 120.0 } }, "filters": {} }
+  ],
+  "sets": { "active": "focus", "sets": [ { "name": "focus", "nodes": ["songs/en"] } ] }
 }
 ```
 
-Loading is tolerant in every direction: a profile or row you left out keeps
-its built-in default, unknown keys and a newer `v` are ignored, and a file
-that is not JSON at all falls back to the defaults with one line in the
-footer — a typo in a preference never keeps the trainer from starting. A
-**v1 file** (one flat set of rows, no `profiles`) is read as the prose
-profile, with code at the built-ins — per-kind profiles added themselves to
-every existing file. The `sources` section is optional in either shape; an
-absent one means the whole pool. The model rows save no `target` because
-they have none; one you write there is read past. An empty list inside
-`sources` means *all*, same as the panel.
+`current` is the working profile — the rows, the filters and the gate
+standing on screen; `profiles` is the `s`/`l` list (each entry may name
+only the rows it cares to change); `sets` is the Text sets page's store.
 
-The `window` row is **not** saved: it comes from `--window-words`, so a run
-length you want every session belongs in the command line.
+Loading is tolerant in every direction: a section or row you left out keeps
+its built-in default, unknown keys are ignored, and a file that is not JSON
+at all falls back to the defaults with one line in the footer — a typo in a
+preference never keeps the trainer from starting. The version is read by
+**shape**, not by the `v` number: a `current` object is a v4 working
+profile; a `profiles` *array* is the v4 saved list; a `profiles` *object*
+is an old v2/v3 two-kind file, whose prose rows seed the working criteria
+and whose code half is dropped with the two-kind mechanism; a flat body is
+a v1 file. The `sources`/`filters` section is optional in every shape; an
+absent one means the whole pool. The model rows save no `target` because
+they have none; one you write there is read past. An empty list means *all*,
+same as the panel.
+
+The length target is saved — with the rows it is ordinary; only the CLI
+`--window-words` flag merely seeds it at startup.
 
 ## Retuning
 
@@ -187,14 +200,16 @@ length you want every session belongs in the command line.
   others, or its target is off — move the target before the weight.
 - It keeps offering long runs when you asked for short ones: `length` is at
   `advice`; raise it — `requirement` damps far misses to a twentieth. The
-  `window` row is the hard ceiling on what is offered at all.
+  target is also what the run is cut to, pull it or not.
 - You want to practise your mistakes and still see new material: `weakness`
   `requirement` with `novelty` at `advice`.
-- Code picks feel mis-tuned while prose is fine (or the reverse): that is the
-  point of two profiles — `k` to the other one and tune it alone.
+- Two standing ways to practise — say long prose and short drills — are two
+  **saved profiles**: set the panel up, `s` names it; `l` swaps back. The
+  profile carries its set and filters too, so one load moves the whole view
+  of the library.
 - The why-line under the results banner names the row that won the pick
   (`weakness · rank 3/412`), which is the quickest way to see what the
   configuration is actually doing. When the pool mixes prose and code the
   line names the kind too (`code · weakness · rank 3/5`), and the rank is
-  counted within that kind — the competition the profile actually ranked.
-  `even` means no row is on and the history alone decided.
+  counted within that kind. `even` means no row is on and the history alone
+  decided.

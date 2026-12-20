@@ -1,9 +1,11 @@
-# typetrainer — the recommendation page (`Tab` to config, then `f`): a
-# cursor and select screen. The cursor walks down to the length row, enter
-# selects it (starting it at `preference`), the slider moves and the
-# relevance climbs to `requirement`, so the image shows a selected row with
-# its help line next to off rows.
-Set Width 1000
+# typetrainer — the Recommender page (`Tab` from practice): the one panel
+# of plan `improved-config` round 2 M8. The cursor opens on the *set* row;
+# one `Down` steps to the length row, enter selects it (starting it at
+# `preference`), the slider moves and the relevance climbs to
+# `requirement`, so the image shows a selected row with its help line next
+# to off rows and the two chip filter rows under the gauges. 1250px wide:
+# the selected row's footer names its edit keys too and wants the room.
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18
@@ -15,8 +17,6 @@ Type "./target/debug/typetrainer --id books/en/alice --mode whole --window-words
 Enter
 Sleep 1.2s
 Tab
-Sleep 0.4s
-Type "f"
 Sleep 0.6s
 Down
 Sleep 0.2s

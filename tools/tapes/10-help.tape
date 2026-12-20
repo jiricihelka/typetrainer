@@ -1,4 +1,5 @@
-# typetrainer — the help tab, reached with `?` from config.
+# typetrainer — the help tab, reached with `?` over the quick menu (the
+# shell keys answer there too).
 #
 # The app's only manual lives here (root AGENTS.md): colours, free editing,
 # the finish gate, the key map and which palette the terminal actually got.
