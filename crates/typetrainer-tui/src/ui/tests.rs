@@ -2745,6 +2745,112 @@ fn sets_fixture() -> App {
     app
 }
 
+/// The `fg` of the first membership-mark cell (`░▤▣`) on the rendered
+/// row whose text contains `needle` — for asserting the tree's
+/// colouring (plan `improved-config` M5) without pinning coordinates.
+fn mark_fg(buf: &Buffer, needle: &str) -> Option<Color> {
+    let (w, h) = (buf.area.width, buf.area.height);
+    for y in 0..h {
+        let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+        if row.contains(needle) {
+            for x in 0..w {
+                if matches!(buf[(x, y)].symbol(), "░" | "▤" | "▣") {
+                    return buf[(x, y)].style().fg;
+                }
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn tree_rows_are_coloured_by_membership() {
+    // M5 (owner): red for a part with nothing in the set, yellow for
+    // some, green for all — through the theme's grade, so ANSI
+    // terminals get the same three steps.
+    let mut app = sets_fixture();
+    app.on_key(KeyCode::Char('n').into());
+    for c in "part".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    app.on_key(KeyCode::Enter.into());
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs/en")
+        .expect("node");
+    app.on_key(KeyCode::Char(' ').into());
+    let buf = buffer(&app, 100, 30);
+    let th = &app.theme;
+    assert_eq!(
+        mark_fg(&buf, "en 2/2"),
+        Some(th.grade(1.0)),
+        "the chosen part is green"
+    );
+    assert_eq!(
+        mark_fg(&buf, "songs 2/3"),
+        Some(th.grade(0.5)),
+        "its parent reads partly in"
+    );
+    assert_eq!(
+        mark_fg(&buf, "de 0/1"),
+        Some(th.grade(0.0)),
+        "an untouched part is red"
+    );
+}
+
+#[test]
+fn a_folded_part_marks_itself_and_hides_its_rows() {
+    // M5: `enter` folds a part — its rows leave the tree and the mark
+    // flips `▾`→`▸`; a second `enter` opens it again.
+    let mut app = sets_fixture();
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs")
+        .expect("node");
+    app.on_key(KeyCode::Enter.into());
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("▸▣ songs"),
+        "the folded part marks itself:\n{screen}"
+    );
+    assert!(!screen.contains("funf"), "its rows are gone:\n{screen}");
+    app.on_key(KeyCode::Enter.into());
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("▾▣ songs") && screen.contains("funf"),
+        "unfold restores the rows:\n{screen}"
+    );
+}
+
+#[test]
+fn the_strip_sits_full_width_and_the_sidebar_gives_up_its_glosses() {
+    // M5 (owner): the escape strip at the foot "in the same place as
+    // everywhere else" — starting at the left edge — and the page list
+    // is names only.
+    let app = sets_fixture();
+    let buf = buffer(&app, 100, 30);
+    let (w, h) = (buf.area.width, buf.area.height);
+    let row = |y: u16| -> String { (0..w).map(|x| buf[(x, y)].symbol()).collect() };
+    let strip = (0..h)
+        .find(|y| row(*y).contains("» Text sets"))
+        .expect("the strip row");
+    assert_eq!(
+        row(strip).find('»'),
+        Some(1),
+        "the strip starts at the left edge:\n{}",
+        row(strip)
+    );
+    let screen = lines(&buf).join("\n");
+    assert!(
+        !screen.contains("how the next pick"),
+        "the gloss lines are gone:\n{screen}"
+    );
+}
+
 #[test]
 fn the_sets_page_lists_the_store_and_lights_the_default_tree() {
     let app = sets_fixture();

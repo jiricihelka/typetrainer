@@ -3110,6 +3110,36 @@ fn the_default_set_browses_but_refuses_every_edit() {
 }
 
 #[test]
+fn enter_folds_a_part_a_leaf_still_walks_back() {
+    // Plan `improved-config` M5: `enter` on a part shuts its rows away
+    // and opens them again; the cursor can never sit on a hidden row,
+    // and a text leaf keeps the old `enter` — back to the list.
+    let mut app = mixed_app();
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Right); // onto the tree
+    let full = app.set_tree().len();
+    tree_at(&mut app, "songs");
+    press(&mut app, KeyCode::Enter);
+    let folded = app.set_tree();
+    assert!(folded.len() < full, "folding hid the part's rows");
+    assert!(
+        folded.iter().all(|n| !n.path.starts_with("songs/")),
+        "nothing under `songs` survives the fold"
+    );
+    assert!(
+        folded.iter().any(|n| n.path == "songs"),
+        "the folded part itself stays on the tree"
+    );
+    tree_at(&mut app, "songs");
+    press(&mut app, KeyCode::Enter); // opens again
+    assert_eq!(app.set_tree().len(), full, "unfold restored the rows");
+    // A text leaf answers `enter` the way it always did.
+    tree_at(&mut app, "books/en/one");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.config_nav.col, SetCol::List);
+}
+
+#[test]
 fn space_selects_whole_parts_and_a_cut_spares_the_siblings() {
     let mut app = mixed_app();
     open_sets(&mut app);

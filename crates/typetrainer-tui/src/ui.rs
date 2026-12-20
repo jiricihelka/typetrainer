@@ -137,6 +137,7 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             } else {
                 hint("↑↓", "part");
                 hint("space", "select");
+                hint("enter", "fold");
                 hint("t", "open on Texts");
                 hint("←", "set list");
             }
@@ -656,14 +657,19 @@ struct ConfigRects {
 pub(crate) const PAGE_COLS: u16 = 24;
 
 /// The config tab's geometry. The headline keeps the four rows the
-/// shell tabs keep at their top; under it the body claims exactly the
-/// rows its own lines need at its own width (the chip board grows with
-/// the corpus), the help window keeps the rest — and at least four rows,
-/// so the body is what gives on a short terminal. The strip row is the
-/// same single line the shell tabs keep at their foot.
+/// shell tabs keep at their top and the strip the one line they keep
+/// at their foot — full width, same place everywhere (round 2 M5).
+/// Between them the body claims exactly the rows its own lines need at
+/// its own width (the chip board grows with the corpus) and the help
+/// window keeps the rest — and at least four rows, so the body is what
+/// gives on a short terminal.
 fn config_layout(app: &App, area: Rect) -> ConfigRects {
-    let [headline, rest] =
-        Layout::vertical([Constraint::Length(4), Constraint::Min(3)]).areas(area);
+    let [headline, rest, strip] = Layout::vertical([
+        Constraint::Length(4),
+        Constraint::Min(4),
+        Constraint::Length(1),
+    ])
+    .areas(area);
     let [pages, right] =
         Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(rest);
     let inner = usize::from(right.width).saturating_sub(2);
@@ -674,13 +680,9 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
         ConfigPage::TextSets => u16::MAX,
         ConfigPage::Recommender => config_body_lines(app, inner, 1).len() as u16 + 2,
     };
-    let cap = right.height.saturating_sub(6).max(6);
-    let [body, help, strip] = Layout::vertical([
-        Constraint::Length(want.min(cap)),
-        Constraint::Min(4),
-        Constraint::Length(1),
-    ])
-    .areas(right);
+    let cap = right.height.saturating_sub(5).max(6);
+    let [body, help] =
+        Layout::vertical([Constraint::Length(want.min(cap)), Constraint::Min(4)]).areas(right);
     ConfigRects {
         headline,
         pages,
@@ -707,10 +709,6 @@ fn config_pages_panel(app: &App) -> Paragraph<'static> {
             Span::styled(if on { "▸" } else { " " }, th.accent()),
             Span::styled(format!(" {}", page.label()), head),
         ]));
-        lines.push(Line::from(Span::styled(
-            format!("   {}", page.note()),
-            th.faint(),
-        )));
         if page != ConfigPage::PAGES[ConfigPage::PAGES.len() - 1] {
             lines.push(Line::from(""));
         }
@@ -839,20 +837,39 @@ fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
     for (k, node) in tree.iter().skip(first).take(rows).enumerate() {
         let at = first + k;
         let on = app.config_nav.col == SetCol::Tree && at == app.config_nav.tree_sel;
-        let style = if node.leaf { th.text() } else { th.value() };
+        // M5 (owner): the row's colour is its membership — red when the
+        // set holds nothing of it, yellow for parts, green for whole
+        // ones — through the theme's grade so ANSI terminals get the
+        // same three steps.
+        let ratio = if node.chosen == 0 {
+            0.0
+        } else if node.chosen >= node.total {
+            1.0
+        } else {
+            0.5
+        };
+        let style = Style::new().fg(th.grade(ratio));
         let style = if on {
             style.add_modifier(Modifier::BOLD)
         } else {
             style
         };
+        let folded = !node.leaf && app.config_nav.collapsed.iter().any(|c| c == &node.path);
+        let fold = if node.leaf {
+            ' '
+        } else if folded {
+            '▸'
+        } else {
+            '▾'
+        };
         right.push(Line::from(vec![
             Span::styled(if on { "▸" } else { " " }, th.accent()),
             Span::styled(
-                format!(" {} {} ", "  ".repeat(node.depth), node.mark()),
+                format!(" {} {fold}{} ", "  ".repeat(node.depth), node.mark()),
                 style,
             ),
             Span::styled(node.label.clone(), style),
-            Span::styled(format!(" {}/{}", node.chosen, node.total), th.muted()),
+            Span::styled(format!(" {}/{}", node.chosen, node.total), style),
         ]));
     }
     let n = left.len().max(right.len());

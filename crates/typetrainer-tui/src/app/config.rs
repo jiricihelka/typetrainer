@@ -44,15 +44,6 @@ impl ConfigPage {
         }
     }
 
-    /// The page's one-line gloss under its name.
-    #[must_use]
-    pub const fn note(self) -> &'static str {
-        match self {
-            Self::Recommender => "how the next pick is made",
-            Self::TextSets => "which texts may be picked",
-        }
-    }
-
     /// `Alt+↑/↓`: the neighbouring page, wrapping at both ends.
     #[must_use]
     pub const fn shifted(self, forward: bool) -> Self {
@@ -88,6 +79,10 @@ pub struct ConfigNav {
     /// The Text sets page: a name being typed (`n` / `r`); while this
     /// holds, the page's keys feed the input instead of the lists.
     pub naming: Option<Naming>,
+    /// The Text sets page: corpus directories whose contents are folded
+    /// away (plan `improved-config` round 2 M5); `enter` toggles a part.
+    /// Not persisted — a view preference, empty again next start.
+    pub collapsed: Vec<String>,
 }
 
 impl ConfigNav {
@@ -735,7 +730,17 @@ impl App {
         paths.dedup();
         paths
             .into_iter()
-            .map(|path| {
+            .filter_map(|path| {
+                // A row under a folded directory is not on the tree at
+                // all — the cursor can never reach it (M5).
+                if self
+                    .config_nav
+                    .collapsed
+                    .iter()
+                    .any(|folded| path.starts_with(&format!("{folded}/")))
+                {
+                    return None;
+                }
                 let pre = format!("{path}/");
                 let (mut total, mut chosen) = (0usize, 0usize);
                 for entry in self.corpus.entries() {
@@ -752,24 +757,36 @@ impl App {
                     Some(Some(entry)) => entry.meta.title.clone(),
                     _ => path.rsplit('/').next().unwrap_or(&path).to_owned(),
                 };
-                SetNode {
+                Some(SetNode {
                     depth: path.matches('/').count(),
                     leaf,
                     path,
                     label,
                     chosen,
                     total,
-                }
+                })
             })
             .collect()
+    }
+
+    /// `enter` on a tree part: fold its contents away or back open.
+    fn toggle_fold(&mut self, path: &str) {
+        match self.config_nav.collapsed.iter().position(|c| c == path) {
+            Some(at) => {
+                self.config_nav.collapsed.remove(at);
+            }
+            None => self.config_nav.collapsed.push(path.to_owned()),
+        }
     }
 
     /// The Text sets page's keys: `↑/↓` walk the focused column; `→` or
     /// `enter` opens the tree from the list, `←` walks back, `p` toggles
     /// the columns. On the list `n` makes, `r` renames, `d` deletes and
-    /// `a` activates a set; on the tree `space` selects whole parts and
-    /// `t` jumps to the Texts tab. (A name being typed is answered by
-    /// [`App::on_naming_key`] before the page is ever consulted.)
+    /// `a` activates a set; on the tree `enter` folds a part open or
+    /// shut (`enter` on a text still walks back), `space` selects whole
+    /// parts and `t` jumps to the Texts tab. (A name being typed is
+    /// answered by [`App::on_naming_key`] before the page is ever
+    /// consulted.)
     fn on_textsets_key(&mut self, key: KeyEvent) {
         let list_last = self.set_rows().len() - 1;
         let tree_last = self.set_tree().len().saturating_sub(1);
@@ -812,8 +829,18 @@ impl App {
                 KeyCode::Down => {
                     self.config_nav.tree_sel = (self.config_nav.tree_sel + 1).min(tree_last);
                 }
-                KeyCode::Left | KeyCode::Enter | KeyCode::Char('p') => {
+                KeyCode::Left | KeyCode::Char('p') => {
                     self.config_nav.col = SetCol::List;
+                }
+                KeyCode::Enter => {
+                    // A part folds open and shut under the cursor; a
+                    // text leaf leaves the way `Enter` always did —
+                    // back to the list (plan `improved-config` M5).
+                    let node = self.set_tree().get(self.config_nav.tree_sel).cloned();
+                    match node {
+                        Some(node) if !node.leaf => self.toggle_fold(&node.path),
+                        _ => self.config_nav.col = SetCol::List,
+                    }
                 }
                 KeyCode::Char(' ') => self.sets_toggle(),
                 KeyCode::Char('t') => self.sets_goto_texts(),
@@ -1088,9 +1115,12 @@ impl App {
                         "default reads but never changes — n makes a set you can edit".to_owned(),
                     );
                 } else {
-                    lines.push(
-                        "space puts the whole part in or out · t opens it on Texts".to_owned(),
-                    );
+                    let keys = if node.leaf {
+                        "space puts the text in or out · enter walks back · t opens it on Texts"
+                    } else {
+                        "space puts the whole part in or out · enter folds it · t opens it on Texts"
+                    };
+                    lines.push(keys.to_owned());
                 }
                 lines
             }
