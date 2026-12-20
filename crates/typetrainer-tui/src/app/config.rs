@@ -14,15 +14,16 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, TextSets, Weight,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, Profile, TextSets, Weight,
 };
 
-use super::{App, Draft, DraftPanel, Screen, SourceChips};
+use super::{App, Draft, Overlay, Screen, SourceChips};
 
 /// One page of the Config tab's sidebar.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigPage {
-    /// The recommender's draft: window, per-kind profiles, source chips.
+    /// The recommender's working profile: the set, the five criteria,
+    /// the chip filters.
     /// The tab's home: entering the tab shows it without pushing.
     #[default]
     Recommender,
@@ -194,6 +195,10 @@ fn difficulty_step(mods: KeyModifiers) -> f64 {
     }
 }
 
+/// One chip dimension's tally: `(value, texts)`, busiest first — the
+/// shape [`App::chip_offer`] returns and the panel rows render.
+type ChipTally = Vec<(String, usize)>;
+
 impl App {
     /// The Config tab's keyboard (plan `improved-config`): `Alt` chords
     /// walk the page sidebar, the shell keys (`Tab`, `?`, `q`, `f`) work
@@ -312,19 +317,20 @@ impl App {
         self.rows != self.draft.rows || self.sources != self.draft.sources
     }
 
-    /// The Recommender page's keys — the `f` overlay's language without
-    /// its `Tab` (the tab bar owns that key on a tab): `↑`/`↓` walk the
-    /// cursor, `enter` selects the row under it, and on a selected row
-    /// the arrows change meaning (`↑`/`↓` the five relevance stops,
-    /// `←`/`→` the slider); `p` walks criteria ⇄ sources. `Esc` is the
-    /// tab's.
+    /// The Recommender page's keys — the single panel of round 2 M8:
+    /// `↑`/`↓` walk the eight-row cursor (set, five criteria, two chip
+    /// rows), `enter` selects a criterion (or toggles a chip), and on a
+    /// selected criterion the arrows change meaning (`↑`/`↓` the five
+    /// relevance stops, `←`/`→` the slider). `←`/`→` on the set row
+    /// cycle every set; on a chip row they step the chip cursor and
+    /// `space` toggles. `s` saves the working profile, `l` loads one.
+    /// `Esc` is the tab's.
     fn on_recommender_key(&mut self, key: KeyEvent) {
         match key.code {
-            // The panel walk answers on both halves, so the key can
-            // never trap the cursor.
-            KeyCode::Char('p') => self.switch_panel(true),
-            _ if self.draft.panel == DraftPanel::Sources => self.on_sources_key(key),
-            KeyCode::Enter => self.toggle_select(),
+            KeyCode::Char('s') => self.open_profile_save(),
+            KeyCode::Char('l') => self.open_profile_load(),
+            KeyCode::Enter => self.reco_enter(),
+            KeyCode::Char(' ') if self.draft.on_chips() => self.toggle_chip(),
             KeyCode::Up | KeyCode::Down => {
                 let up = key.code == KeyCode::Up;
                 if self.draft.edit && self.criterion().is_some() {
@@ -333,13 +339,37 @@ impl App {
                     self.move_cursor(up);
                 }
             }
+            KeyCode::Left | KeyCode::Char('-') if self.draft.row == Draft::SET => {
+                self.cycle_set(false);
+            }
+            KeyCode::Right | KeyCode::Char('+') if self.draft.row == Draft::SET => {
+                self.cycle_set(true);
+            }
             KeyCode::Left | KeyCode::Char('-') if self.draft.edit => {
                 self.nudge_value(false, key.modifiers);
             }
             KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
                 self.nudge_value(true, key.modifiers);
             }
+            KeyCode::Left | KeyCode::Char('-') if self.draft.on_chips() => {
+                self.walk_chip(false);
+            }
+            KeyCode::Right | KeyCode::Char('+') if self.draft.on_chips() => {
+                self.walk_chip(true);
+            }
+            KeyCode::Char('a') if self.draft.on_chips() => self.select_all_chips(),
             _ => {}
+        }
+    }
+
+    /// `enter` on the Recommender panel: a criterion is selected for
+    /// editing, a chip is toggled; the set row answers only the arrows
+    /// (its `enter` would duplicate what `←`/`→` already do).
+    fn reco_enter(&mut self) {
+        if self.draft.on_chips() {
+            self.toggle_chip();
+        } else if self.criterion().is_some() {
+            self.toggle_select();
         }
     }
 
@@ -351,60 +381,96 @@ impl App {
         self.draft = Draft {
             rows: self.rows,
             sources: self.sources.clone(),
-            panel: DraftPanel::default(),
             chip: 0,
             row: 0,
             edit: false,
         };
     }
 
-    /// `p`: criteria gauges ⇄ source chips. (The tab *bar* owns `Tab`
-    /// while a page is up.)
-    fn switch_panel(&mut self, forward: bool) {
-        self.draft.panel = self.draft.panel.shifted(forward);
-    }
-
-    /// Keys of the sources panel — everything but the tab-wide ones:
-    /// the arrows walk the chip cursor, `space`/`enter` toggle the chip
-    /// under it, and `a` lights every chip or clears them (`a` on a
-    /// full board is the way back to *all*).
-    fn on_sources_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up | KeyCode::Left => self.walk_chip(false),
-            KeyCode::Down | KeyCode::Right => self.walk_chip(true),
-            KeyCode::Enter | KeyCode::Char(' ') => self.toggle_chip(),
-            KeyCode::Char('a') => self.select_all_chips(),
-            _ => {}
+    /// The values the active set's texts offer per dimension:
+    /// `(value, texts)` tallied over the gated pool, busiest first. The
+    /// gate alone — the chip filters are what these chips *edit*, so
+    /// they must never gate their own list. Languages tally only the
+    /// texts the draft's type filter lets through (round 2 M8: the
+    /// filters read the set, not the whole corpus).
+    #[must_use]
+    fn chip_offer(&self) -> (ChipTally, ChipTally) {
+        let tally =
+            |values: &mut ChipTally, value: &str| match values.iter_mut().find(|(v, _)| v == value)
+            {
+                Some((_, count)) => *count += 1,
+                None => values.push((value.to_owned(), 1)),
+            };
+        let mut cats: ChipTally = Vec::new();
+        let mut langs: ChipTally = Vec::new();
+        for entry in self.corpus.entries() {
+            if !self.sets.contains(&entry.meta.id) {
+                continue;
+            }
+            let entry_cats = &self.draft.sources.categories;
+            let admitted = entry_cats.is_empty() || entry_cats.contains(&entry.meta.category);
+            if admitted {
+                tally(&mut langs, &entry.meta.language);
+            }
+            tally(&mut cats, &entry.meta.category);
         }
+        let order = |v: &mut [(String, usize)]| {
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        };
+        order(&mut cats);
+        order(&mut langs);
+        (langs, cats)
     }
 
-    /// The chip board for the *draft's* selection: every language and
-    /// category the corpus offers, with the texts each one holds, plus
-    /// any chosen value the corpus no longer has (lit at `0`, so a stale
-    /// choice stays visible and togglable instead of silently dropped).
+    /// The chip board for the *draft's* selection: what the active set
+    /// offers ([`App::chip_offer`]), plus any chosen value the set no
+    /// longer has (lit at `0`, so a stale choice stays visible and
+    /// togglable instead of silently dropped).
     #[must_use]
     pub fn source_chips(&self) -> SourceChips {
-        let with_chosen = |tally: Vec<(&str, usize)>, chosen: &[String]| -> Vec<(String, usize)> {
-            let mut out: Vec<(String, usize)> =
-                tally.into_iter().map(|(v, c)| (v.to_owned(), c)).collect();
-            for value in chosen {
-                if !out.iter().any(|(v, _)| v == value) {
-                    out.push((value.clone(), 0));
+        let (langs, cats) = self.chip_offer();
+        let with_chosen =
+            |tally: Vec<(String, usize)>, chosen: &[String]| -> Vec<(String, usize)> {
+                let mut out = tally;
+                for value in chosen {
+                    if !out.iter().any(|(v, _)| v == value) {
+                        out.push((value.clone(), 0));
+                    }
                 }
-            }
-            out
-        };
+                out
+            };
         SourceChips {
-            languages: with_chosen(self.corpus.languages(), &self.draft.sources.languages),
-            categories: with_chosen(self.corpus.categories(), &self.draft.sources.categories),
+            languages: with_chosen(langs, &self.draft.sources.languages),
+            categories: with_chosen(cats, &self.draft.sources.categories),
         }
     }
 
-    /// `↑↓←→` on the sources panel: step the cursor, wrapping; always a
-    /// valid index into the flattened chip list.
+    /// Drop draft chip selections the *set* cannot offer (plan
+    /// `improved-config` round 2 M8): a saved filter survives a set
+    /// swap only as far as the new set's texts actually carry those
+    /// values — keeping one would silently empty the pool.
+    fn prune_draft_chips(&mut self) {
+        let (langs, cats) = self.chip_offer();
+        self.draft
+            .sources
+            .languages
+            .retain(|v| langs.iter().any(|(c, _)| c == v));
+        self.draft
+            .sources
+            .categories
+            .retain(|v| cats.iter().any(|(c, _)| c == v));
+    }
+
+    /// `←`/`→` on a chip row: step that dimension's cursor, wrapping;
+    /// an empty row keeps the cursor at 0.
     fn walk_chip(&mut self, forward: bool) {
         let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
+        let list = if self.draft.row == Draft::TYPES {
+            &chips.categories
+        } else {
+            &chips.languages
+        };
+        let total = list.len();
         if total == 0 {
             self.draft.chip = 0;
             return;
@@ -417,60 +483,45 @@ impl App {
         };
     }
 
-    /// `space`/`enter` on a chip: flip that one value in its dimension.
+    /// `space`/`enter` on a chip row: flip the chip under the cursor in
+    /// that row's dimension.
     fn toggle_chip(&mut self) {
         let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            return;
-        }
-        self.draft.chip %= total;
-        let (list, values, idx) = if self.draft.chip < chips.languages.len() {
-            (
-                &mut self.draft.sources.languages,
-                &chips.languages[..],
-                self.draft.chip,
-            )
+        let (list, values) = if self.draft.row == Draft::TYPES {
+            (&mut self.draft.sources.categories, &chips.categories[..])
         } else {
-            let idx = self.draft.chip - chips.languages.len();
-            (
-                &mut self.draft.sources.categories,
-                &chips.categories[..],
-                idx,
-            )
+            (&mut self.draft.sources.languages, &chips.languages[..])
         };
-        let Some((value, _)) = values.get(idx) else {
+        let Some((value, _)) = values.get(self.draft.chip % values.len().max(1)).cloned() else {
             return;
         };
-        if let Some(at) = list.iter().position(|c| c == value) {
+        if let Some(at) = list.iter().position(|c| *c == value) {
             list.remove(at);
         } else {
-            list.push(value.clone());
+            list.push(value);
         }
     }
 
-    /// `a`: light every chip, or — from a full board — clear both dimensions
-    /// back to *all* (empty selections also mean all, so clearing is the
-    /// same pool, just spelled the minimal way).
+    /// `a` on a chip row: light every chip of *that dimension*, or —
+    /// from a full row — clear it back to *all* (an empty selection
+    /// also means all, so clearing is the same pool, spelled the
+    /// minimal way).
     fn select_all_chips(&mut self) {
         let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
+        let (list, values) = if self.draft.row == Draft::TYPES {
+            (&mut self.draft.sources.categories, &chips.categories)
+        } else {
+            (&mut self.draft.sources.languages, &chips.languages)
+        };
+        if values.is_empty() {
             return;
         }
-        let lit = |values: &[(String, usize)], list: &[String]| {
-            values.iter().all(|(v, _)| list.iter().any(|c| c == v))
-        };
-        let all_on = lit(&chips.languages, &self.draft.sources.languages)
-            && lit(&chips.categories, &self.draft.sources.categories);
+        let all_on = values.iter().all(|(v, _)| list.iter().any(|c| c == v));
         if all_on {
-            self.draft.sources = typetrainer_core::select::Sources::default();
+            list.clear();
         } else {
-            self.draft.sources.languages = chips.languages.iter().map(|(v, _)| v.clone()).collect();
-            self.draft.sources.categories =
-                chips.categories.iter().map(|(v, _)| v.clone()).collect();
+            *list = values.iter().map(|(v, _)| v.clone()).collect();
         }
-        self.draft.chip %= total;
     }
 
     /// `(offered, total)` — texts the *draft's* selection keeps in the pool,
@@ -503,9 +554,11 @@ impl App {
         (offered, total)
     }
 
-    /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
+    /// Unselected `↑`/`↓`: walk the cursor over the whole panel — set,
+    /// five criteria, two chip rows — wrapping. The chip cursor rides
+    /// along and is re-read against whichever chip row is reached.
     fn move_cursor(&mut self, up: bool) {
-        let rows = self.draft.rows.rows().len();
+        let rows = Draft::ROWS;
         self.draft.row = if up {
             (self.draft.row + rows - 1) % rows
         } else {
@@ -513,10 +566,13 @@ impl App {
         };
     }
 
-    /// The criterion the cursor is on — every row of the criteria panel
-    /// is one (the trial window row left the page with M7).
+    /// The criterion the cursor is on — rows 1..=5 of the panel; the set
+    /// row and the chip rows are not criteria.
     fn criterion(&self) -> Option<usize> {
-        (self.draft.row < self.draft.rows.rows().len()).then_some(self.draft.row)
+        self.draft
+            .row
+            .checked_sub(Draft::SET + 1)
+            .filter(|i| *i < self.draft.rows.rows().len())
     }
 
     /// `enter`: select the row under the cursor — a criterion at `off` is
@@ -541,21 +597,21 @@ impl App {
         }
     }
 
-    /// Selected `←`/`→`: one step of the row's slider. A plain arrow moves
-    /// the needle one character of the bar, `shift` a fifth of one and `ctrl`
-    /// three — each axis rounds that bar arithmetic to nice numbers, so every
-    /// bar behaves the same way (owner key map, 2026-12-17). The length row
-    /// runs the 20–200 word axis; the model-driven rows have no slider, only
-    /// a relevance.
+    /// Selected `←`/`→`: one step of the criterion's slider. A plain
+    /// arrow moves the needle one character of the bar, `shift` a fifth
+    /// of one and `ctrl` three — each axis rounds that bar arithmetic to
+    /// nice numbers, so every bar behaves the same way (owner key map,
+    /// 2026-12-17). The length row runs the 20–200 word axis; the
+    /// model-driven rows have no slider, only a relevance.
     fn nudge_value(&mut self, up: bool, mods: KeyModifiers) {
-        match self.draft.row {
-            0 => {
+        match self.criterion() {
+            Some(0) => {
                 let step = f64::from(words_step(mods));
                 let target = self.draft.rows.length.target;
                 self.draft.rows.length.target =
                     if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
             }
-            1 => {
+            Some(1) => {
                 let step = difficulty_step(mods);
                 let target = self.draft.rows.difficulty.target;
                 self.draft.rows.difficulty.target = if up { target + step } else { target - step }
@@ -575,36 +631,9 @@ impl App {
     pub fn config_help(&self) -> Vec<String> {
         match self.config_nav.top() {
             ConfigPage::TextSets => self.sets_help(),
-            ConfigPage::Recommender => {
-                if self.draft.panel == DraftPanel::Sources {
-                    let chips = self.source_chips();
-                    let total = chips.languages.len() + chips.categories.len();
-                    let on_languages = total > 0 && self.draft.chip % total < chips.languages.len();
-                    let dim = if on_languages {
-                        "languages"
-                    } else {
-                        "categories"
-                    };
-                    let chip = if total == 0 {
-                        "The corpus offers no chips at all — every text may be picked.".to_owned()
-                    } else {
-                        let (value, count) = if on_languages {
-                            chips.languages[self.draft.chip % total].clone()
-                        } else {
-                            chips.categories[self.draft.chip % total - chips.languages.len()]
-                                .clone()
-                        };
-                        format!("The {dim} chip under the cursor: `{value}` ({count} texts).")
-                    };
-                    vec![
-                        format!("{} — which texts the pool may offer", dim),
-                        chip,
-                        "space toggles the chip · a lights all, or clears back to all".to_owned(),
-                        "an empty group offers all · p walks back to the criteria · esc applies"
-                            .to_owned(),
-                    ]
-                } else {
-                    let mut lines = match self.draft.row {
+            ConfigPage::Recommender => match self.criterion() {
+                Some(idx) => {
+                    let mut lines = match idx {
                         0 => vec![
                             "length — the slice length the pick reaches for".to_owned(),
                             format!(
@@ -636,11 +665,51 @@ impl App {
                         "selected — enter deselects · ↑/↓ relevance · ←/→ the slider · esc applies"
                             .to_owned()
                     } else {
-                        "↑/↓ walk the rows · enter selects for editing · p sources".to_owned()
+                        "↑/↓ walk the rows · enter selects for editing · s saves · l loads"
+                            .to_owned()
                     });
                     lines
                 }
-            }
+                None if self.draft.row == Draft::SET => vec![
+                    "set — the named subset the pool is cut through".to_owned(),
+                    format!(
+                        "Active: `{}` — ←/→ cycle every set · the same gate `a` lights on the Text sets page.",
+                        self.sets.active
+                    ),
+                    "a profile saves this set with the sliders and filters · s saves · l loads"
+                        .to_owned(),
+                ],
+                None => {
+                    let chips = self.source_chips();
+                    let on_types = self.draft.row == Draft::TYPES;
+                    let (dim, row_chips) = if on_types {
+                        (
+                            "types — which categories the pool may offer",
+                            &chips.categories,
+                        )
+                    } else {
+                        (
+                            "languages — which languages the set's texts are written in",
+                            &chips.languages,
+                        )
+                    };
+                    let chip = if row_chips.is_empty() {
+                        let name = if on_types { "types" } else { "languages" };
+                        format!("The active set offers no {name} at all — nothing to filter here.")
+                    } else {
+                        let (value, count) = &row_chips[self.draft.chip % row_chips.len()];
+                        format!("The chip under the cursor: `{value}` ({count} texts).")
+                    };
+                    vec![
+                        dim.to_owned(),
+                        chip,
+                        "←/→ step the chip · space toggles · a lights all, or clears back to all"
+                            .to_owned(),
+                        "an empty row offers all · the rows follow the set · esc applies"
+                            .to_owned(),
+                    ]
+                }
+            },
         }
     }
 
@@ -887,8 +956,17 @@ impl App {
     /// starve the pool, so `a` refuses both.
     fn sets_activate(&mut self) {
         let name = self.set_cur();
+        self.activate_set_named(&name);
+    }
+
+    /// Move the gate to the named set: the same guarded activation the
+    /// sets page's `a` runs — an empty set and a set starved by the
+    /// source selection both refuse, warning instead of opening an
+    /// empty pool. Success costs the working profile its saved name:
+    /// the gate is part of it (round 2 M8).
+    fn activate_set_named(&mut self, name: &str) {
         if name != TextSets::DEFAULT {
-            let Some(set) = self.sets.find(&name) else {
+            let Some(set) = self.sets.find(name) else {
                 return;
             };
             if set.nodes.is_empty() {
@@ -918,8 +996,161 @@ impl App {
                 return;
             }
         }
-        self.sets.active = name;
+        name.clone_into(&mut self.sets.active);
         self.sync_gate();
+        self.profile_name = None;
+        // The chips offer the new set's values: what the draft held for
+        // the old one either still exists or would empty the pool.
+        self.prune_draft_chips();
+    }
+
+    /// `←`/`→` on the set row: cycle every set — `default` first, then
+    /// the user's in creation order, the same list the sets page shows.
+    fn cycle_set(&mut self, forward: bool) {
+        let rows = self.set_rows();
+        let pos = rows
+            .iter()
+            .position(|n| *n == self.sets.active)
+            .unwrap_or(0);
+        let next = if forward {
+            (pos + 1) % rows.len()
+        } else {
+            (pos + rows.len() - 1) % rows.len()
+        };
+        let name = rows[next].clone();
+        self.activate_set_named(&name);
+    }
+
+    // --------------------------------------------------------------
+    // Profile save / load (plan `improved-config` round 2 M8): `s`
+    // names the working profile into the saved list, `l` replaces the
+    // working state with a saved one. Neither touches the sets
+    // themselves — a profile only ever *names* its set.
+    // --------------------------------------------------------------
+
+    /// `s`: open the save dialog, pre-typed with the current name so
+    /// re-saving an edit over its own profile is a single `enter`.
+    fn open_profile_save(&mut self) {
+        self.overlay = Overlay::ProfileSave {
+            buf: self.profile_name.clone().unwrap_or_default(),
+            confirm: false,
+        };
+    }
+
+    /// Keys of the save dialog: text feeds the name, `enter` saves (an
+    /// existing name asks first — `enter` again overwrites), `esc`
+    /// cancels. `default` names the open pool, so it is refused.
+    pub(crate) fn on_profile_save_key(&mut self, key: KeyEvent) {
+        let (mut buf, mut confirm) = match std::mem::replace(&mut self.overlay, Overlay::None) {
+            Overlay::ProfileSave { buf, confirm } => (buf, confirm),
+            other => {
+                self.overlay = other;
+                return;
+            }
+        };
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Backspace => {
+                buf.pop();
+                confirm = false;
+            }
+            KeyCode::Enter => {
+                let name = buf.trim().to_owned();
+                if name.is_empty() {
+                    self.warning =
+                        Some("a profile needs a name — type one, or esc cancels".to_owned());
+                } else if name == TextSets::DEFAULT {
+                    self.warning = Some(format!(
+                        "`{}` is the open pool, never a profile name",
+                        TextSets::DEFAULT
+                    ));
+                } else if !confirm && self.profiles.iter().any(|p| p.name == name) {
+                    confirm = true;
+                } else {
+                    // The save takes the panel as shown: what is on
+                    // screen is the working profile.
+                    self.apply_draft();
+                    self.profiles.retain(|p| p.name != name);
+                    self.profiles.push(Profile {
+                        name: name.clone(),
+                        set: self.sets.active.clone(),
+                        rows: self.rows,
+                        filters: self.sources.clone(),
+                    });
+                    self.profile_name = Some(name);
+                    return;
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                buf.push(c);
+                confirm = false;
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::ProfileSave { buf, confirm };
+    }
+
+    /// `l`: open the load list — or, with nothing saved, say so in the
+    /// footer instead of opening an empty panel.
+    fn open_profile_load(&mut self) {
+        if self.profiles.is_empty() {
+            self.warning = Some("nothing saved yet — `s` saves the working profile".to_owned());
+            return;
+        }
+        self.overlay = Overlay::ProfileLoad { sel: 0 };
+    }
+
+    /// Keys of the load dialog: `↑`/`↓` choose, `enter` applies,
+    /// `esc` cancels.
+    pub(crate) fn on_profile_load_key(&mut self, key: KeyEvent) {
+        let mut sel = match std::mem::replace(&mut self.overlay, Overlay::None) {
+            Overlay::ProfileLoad { sel } => sel,
+            other => {
+                self.overlay = other;
+                return;
+            }
+        };
+        let last = self.profiles.len().saturating_sub(1);
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Up => sel = sel.saturating_sub(1),
+            KeyCode::Down => sel = (sel + 1).min(last),
+            KeyCode::Enter => {
+                self.apply_profile(sel);
+                return;
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::ProfileLoad { sel };
+    }
+
+    /// Make saved profile `at` the working state: its set gates (a
+    /// deleted set falls back to `default`, said out loud), its rows
+    /// and filters commit straight through — the draft follows so the
+    /// page shows exactly what was loaded (round 2 M8).
+    fn apply_profile(&mut self, at: usize) {
+        let Some(p) = self.profiles.get(at).cloned() else {
+            return;
+        };
+        if p.set != TextSets::DEFAULT && self.sets.find(&p.set).is_none() {
+            self.warning = Some(format!(
+                "`{}` asked for the deleted set `{}` — the pool is open again",
+                p.name, p.set
+            ));
+            TextSets::DEFAULT.clone_into(&mut self.sets.active);
+        } else {
+            self.sets.active.clone_from(&p.set);
+        }
+        self.sync_gate();
+        self.rows = p.rows;
+        self.draft.rows = p.rows;
+        self.draft.sources = p.filters;
+        self.prune_draft_chips();
+        self.commit_sources();
+        self.profile_name = Some(p.name);
+        self.draft.row = Draft::SET;
+        self.draft.chip = 0;
+        self.draft.edit = false;
     }
 
     /// `space` on a tree part: the whole subtree in, or out. `default`

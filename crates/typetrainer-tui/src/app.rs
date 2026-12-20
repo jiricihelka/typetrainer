@@ -31,8 +31,10 @@ mod texts;
 pub use config::{ConfigNav, ConfigPage, SetCol};
 pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
-/// Which modal panel (if any) is on top of the current screen.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// Which modal panel (if any) is on top of the current screen. Carries
+/// the save/load dialogs' state (round 2 M8), so it is `Clone` but no
+/// longer `Copy`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Overlay {
     /// No panel open.
     #[default]
@@ -41,6 +43,21 @@ pub enum Overlay {
     /// run's own keys over the typing screen, clock paused until the
     /// first keystroke after it closes.
     Quick,
+    /// The Recommender page's `s` dialog (round 2 M8): name the working
+    /// profile. `enter` saves; while `confirm` is set the name already
+    /// exists and a second `enter` overwrites it.
+    ProfileSave {
+        /// The name being typed.
+        buf: String,
+        /// The name exists — `enter` again overwrites.
+        confirm: bool,
+    },
+    /// The Recommender page's `l` dialog (round 2 M8): the saved
+    /// profiles; `sel` is the list cursor.
+    ProfileLoad {
+        /// The row the list cursor rests on.
+        sel: usize,
+    },
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -567,46 +584,11 @@ impl Replay {
     }
 }
 
-/// Which half of the configuration overlay the keyboard is on: the gauge
-/// rows or the source chips. `Tab` walks between the two, mirroring the
-/// tab bar above.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum DraftPanel {
-    /// The five criteria gauges.
-    #[default]
-    Criteria,
-    /// The language and category chips selecting the pool.
-    Sources,
-}
-
-impl DraftPanel {
-    /// The panels, left to right in the overlay's mini tab row.
-    pub const PANELS: [Self; 2] = [Self::Criteria, Self::Sources];
-
-    /// The panel's word in the mini tab row.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Criteria => "criteria",
-            Self::Sources => "sources",
-        }
-    }
-
-    /// `Tab` / `Shift-Tab` inside the overlay: the next or previous panel.
-    #[must_use]
-    pub const fn shifted(self, forward: bool) -> Self {
-        let i = match self {
-            Self::Criteria => 0,
-            Self::Sources => 1,
-        };
-        Self::PANELS[(i + if forward { 1 } else { 0 }) % Self::PANELS.len()]
-    }
-}
-
-/// The chip universe of the sources panel, as [`App::source_chips`] builds
-/// it: tallied `(value, entry count)` with zero-count entries for selected
-/// values the corpus no longer holds. Owned so a panel draw or a key
-/// handler can hold it while it edits the draft.
+/// The chip universe of the Recommender page's filter rows, as
+/// [`App::source_chips`] builds them: tallied `(value, entry count)` with
+/// zero-count entries for selected values the active set no longer holds.
+/// Owned so a panel draw or a key handler can hold it while it edits the
+/// draft.
 #[derive(Debug, Default)]
 pub struct SourceChips {
     /// Language chips, busiest first.
@@ -616,27 +598,45 @@ pub struct SourceChips {
 }
 
 /// Editing state behind the configuration screen; committed on `Esc`.
-/// The screen tunes the **one working profile** — prose and code no
-/// longer score apart (plan `improved-config` round 2 M7) — and a commit
-/// writes [`Draft::rows`] back into [`App::rows`].
+/// The Recommender page is **one panel** (plan `improved-config` round 2
+/// M8): the active set, the five criteria, and the two chip filters that
+/// the set feeds — one cursor walks all eight rows top-down. A commit
+/// writes [`Draft::rows`] and [`Draft::sources`] back into the App.
 #[derive(Debug, Clone)]
 pub struct Draft {
     /// The five criteria, as drafted.
     pub rows: RowSet,
-    /// The language/category chips being toggled on the sources panel.
+    /// The language/category chips being toggled on the filter rows.
     pub sources: Sources,
-    /// Which half of the overlay the keys belong to.
-    pub panel: DraftPanel,
-    /// The cursor on the sources panel: an index into [`App::source_chips`]
-    /// flattened languages-first.
+    /// The chip cursor: an index into the chip row the cursor sits on —
+    /// [`App::source_chips`]' categories on [`Draft::TYPES`], its
+    /// languages on [`Draft::LANGS`].
     pub chip: usize,
-    /// Which row the cursor is on: the criteria in [`RowSet::rows`] order,
-    /// 0-based.
+    /// Which row the cursor is on across the whole panel, 0-based:
+    /// [`Draft::SET`], then the five criteria in [`RowSet::rows`] order,
+    /// then [`Draft::TYPES`] and [`Draft::LANGS`].
     pub row: usize,
     /// Whether the row under the cursor is *selected* — `enter` toggles it,
-    /// and only a selected row answers the arrows: `↑`/`↓` move its
+    /// and only a selected criterion answers the arrows: `↑`/`↓` move its
     /// relevance, `←`/`→` its slider. Unselected, the arrows walk the cursor.
     pub edit: bool,
+}
+
+impl Draft {
+    /// The panel's row count: set, five criteria, two chip filters.
+    pub const ROWS: usize = 8;
+    /// The row that names the active text set; `←`/`→` cycle it.
+    pub const SET: usize = 0;
+    /// The category chip row, fed by the active set's texts.
+    pub const TYPES: usize = 6;
+    /// The language chip row, fed by the set's texts the types let through.
+    pub const LANGS: usize = 7;
+
+    /// Whether the cursor is on one of the chip filter rows.
+    #[must_use]
+    pub const fn on_chips(&self) -> bool {
+        self.row >= Self::TYPES
+    }
 }
 
 /// One-line explanation of why the recommender chose the current trial
@@ -668,9 +668,10 @@ const CAPS_STREAK: u32 = 3;
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
-    /// The chosen pool (the committed half of what the sources panel
-    /// toggles): `filter`'s language and category lists always mirror it,
-    /// while the CLI's id-prefix lists stay untouched by the tab.
+    /// The chosen pool (the committed half of what the panel's type and
+    /// language filter rows toggle): `filter`'s language and category
+    /// lists always mirror it, while the CLI's id-prefix lists stay
+    /// untouched by the tab.
     pub sources: Sources,
     /// What the user wants the next pick to look like (the committed half
     /// of [`App::draft`]); the Recommender page edits a draft of it.
@@ -682,6 +683,10 @@ pub struct App {
     /// The named profiles read from disk, kept whole so a save never
     /// drops them; `s`/`l` dialogs (round 2 M8) edit the list.
     pub profiles: Vec<Profile>,
+    /// The name the working profile was last saved or loaded under;
+    /// `None` reads as *unsaved* in the headline. Every edit of the
+    /// working profile clears it (round 2 M8).
+    pub profile_name: Option<String>,
     pub mode: TrialMode,
     pub trial: Trial,
     pub session: Session,
@@ -824,6 +829,7 @@ impl App {
             rows,
             sets: TextSets::default(),
             profiles: Vec::new(),
+            profile_name: None,
             mode,
             trial,
             session,
@@ -834,7 +840,6 @@ impl App {
             draft: Draft {
                 rows,
                 sources,
-                panel: DraftPanel::default(),
                 chip: 0,
                 row: 0,
                 edit: false,
@@ -914,6 +919,8 @@ impl App {
                 Screen::Help => self.on_help_key(key.code),
             },
             Overlay::Quick => self.on_quick_key(key),
+            Overlay::ProfileSave { .. } => self.on_profile_save_key(key),
+            Overlay::ProfileLoad { .. } => self.on_profile_load_key(key),
         }
     }
 
@@ -1560,13 +1567,22 @@ impl App {
                     Vec::new()
                 }
             }
-            // The pages pushed over the tab's home, oldest first.
-            Screen::Config => self
-                .config_nav
-                .stack
-                .iter()
-                .map(|page| page.label().to_owned())
-                .collect(),
+            // The pages pushed over the tab's home, oldest first; an
+            // open save/load dialog floats above them all (round 2 M8).
+            Screen::Config => {
+                let mut items: Vec<String> = self
+                    .config_nav
+                    .stack
+                    .iter()
+                    .map(|page| page.label().to_owned())
+                    .collect();
+                match self.overlay {
+                    Overlay::ProfileSave { .. } => items.push("save".to_owned()),
+                    Overlay::ProfileLoad { .. } => items.push("load".to_owned()),
+                    _ => {}
+                }
+                items
+            }
             Screen::Texts => self.texts_escape_steps(),
             Screen::Stats => {
                 let mut out = self.stats_path();
@@ -2775,8 +2791,13 @@ impl App {
 
     /// Write the draft into the committed configuration (the working
     /// criteria and the pool selection) without touching the running
-    /// trial. The Recommender page's silent apply.
+    /// trial. The Recommender page's silent apply: any real edit leaves
+    /// the working profile no longer matching whatever was last saved,
+    /// so the name goes with it (round 2 M8).
     pub(crate) fn apply_draft(&mut self) {
+        if self.draft_changed() {
+            self.profile_name = None;
+        }
         self.rows = self.draft.rows;
         self.commit_sources();
     }

@@ -588,7 +588,7 @@ fn config_tab_shows_the_pages_and_the_focused_page() {
     );
     assert!(screen.contains("length"), "the page's gauges: {screen}");
     assert!(
-        screen.contains("length — the slice length the pick reaches for"),
+        screen.contains("set — the named subset the pool is cut through"),
         "the help window names the focused row:\n{screen}"
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
@@ -647,8 +647,8 @@ fn the_recommender_page_lists_the_five_criteria() {
     assert!(screen.contains("60 words"), "{screen}");
     assert!(screen.contains("nothing here excludes a text"), "{screen}");
     assert!(
-        screen.contains("▸ length"),
-        "cursor starts on the first criterion: {screen}"
+        screen.contains("▸ set"),
+        "cursor starts on the set row: {screen}"
     );
 }
 
@@ -678,17 +678,25 @@ fn reco_footer_and_help_follow_the_selection() {
     // The footer names the keys that work (owner request, 2026-12-17);
     // the help window under the body always names the row the cursor
     // rests on — and swaps to the edit keys once `enter` selects it
-    // (plan `improved-config`).
+    // (plan `improved-config`). Round 2 M8: the cursor opens on the set
+    // row, so the walk starts there.
     let mut app = app_fixture();
     app.on_key(KeyCode::Tab.into());
     let screen = render(&app);
-    assert!(screen.contains("[↑↓] row"), "{screen}");
-    assert!(screen.contains("[enter] select"), "{screen}");
+    assert!(screen.contains("[←→] cycle set"), "{screen}");
     assert!(screen.contains("[esc] apply · back"), "{screen}");
     assert!(screen.contains("[alt-↑↓] pages"), "{screen}");
     assert!(
-        screen.contains("length — the slice length the pick reaches for"),
+        screen.contains("set — the named subset the pool is cut through"),
         "the help window names the row under the cursor:\n{screen}"
+    );
+    app.on_key(KeyCode::Down.into()); // set row -> length row
+    let screen = render(&app);
+    assert!(screen.contains("[↑↓] row"), "{screen}");
+    assert!(screen.contains("[enter] select"), "{screen}");
+    assert!(
+        screen.contains("length — the slice length the pick reaches for"),
+        "{screen}"
     );
     app.on_key(KeyCode::Enter.into()); // select the length row
     let screen = render(&app);
@@ -1135,8 +1143,8 @@ fn config_screen_shows_the_weighted_criteria() {
         "the location bar names the tab and the page:\n{screen}"
     );
     assert!(
-        screen.contains("weakness preference · speed preference · offers every text"),
-        "the headline details the drafted criteria:\n{screen}"
+        screen.contains("profile unsaved · set default"),
+        "the headline names the working profile and its gate:\n{screen}"
     );
     assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
@@ -1172,36 +1180,61 @@ fn open_config(app: &mut App) {
     app.seed_draft();
 }
 
-#[test]
-fn the_page_opens_on_the_criteria_panel_and_names_both_panels() {
-    let mut app = app_fixture();
-    open_config(&mut app);
-    let screen = render(&app);
-    assert!(screen.contains("Recommender"), "{screen}");
-    assert!(screen.contains("criteria"), "mini tab row: {screen}");
-    assert!(screen.contains("sources"), "mini tab row: {screen}");
+/// Walk the Recommender panel's cursor from the set row down onto the
+/// *types* chip filter row (round 2 M8: the chips are panel rows).
+fn onto_types(app: &mut App) {
+    open_config(app);
+    for _ in 0..super::super::app::Draft::TYPES {
+        app.on_key(KeyCode::Down.into());
+    }
+}
+
+/// The one-panel's rows need a taller canvas than the old `render`
+/// default; the body gives way first on a short terminal.
+fn wide(app: &App) -> String {
+    lines(&buffer(app, 100, 30)).join("\n")
 }
 
 #[test]
-fn sources_panel_renders_chips_with_counts_and_the_pool_readout() {
-    let mut app = sources_app();
+fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
+    // Round 2 M8: the `p` walk is gone — set, criteria and the two chip
+    // rows are rows of the same panel and all show at once. The panel
+    // is taller now, so the fixture canvas grows with it.
+    let mut app = app_fixture();
     open_config(&mut app);
-    app.on_key(KeyCode::Char('p').into());
-    let screen = render(&app);
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(screen.contains("Recommender"), "{screen}");
+    assert!(
+        screen.contains("▸ set"),
+        "the gate row heads the panel: {screen}"
+    );
+    assert!(screen.contains("types"), "the type filter row: {screen}");
+    assert!(
+        screen.contains("languages"),
+        "the language filter row: {screen}"
+    );
+    assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
+}
+
+#[test]
+fn the_chip_rows_render_with_counts_and_the_pool_readout() {
+    let mut app = sources_app();
+    onto_types(&mut app);
+    let screen = wide(&app);
     assert!(
         screen.contains("which texts may be offered"),
         "panel title: {screen}"
     );
     assert!(
-        screen.contains("languages") && screen.contains("categories"),
-        "group headers: {screen}"
+        screen.contains("types") && screen.contains("languages"),
+        "row headers: {screen}"
     );
     assert!(screen.contains("en 2"), "tallied chip: {screen}");
     assert!(screen.contains("books 2"), "tallied chip: {screen}");
     assert!(screen.contains("2 of 2 texts"), "readout: {screen}");
     assert!(
-        screen.contains("▸ en"),
-        "cursor marks the first chip: {screen}"
+        screen.contains("▸ books 2"),
+        "cursor marks the first chip of the row: {screen}"
     );
     assert!(screen.contains("[space]"), "footer keys: {screen}");
     assert!(screen.contains("[a]"), "footer keys: {screen}");
@@ -1218,40 +1251,46 @@ fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
         rand::SeedableRng::seed_from_u64(7),
     )
     .expect("fixture");
-    open_config(&mut app);
-    app.on_key(KeyCode::Char('p').into());
-    app.on_key(KeyCode::Char(' ').into()); // `en` on: leaves its four texts
-    let screen = render(&app);
+    onto_types(&mut app);
+    app.on_key(KeyCode::Char(' ').into()); // `songs` on: leaves its three texts
+    let screen = wide(&app);
     assert!(
-        screen.contains("▸[en 4]"),
+        screen.contains("▸[songs 3]"),
         "lit chip under the cursor: {screen}"
     );
-    assert!(screen.contains("4 of 5 texts"), "readout: {screen}");
+    assert!(screen.contains("3 of 5 texts"), "readout: {screen}");
     assert!(
-        screen.contains("empty group offers all"),
+        screen.contains("empty row offers all"),
         "the escape hatch is named on screen: {screen}"
     );
 }
 
 #[test]
-fn the_config_tab_legend_names_the_panel_walk() {
+fn the_config_tab_footer_names_the_profile_keys() {
+    // Round 2 M8: `p` walked panels; the one panel answers `s`/`l`,
+    // which save and load the working profile.
     let mut app = app_fixture();
     open_config(&mut app);
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
-        screen.contains("[p] sources"),
-        "the panel walk is `p` now that `Tab` walks the tab bar: {screen}"
+        screen.contains("[s] save") && screen.contains("[l] load"),
+        "the profile keys sit in the footer: {screen}"
     );
+    assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
 }
 
 #[test]
-fn the_manual_covers_the_sources_panel() {
+fn the_manual_covers_the_single_panel() {
     let mut app = app_fixture();
     app.screen = Screen::Help;
     let screen = lines(&buffer(&app, 100, 32)).join("\n");
     assert!(
-        screen.contains("p → sources · arrows chip · space toggle · a all"),
+        screen.contains("types & languages chips follow the set"),
         "the in-app manual is the only user documentation: {screen}"
+    );
+    assert!(
+        screen.contains("s saves the working profile · l loads one back"),
+        "{screen}"
     );
 }
 
@@ -1284,9 +1323,10 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
 }
 
 #[test]
-fn the_recommender_headline_summarises_the_draft() {
-    // Round 2 M7: the page tunes the one working profile, so the headline
-    // reads as its summary plus the gate's pool — no kinds, no window row.
+fn the_recommender_headline_names_the_profile_and_its_set() {
+    // Round 2 M8: the page works on a named profile — the headline says
+    // which one and which set gates it. A save names it; an edit after
+    // that makes it unsaved again.
     let mut app = app_fixture();
     app.on_key(KeyCode::Tab.into());
     let screen = buffer(&app, 100, 30)
@@ -1296,10 +1336,10 @@ fn the_recommender_headline_summarises_the_draft() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("weakness preference · speed preference · offers every text"),
-        "the headline reads the default rows:\n{screen}"
+        screen.contains("profile unsaved · set default"),
+        "a fresh start is an unsaved profile on the open pool:\n{screen}"
     );
-    app.draft.rows.length.weight = Weight::Requirement;
+    app.profile_name = Some("focus".to_owned());
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -1307,10 +1347,99 @@ fn the_recommender_headline_summarises_the_draft() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("length requirement"),
-        "the draft is what the headline details:\n{screen}"
+        screen.contains("profile focus · set default"),
+        "a loaded or saved profile is named:\n{screen}"
     );
-    assert!(!screen.contains("profile ·"), "`k` is gone: {screen}");
+    // An edit, committed on the way out, costs the saved name.
+    app.on_key(KeyCode::Down.into()); // set row -> length row
+    app.on_key(KeyCode::Enter.into()); // select: off -> preference
+    app.on_key(KeyCode::Esc.into()); // apply and leave
+    assert_eq!(app.profile_name, None, "the edit left the saved name");
+    app.on_key(KeyCode::Tab.into()); // back onto the page
+    let screen = buffer(&app, 100, 30)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(
+        screen.contains("profile unsaved · set default"),
+        "the headline reads the edit back as unsaved:\n{screen}"
+    );
+}
+
+/// A saved profile standing in for the dialog tests.
+fn saved_profile(name: &str, set: &str) -> typetrainer_core::select::Profile {
+    typetrainer_core::select::Profile {
+        name: name.to_owned(),
+        set: set.to_owned(),
+        rows: typetrainer_core::select::RowSet::default(),
+        filters: typetrainer_core::select::Sources::default(),
+    }
+}
+
+#[test]
+fn the_save_dialog_shows_the_name_and_the_overwrite_question() {
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('s').into());
+    let screen = render(&app);
+    assert!(screen.contains("save profile"), "dialog title: {screen}");
+    assert!(screen.contains("name:"), "the typed field: {screen}");
+    assert!(
+        screen.contains("[enter] save"),
+        "the footer follows: {screen}"
+    );
+    for c in "deep".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("deep_"),
+        "the name rides the field: {screen}"
+    );
+    // A taken name asks once before overwriting.
+    app.profiles.push(saved_profile("deep", "default"));
+    app.on_key(KeyCode::Enter.into());
+    assert!(matches!(app.overlay, Overlay::ProfileSave { .. }));
+    let screen = render(&app);
+    assert!(
+        screen.contains("is saved already") && screen.contains("enter overwrites"),
+        "the overwrite question: {screen}"
+    );
+}
+
+#[test]
+fn the_load_dialog_lists_the_saved_profiles_with_their_gates() {
+    let mut app = app_fixture();
+    app.profiles.push(saved_profile("deep", "winter"));
+    app.profiles.push(saved_profile("light", "default"));
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('l').into());
+    let screen = render(&app);
+    assert!(screen.contains("load profile"), "dialog title: {screen}");
+    assert!(
+        screen.contains("▸ deep"),
+        "cursor on the first row: {screen}"
+    );
+    assert!(
+        screen.contains("· set winter"),
+        "each row names its gate: {screen}"
+    );
+    assert!(
+        screen.contains("light"),
+        "every profile is listed: {screen}"
+    );
+    assert!(
+        screen.contains("[enter] load"),
+        "the footer follows: {screen}"
+    );
+    app.on_key(KeyCode::Down.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ light"),
+        "the list cursor walks: {screen}"
+    );
 }
 
 #[test]

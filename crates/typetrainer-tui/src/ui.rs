@@ -33,8 +33,8 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
-    App, ConfigPage, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
-    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
+    App, ConfigPage, Draft, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
+    SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -73,6 +73,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
     if app.overlay == Overlay::Quick {
         draw_quick(frame, app, body);
+    }
+    match &app.overlay {
+        Overlay::ProfileSave { .. } => draw_profile_save(frame, app, body),
+        Overlay::ProfileLoad { .. } => draw_profile_load(frame, app, body),
+        _ => {}
     }
     frame.render_widget(footer(app, foot), foot);
     frame.render_widget(tab_bar(app, bar), bar);
@@ -141,28 +146,26 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             }
         }
         ConfigPage::Recommender => {
-            if app.draft.panel == DraftPanel::Sources {
-                hint("↑↓←→", "chip");
+            if app.draft.on_chips() {
+                hint("←→", "chip");
                 hint("space", "toggle");
                 hint("a", "all");
-                hint("p", "criteria");
+            } else if app.draft.row == Draft::SET {
+                hint("←→", "cycle set");
             } else if app.draft.edit {
                 hint("enter", "deselect");
-                if (0..=1).contains(&app.draft.row) {
-                    hint("↑↓", "relevance");
-                }
+                hint("↑↓", "relevance");
                 match app.draft.row {
-                    0 => hint("←→", "words"),
-                    1 => hint("←→", "ch/word"),
-                    2..=4 => hint("↑↓", "relevance"),
+                    1 => hint("←→", "words"),
+                    2 => hint("←→", "ch/word"),
                     _ => {}
                 }
-                hint("p", "sources");
             } else {
                 hint("↑↓", "row");
                 hint("enter", "select");
-                hint("p", "sources");
             }
+            hint("s", "save");
+            hint("l", "load");
         }
     }
     hint("alt-↑↓", "pages");
@@ -241,7 +244,19 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         left.push(Span::styled(format!(" {what}"), th.muted()));
     };
     let done = app.session.is_finished();
-    match (app.overlay, app.screen) {
+    match (&app.overlay, app.screen) {
+        // An open profile dialog owns the keyboard, so the footer
+        // names its keys (round 2 M8).
+        (Overlay::ProfileSave { .. }, _) => {
+            hint("type", "the name");
+            hint("enter", "save");
+            hint("esc", "cancel");
+        }
+        (Overlay::ProfileLoad { .. }, _) => {
+            hint("↑↓", "choose");
+            hint("enter", "load");
+            hint("esc", "cancel");
+        }
         // The quick menu owns the keyboard, so the footer names its keys.
         (Overlay::Quick, _) => {
             hint("esc", "type on");
@@ -567,7 +582,7 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
     // The page's name is the headline's; the panel keeps only the quiet
     // note of what its body is for.
     let note = match app.config_nav.top() {
-        ConfigPage::Recommender => if app.draft.panel == DraftPanel::Sources {
+        ConfigPage::Recommender => if app.draft.on_chips() {
             " which texts may be offered "
         } else {
             " nothing here excludes a text "
@@ -605,18 +620,17 @@ fn gate_pool(app: &App) -> String {
 /// location top bar as every other tab"). The shape of [`texts_headline`].
 fn config_headline(app: &App) -> Paragraph<'static> {
     let dim = app.theme.muted();
-    let pool = gate_pool(app);
     let detail = match app.config_nav.top() {
-        ConfigPage::Recommender => {
-            let summary = app.draft.rows.summary();
-            let summary = if summary.is_empty() {
-                "history only"
-            } else {
-                &summary
-            };
-            format!(" {summary} · offers {pool} ")
-        }
+        // Round 2 M8: the page works on a named profile — the headline
+        // says which, and which set it gates; `unsaved` reads for a
+        // working state never saved, or edited since its last save.
+        ConfigPage::Recommender => format!(
+            " profile {} · set {} ",
+            app.profile_name.as_deref().unwrap_or("unsaved"),
+            app.sets.active,
+        ),
         ConfigPage::TextSets => {
+            let pool = gate_pool(app);
             let sets = app.set_rows().len();
             let plural = if sets == 1 { "" } else { "s" };
             format!(" {sets} set{plural} · offers {pool} ")
@@ -738,13 +752,7 @@ fn config_help_panel(app: &App) -> Paragraph<'static> {
 fn config_body_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
     match app.config_nav.top() {
         ConfigPage::TextSets => sets_lines(app, width, height),
-        ConfigPage::Recommender => {
-            if app.draft.panel == DraftPanel::Sources {
-                sources_lines(app, width)
-            } else {
-                reco_lines(app)
-            }
-        }
+        ConfigPage::Recommender => reco_lines(app, width),
     }
 }
 
@@ -931,6 +939,88 @@ fn quick_panel(app: &App) -> Paragraph<'static> {
         )),
     ])
     .block(panel(app).title(" menu — esc or enter to type on "))
+}
+
+/// The `s` dialog (round 2 M8): the typed name, the overwrite question
+/// when the name is taken, and the keys. Saving takes the panel exactly
+/// as shown — the working profile with its set, sliders and filters.
+fn draw_profile_save(frame: &mut Frame, app: &App, area: Rect) {
+    let th = &app.theme;
+    let (buf, confirm) = match &app.overlay {
+        Overlay::ProfileSave { buf, confirm } => (buf.clone(), *confirm),
+        _ => return,
+    };
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(" name: ", th.muted()),
+            Span::styled(format!("{buf}_"), th.value().add_modifier(Modifier::BOLD)),
+        ]),
+        Line::from(""),
+    ];
+    if confirm {
+        lines.push(Line::from(Span::styled(
+            format!(" `{buf}` is saved already — enter overwrites it"),
+            th.warn(),
+        )));
+    }
+    lines.push(Line::from(Span::styled(
+        " enter saves set · sliders · filters · esc cancels",
+        th.muted(),
+    )));
+    let height = u16::try_from(lines.len()).unwrap_or(6).saturating_add(2);
+    let rect = centered_rect(56, height.min(area.height), area);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(app).title(" save profile ")),
+        rect,
+    );
+}
+
+/// The `l` dialog (round 2 M8): every saved profile with the set it
+/// gates; `↑`/`↓` choose, `enter` applies. The list windows like every
+/// other list when the profiles outnumber the panel.
+fn draw_profile_load(frame: &mut Frame, app: &App, area: Rect) {
+    let th = &app.theme;
+    let sel = match &app.overlay {
+        Overlay::ProfileLoad { sel } => *sel,
+        _ => return,
+    };
+    let room = area.height.saturating_sub(6);
+    let (first, shown) = list_window(app.profiles.len(), room, sel);
+    let mut lines: Vec<Line<'static>> = app.profiles[first..first + shown]
+        .iter()
+        .enumerate()
+        .map(|(n, p)| {
+            let on = first + n == sel;
+            let name = if on {
+                th.value().add_modifier(Modifier::BOLD)
+            } else {
+                th.text()
+            };
+            Line::from(vec![
+                Span::styled(if on { "▸" } else { " " }, th.accent()),
+                Span::styled(format!(" {}", p.name), name),
+                Span::styled(format!(" · set {}", p.set), th.muted()),
+            ])
+        })
+        .collect();
+    if first + shown < app.profiles.len() {
+        lines.push(Line::from(Span::styled(
+            format!("   … {} more", app.profiles.len() - first - shown),
+            th.faint(),
+        )));
+    }
+    lines.push(Line::from(Span::styled(
+        " ↑↓ choose · enter loads · esc cancels",
+        th.muted(),
+    )));
+    let height = u16::try_from(lines.len()).unwrap_or(4).saturating_add(2);
+    let rect = centered_rect(56, height.min(area.height), area);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(app).title(" load profile ")),
+        rect,
+    );
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -2892,12 +2982,15 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The Recommender page's criteria body: the five weighted gauges.
-/// Nothing here excludes a text — a weight only decides how much that
-/// criterion pulls the next pick towards its slider, and the length
-/// row's target is also what the run is cut to (round 2 M7).
+/// The Recommender page's body, **one panel** (round 2 M8): the set row,
+/// the five weighted gauges, and the two chip filter rows the set feeds —
+/// one cursor walks all eight. The gauges never exclude a text: a weight
+/// only decides how much that criterion pulls the next pick towards its
+/// slider, and the length row's target is also what the run is cut to.
+/// The chips do exclude: they filter within what the active set admits,
+/// and an empty row offers all.
 ///
-/// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
+/// Each gauge reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
 /// are the four relevance segments (`off` empty, `requirement` full). `▸`
 /// is the cursor; `enter` selects the row it is on, which underlines it —
@@ -2905,12 +2998,23 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
 /// keys that edit it. Every value is *also* a word or a number, so the row
 /// survives a terminal without the block glyphs, and the `▸` carries focus
 /// without relying on colour.
-fn reco_lines(app: &App) -> Vec<Line<'static>> {
+fn reco_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     let th = &app.theme;
     let d = &app.draft;
-    // The page's own mini tab row: the keys follow the panel it marks,
-    // `p` walks criteria ⇄ sources (the tab bar owns `Tab`).
-    let mut lines = vec![panel_tabs(DraftPanel::Criteria, th)];
+    let mut lines = Vec::new();
+    // The gate row: the named subset the pool is cut through right now;
+    // `←`/`→` cycle every set.
+    lines.push(gauge_line(
+        RowCursor {
+            focused: d.row == Draft::SET,
+            selected: false,
+        },
+        "set",
+        None,
+        &app.sets.active,
+        None,
+        th,
+    ));
     for (i, (name, dial)) in d.rows.rows().into_iter().enumerate() {
         let (target, value) = match i {
             0 => (
@@ -2925,7 +3029,7 @@ fn reco_lines(app: &App) -> Vec<Line<'static>> {
         };
         lines.push(gauge_line(
             RowCursor {
-                focused: d.row == i,
+                focused: d.row == i + 1,
                 selected: d.edit,
             },
             name,
@@ -2935,56 +3039,22 @@ fn reco_lines(app: &App) -> Vec<Line<'static>> {
             th,
         ));
     }
-    lines
-}
-/// The Recommender page's mini tab row: the panel the keys are on is
-/// marked and bold; `p` walks the two. The row is identical on both
-/// panels so the half you are on reads the same from the other.
-fn panel_tabs(active: DraftPanel, th: &Theme) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
-    for panel in DraftPanel::PANELS {
-        let on = panel == active;
-        let style = if on {
-            th.value().add_modifier(Modifier::BOLD)
-        } else {
-            th.faint()
-        };
-        spans.push(Span::styled(if on { "▸" } else { " " }, th.accent()));
-        spans.push(Span::styled(panel.label(), style));
-        spans.push(Span::raw("  "));
-    }
-    Line::from(spans)
-}
-
-/// Everything the sources board shows, so the renderer and the height
-/// computation ([`config_layout`]) agree on one builder; `width` is the
-/// body's inner width the chip rows flow into.
-fn sources_lines(app: &App, width: usize) -> Vec<Line<'static>> {
-    let th = &app.theme;
-    let d = &app.draft;
+    // The filter rows: chips only over what the active set offers; the
+    // languages count only the texts the types row lets through.
     let chips = app.source_chips();
-    let total = chips.languages.len() + chips.categories.len();
-    let cursor = if total == 0 { 0 } else { d.chip % total };
-    let mut lines = vec![panel_tabs(DraftPanel::Sources, th)];
-    let lang_cursor = if cursor < chips.languages.len() {
-        Some(cursor)
-    } else {
-        None
-    };
-    lines.push(Line::from(Span::styled(" languages", th.muted())));
-    lines.extend(chip_rows(
-        &chips.languages,
-        &d.sources.languages,
-        lang_cursor,
-        width,
-        th,
-    ));
-    let cat_cursor = cursor.checked_sub(chips.languages.len());
-    lines.push(Line::from(Span::styled(" categories", th.muted())));
+    lines.push(chip_header(d.row == Draft::TYPES, "types", th));
     lines.extend(chip_rows(
         &chips.categories,
         &d.sources.categories,
-        cat_cursor,
+        chip_cursor(d, Draft::TYPES, chips.categories.len()),
+        width,
+        th,
+    ));
+    lines.push(chip_header(d.row == Draft::LANGS, "languages", th));
+    lines.extend(chip_rows(
+        &chips.languages,
+        &d.sources.languages,
+        chip_cursor(d, Draft::LANGS, chips.languages.len()),
         width,
         th,
     ));
@@ -2996,9 +3066,24 @@ fn sources_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     };
     lines.push(Line::from(vec![
         Span::styled(format!(" {offered} of {total} texts"), count),
-        Span::styled("   an empty group offers all", th.muted()),
+        Span::styled("   an empty row offers all", th.muted()),
     ]));
     lines
+}
+
+/// The chip cursor of one filter row: shown only while the panel cursor
+/// sits on that row, wrapped onto the row's length.
+fn chip_cursor(d: &Draft, row: usize, len: usize) -> Option<usize> {
+    (d.row == row && len > 0).then(|| d.chip % len)
+}
+
+/// A chip row's heading: `▸` when the panel cursor rests on the row, so
+/// the arrows read as "step chips" rather than "walk rows".
+fn chip_header(focused: bool, name: &str, th: &Theme) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(if focused { "▸" } else { " " }, th.accent()),
+        Span::styled(format!(" {name}"), th.muted()),
+    ])
 }
 
 /// One chip group flowed into rows `width` columns wide: `[en 62]` for
@@ -3188,7 +3273,9 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("esc pops one page · from the first page it applies and types on"),
         note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
-        note("recommender: p → sources · arrows chip · space toggle · a all"),
+        note("recommender: ←→ on the set row cycles every text set"),
+        note("recommender: types & languages chips follow the set · space toggles · a all"),
+        note("recommender: s saves the working profile · l loads one back"),
         note("sets: n new · r rename · d delete · a gates the pool with the set"),
         note("  → the tree · space selects whole parts · t opens a part on Texts"),
         note("  default is every text together — browsable, never editable"),
