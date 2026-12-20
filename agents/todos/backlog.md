@@ -97,13 +97,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
   prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
   type-the-name).
-- [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
+- [x] `feat/named-slices` — metadata slice trees: the autoslicer may only
   offer named nodes (+ contiguous sibling joins), the stats text page splits
   by the named slices with partial (in-slice) wpm/acc, all 108 corpus texts
-  ship authored trees — M1–M9 done on the branch (M9 = aggressive
-  re-slice pass: >50-word leaves split into ≥20-word parts), awaiting
-  owner review + merge; plan: `plans/named-slices.md`
-- [ ] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
+  ship authored trees — M1–M9 done (M9 = aggressive re-slice pass: >50-word
+  leaves split into ≥20-word parts); merged 2026-12-20 (PR #5);
+  log: `notes/named-slices.md`
+- [x] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
   the Texts explorer tab: corpus tree sidebar, text page with meta card +
   slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
   Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 + the owner's
@@ -112,8 +112,14 @@ Format: `- [ ] item` — check off when done, add date when finished.
   autoscrolls to the highlighted slice, crosslink escapes in one press;
   tape `17-texts`, help-screen
   section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
-  gate), awaiting owner review + merge with
-  named-slices; plan: `plans/texts-tab.md`
+  gate); merged 2026-12-20 with named-slices (PR #5); log:
+  `notes/texts-tab.md`
+- [ ] `improved-config` (ACTIVE 2026-12-20, branch `feat/improved-config`
+  off main) — config tab as pages (Recommender replaces the `f` overlay,
+  Text sets = named corpus subsets gating the recommender) with a
+  focused-option help window; Practice `Esc` popup for the run leftovers;
+  escape strip replacing the crumb mirror; M1–M4 planned, owner reviewing
+  the plan; plan: `plans/improved-config.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
