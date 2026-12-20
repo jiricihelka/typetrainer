@@ -40,6 +40,11 @@ pub struct ExplorerNav {
     /// language, text. The text level's row only matters while the
     /// explorer (not a page) lists the texts themselves.
     pub sel: [usize; 4],
+    /// The explorer previews the text its cursor rests on (owner,
+    /// `texts-tab` review): which text, and how far its preview is
+    /// scrolled by hand — a row the cursor moved on from previews from
+    /// its top again.
+    pub preview: Option<(String, u16)>,
 }
 
 /// One Texts sidebar row: a step into the corpus directory tree, or a
@@ -98,9 +103,7 @@ impl App {
         self.screen = Screen::Texts;
         // The slice the run typed should head the preview it crossed
         // over to read.
-        if let Some((start, _)) = slice {
-            self.texts_focus(start);
-        }
+        self.texts_follow();
     }
 
     /// Steer the explorer to a text's place in the corpus: descend to
@@ -142,6 +145,36 @@ impl App {
             Layer::TextsPage { id, entry, .. } => Some((id, *entry)),
             _ => None,
         })
+    }
+
+    /// What the right column previews: the open page shows its text
+    /// with the focused row, the slice map and the scroll — and since
+    /// the owner's review (plan `texts-tab`) the explorer previews
+    /// whatever **text its cursor rests on**, plain and from its top,
+    /// so a selection needs no `Enter` to be readable. `None` on a
+    /// directory row, where the placeholder note shows instead.
+    #[must_use]
+    pub fn texts_preview(&self) -> Option<(String, usize, u16, SliceMap)> {
+        if let Some(Layer::TextsPage {
+            id,
+            entry,
+            scroll,
+            map,
+        }) = self.nav.last()
+        {
+            return Some((id.clone(), *entry, *scroll, *map));
+        }
+        let id = match self.texts_rows().get(self.texts_selected()) {
+            Some((TextsRow::Text(id), _)) => id.clone(),
+            _ => return None,
+        };
+        let scroll = self
+            .explore
+            .preview
+            .as_ref()
+            .filter(|(at, _)| *at == id)
+            .map_or(0, |(_, scroll)| *scroll);
+        Some((id, 0, scroll, SliceMap::Off))
     }
 
     /// How deep the explorer has descended: `0` lists the sources, `1`
@@ -273,7 +306,10 @@ impl App {
     }
 
     /// Move the highlighted Texts row — onto the page's own row while
-    /// one is open, onto the descended level's remembered row otherwise.
+    /// one is open, onto the descended level's remembered row otherwise
+    /// — and let the preview follow it ([`App::texts_follow`], owner:
+    /// "scrolling through the parts, the preview should autoscroll so
+    /// the selected slice is always in focus").
     fn set_texts_selected(&mut self, row: usize) {
         if let Some(Layer::TextsPage { entry, .. }) = self.nav.last_mut() {
             *entry = row;
@@ -281,6 +317,7 @@ impl App {
             let level = self.texts_level();
             self.explore.sel[level] = row;
         }
+        self.texts_follow();
     }
 
     /// `Alt+↑/↓` (and `PgUp/PgDn`, `Home/End`): move the highlighted
@@ -328,30 +365,33 @@ impl App {
                     });
                 }
             }
-            // The page's own rows: `set` above moved the focus (the
-            // highlight and location follow), and a slice also scrolls
-            // its first line to the top of the preview.
-            TextsRow::Slice(start, _) => self.texts_focus(start),
+            // The page's own rows: `set` above moved the focus — the
+            // highlight, the location and the preview's scroll all
+            // follow the row it names (`texts_follow`).
+            TextsRow::Slice(..) => {}
         }
     }
 
-    /// Scroll the open page's preview so the char at `start` heads the
-    /// reading pane — `Enter` on a slice row. The wrap is the
-    /// renderer's own (`viewer_row_of`) at the last frame's geometry,
-    /// so the line named is the line shown; before the first frame
-    /// there is no geometry to ask and the scroll simply stays.
-    fn texts_focus(&mut self, start: usize) {
+    /// Make the preview show what the cursor rests on (owner, plan
+    /// `texts-tab` review): a slice row scrolls its first line to the
+    /// top of the reading pane, the text's own row and an explorer
+    /// selection go back to the top — the selection is *always in
+    /// focus*, keys or clicks alike. The wrap is the renderer's own
+    /// (`viewer_row_of`) at the last frame's geometry, so the line
+    /// named is the line shown; before the first frame there is no
+    /// geometry to ask and the scroll simply stays.
+    fn texts_follow(&mut self) {
+        let Some((id, entry, _, map)) = self.texts_preview() else {
+            return;
+        };
         let rect = crate::ui::texts_preview_rect(self.viewport);
         if rect.width < 3 || rect.height < 3 {
             return;
         }
-        let Some(Layer::TextsPage { id, entry, map, .. }) = self.nav.last().cloned() else {
-            return;
-        };
-        let slice = self.texts_slice(&id, entry);
         let Some(found) = self.corpus.find(&id) else {
             return;
         };
+        let slice = self.texts_slice(&id, entry);
         let width = usize::from(rect.width.saturating_sub(2)).max(1);
         let target = crate::ui::viewer_row_of(
             &found.text,
@@ -360,10 +400,12 @@ impl App {
             map,
             width,
             &self.theme,
-            start,
+            slice.unwrap_or_default().0,
         );
         if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
             *scroll = target;
+        } else {
+            self.explore.preview = Some((id, target));
         }
     }
 
@@ -404,11 +446,10 @@ impl App {
     }
 
     /// The Texts tab's keyboard. `Alt` chords always steer the sidebar
-    /// (like Stats); plain arrows scroll the page's preview, and on the
-    /// explorer levels they do nothing — there is nothing to scroll.
-    /// `Enter`/`o` open the highlighted row, `Esc` steps back, `s`
-    /// cycles the preview's slice map, and the shell keys (`Tab`, `?`,
-    /// `q`) work everywhere.
+    /// (like Stats); plain arrows scroll whatever preview shows — the
+    /// open page or the text the explorer's cursor rests on. `Enter`/`o`
+    /// open the highlighted row, `Esc` steps back, `s` cycles a page's
+    /// slice map, and the shell keys (`Tab`, `?`, `q`) work everywhere.
     pub(crate) fn on_texts_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::ALT) {
             self.on_texts_alt(key.code);
@@ -417,22 +458,29 @@ impl App {
         if self.shell_keys(key.code) {
             return;
         }
-        let on_page = matches!(self.nav.last(), Some(Layer::TextsPage { .. }));
-        let marker = match self.nav.last() {
-            Some(Layer::Link { from }) => Some(*from),
-            _ => None,
-        };
         match key.code {
             KeyCode::Esc => {
-                if on_page {
-                    self.texts_back();
-                } else if let Some(from) = marker {
-                    // A crosslink escapes as a unit (plan `texts-tab`):
-                    // once its page is closed, the marker at this tab's
-                    // root is the way out — the tab *Go to* came from,
-                    // its own stack still on top of it. `Alt+←` remains
-                    // the one-directory-at-a-time walk.
-                    self.nav.pop();
+                // A crosslink escapes as one unit (owner, plan
+                // `texts-tab` review): the page sits directly above the
+                // marker, and the explorer under both was never walked
+                // to — the jump only *placed* it — so one `Esc` closes
+                // the page and pops the marker together, back on the
+                // tab the jump came from. A page opened by browsing
+                // still closes onto the explorer one layer at a time,
+                // and `Alt+←` stays the walk one directory at a time
+                // even above a marker.
+                let linked = match self.nav.as_slice() {
+                    [.., Layer::Link { from }, Layer::TextsPage { .. }]
+                    | [.., Layer::Link { from }] => Some(*from),
+                    _ => None,
+                };
+                if let Some(from) = linked {
+                    while matches!(
+                        self.nav.last(),
+                        Some(Layer::TextsPage { .. } | Layer::Link { .. })
+                    ) {
+                        self.nav.pop();
+                    }
                     self.session.pause();
                     self.screen = from;
                 } else if !self.texts_back() {
@@ -443,7 +491,7 @@ impl App {
                 let row = self.texts_selected();
                 self.texts_open_row(row);
             }
-            _ if on_page => self.on_preview_key(key.code),
+            _ if self.texts_preview().is_some() => self.on_preview_key(key.code),
             _ => {}
         }
     }
@@ -473,9 +521,12 @@ impl App {
         }
     }
 
-    /// The preview reader, live while a page is open: `↑/↓` and
-    /// `PgUp/PgDn` scroll (the renderer clamps to the wrapped text),
-    /// `Home/End` jump, `s` cycles the slice map over it.
+    /// The preview reader, live wherever a preview shows — an open page
+    /// or the explorer's selected text: `↑/↓` and `PgUp/PgDn` scroll
+    /// (the renderer clamps to the wrapped text), `Home/End` jump, `s`
+    /// cycles the slice map over a page (the explorer's peek stays
+    /// plain) and re-focuses the selected row under the rows the map
+    /// adds or takes away.
     fn on_preview_key(&mut self, code: KeyCode) {
         if code == KeyCode::Char('s') {
             let has_tree = self
@@ -488,19 +539,27 @@ impl App {
                 .is_some_and(|id| self.tree_of(&id).is_some());
             if has_tree && let Some(Layer::TextsPage { map, .. }) = self.nav.last_mut() {
                 *map = map.next();
+                self.texts_follow();
             }
             return;
         }
         if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
-            match code {
-                KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
-                KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
-                KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
-                KeyCode::PageDown => *scroll = scroll.saturating_add(10),
-                KeyCode::Home => *scroll = 0,
-                KeyCode::End => *scroll = u16::MAX,
-                _ => {}
+            if let Some(next) = preview_scroll_for(code, *scroll) {
+                *scroll = next;
             }
+            return;
+        }
+        let Some((id, ..)) = self.texts_preview() else {
+            return;
+        };
+        let current = self
+            .explore
+            .preview
+            .as_ref()
+            .filter(|(at, _)| *at == id)
+            .map_or(0, |(_, scroll)| *scroll);
+        if let Some(next) = preview_scroll_for(code, current) {
+            self.explore.preview = Some((id, next));
         }
     }
 
@@ -586,6 +645,20 @@ impl App {
         out.dedup();
         out
     }
+}
+
+/// The scroll one preview key asks for, `None` when the code is not a
+/// scroll key.
+fn preview_scroll_for(code: KeyCode, current: u16) -> Option<u16> {
+    Some(match code {
+        KeyCode::Up | KeyCode::Char('k') => current.saturating_sub(1),
+        KeyCode::Down | KeyCode::Char('j') => current.saturating_add(1),
+        KeyCode::PageUp => current.saturating_sub(10),
+        KeyCode::PageDown => current.saturating_add(10),
+        KeyCode::Home => 0,
+        KeyCode::End => u16::MAX,
+        _ => return None,
+    })
 }
 
 /// Depth-first flatten for the page rows: every node in document order,

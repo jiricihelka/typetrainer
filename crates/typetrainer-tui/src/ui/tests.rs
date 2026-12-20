@@ -2600,6 +2600,52 @@ fn texts_tab_renders_tree_location_and_preview() {
     );
 }
 
+/// The explorer previews the text its cursor rests on (owner's
+/// `texts-tab` review): the meta card and the reading pane show it
+/// without `Enter` — and the footer teaches the scroll it gained.
+#[test]
+fn the_texts_explorer_previews_the_selected_text() {
+    let corpus = crate::app::tests::corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(8),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    for _ in 0..3 {
+        app.on_key(KeyEvent::from(KeyCode::Enter)); // Built in ▸ books ▸ en
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("preview · t"),
+        "the selection alone opens the preview: {screen}"
+    );
+    assert!(
+        screen.contains("aa bb"),
+        "the peek reads the text: {screen}"
+    );
+    assert!(
+        screen.contains("[↑/↓] scroll"),
+        "the footer teaches the scroll over a peek: {screen}"
+    );
+    assert!(
+        !screen.contains("the corpus — alt+↑/↓"),
+        "the way-in note only owns the column without a selection: {screen}"
+    );
+    // A directory row gives the note back.
+    app.on_key(alt_key(KeyCode::Left));
+    let screen = render(&app);
+    assert!(
+        screen.contains("the corpus — alt+↑/↓"),
+        "the language row has nothing to preview: {screen}"
+    );
+}
+
 /// The Texts tab's cheap mouse (plan `texts-tab`): the tree opens the
 /// row clicked, the crumb strip steps back to the crumb clicked.
 #[test]

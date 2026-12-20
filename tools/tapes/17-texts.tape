@@ -63,14 +63,16 @@ Enter
 Sleep 0.4s
 Screenshot "target/screenshots/17-tree.png"
 
-# Three steps deeper still — Algorithms, Bash — and `Enter` on the
-# pair's one text opens its page: the meta card (author, year, licence,
-# kind, language, tags) above the preview, the script's node rows under
-# the text row in the sidebar, the crumb strip at the foot.
+# Three steps deeper still — Algorithms, Bash. The text row needs no
+# `Enter` to be readable: the selected text previews at once, the meta
+# card above the reading pane (the owner's review). `Enter` on the
+# pair's one text then opens its page — its node rows join the sidebar
+# under the text row, the crumb strip appears at the foot.
 Enter
 Sleep 0.3s
 Enter
-Sleep 0.3s
+Sleep 0.4s
+Screenshot "target/screenshots/17-preview.png"
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/17-page.png"

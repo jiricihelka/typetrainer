@@ -60,12 +60,10 @@ Type "s"
 Sleep 0.5s
 Screenshot "target/screenshots/13-showtext.png"
 
-# The crosslink escapes as a unit: one Esc closes the page onto the
-# explorer, the next pops the marker back onto the stats list the jump
-# came from. From the root, Esc steps out of the row scope and out of
-# the tab; config takes the last one and `q` quits there.
-Escape
-Sleep 0.3s
+# The crosslink escapes as a unit (the owner's review): one Esc closes
+# the page and pops the marker together, back on the stats list the
+# jump came from. From the root, Esc steps out of the row scope and out
+# of the tab; config takes the last one and `q` quits there.
 Escape
 Sleep 0.3s
 Escape

@@ -1163,22 +1163,16 @@ fn texts_tree_panel(app: &App, height: u16) -> Paragraph<'static> {
     Paragraph::new(lines).block(panel(app).title(" tree "))
 }
 
-/// The Texts body pane: the open page shows its preview — the wrapped
-/// text with the slice map over it (plan `named-slices` M7/M8) and the
-/// focused slice marked — while the explorer root shows the way in.
+/// The Texts body pane: the right column previews whatever
+/// `App::texts_preview` names — the open page (its wrapped text with
+/// the slice map over it, plan `named-slices` M7/M8, and the focused
+/// slice marked) or, per the owner's `texts-tab` review, the text the
+/// explorer's cursor merely rests on. Only a directory row leaves the
+/// column as the way-in note.
 fn texts_body(frame: &mut Frame, app: &App, rects: &TextsRects) {
     let th = &app.theme;
-    let page = app.top_layer().and_then(|layer| match layer {
-        Layer::TextsPage {
-            id,
-            entry,
-            scroll,
-            map,
-        } => Some((id.clone(), *entry, *scroll, *map)),
-        _ => None,
-    });
-    let Some((id, entry, scroll, map)) = page else {
-        // No page: the whole right column is the way in.
+    let Some((id, entry, scroll, map)) = app.texts_preview() else {
+        // No text under the cursor: the whole right column is the way in.
         let whole = Rect {
             x: rects.meta.x,
             y: rects.meta.y,
@@ -1262,8 +1256,9 @@ fn texts_meta_panel(app: &App, found: &typetrainer_core::corpus::TextEntry) -> P
 }
 
 /// The Texts key language: `Alt` chords steer the tree everywhere;
-/// plain arrows scroll the preview once a page is open (owner,
-/// `texts-tab`: "normal arrows will scroll the text preview").
+/// plain arrows scroll whatever preview shows — a page's text or the
+/// explorer's selected one (owner, `texts-tab`: "normal arrows will
+/// scroll the text preview").
 fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     if let Some(Layer::TextsPage { id, map, .. }) = app.top_layer() {
         hint("↑/↓", "scroll");
@@ -1280,6 +1275,10 @@ fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     } else {
         hint("alt-↑/↓", "browse");
         hint("enter", "open");
+        if app.texts_preview().is_some() {
+            // The selected text previews, so its arrows scroll it.
+            hint("↑/↓", "scroll");
+        }
         hint("alt-←", "back");
         hint("esc", "leave");
     }
@@ -2892,9 +2891,9 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("viewer: s — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
         head("texts tab"),
-        note("the corpus as a directory tree · enter opens a text"),
+        note("the corpus as a tree · a selected text previews · enter opens"),
         note("alt — tree · plain arrows scroll the preview · s slice map"),
-        note("stats' go to text / go to slice land here · esc walks back"),
+        note("stats' go to text / go to slice land here · esc goes back"),
         Line::from(""),
         head("adding texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),

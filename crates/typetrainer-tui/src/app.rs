@@ -2283,11 +2283,22 @@ impl App {
     pub fn on_scroll(&mut self, up: bool) {
         if self.screen == Screen::Texts {
             // The wheel follows the pointer here too (plan `texts-tab`):
-            // over a page it scrolls the preview, the viewer's three.
+            // over a page it scrolls the preview, over the explorer the
+            // previewed text — three lines like the viewer's.
             if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
                 let step = if up { -3 } else { 3 };
                 let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
                 *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
+            } else if let Some((id, ..)) = self.texts_preview() {
+                let current = self
+                    .explore
+                    .preview
+                    .as_ref()
+                    .filter(|(at, _)| *at == id)
+                    .map_or(0, |(_, scroll)| *scroll);
+                let step = if up { -3 } else { 3 };
+                let moved = (i32::from(current) + step).clamp(0, i32::from(u16::MAX));
+                self.explore.preview = Some((id, u16::try_from(moved).unwrap_or(u16::MAX)));
             }
             return;
         }

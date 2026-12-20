@@ -24,6 +24,7 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 | 2 | Text page: metadata panel + preview (arrows scroll, `s` slice map, slice rows in the sidebar) | done |
 | 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | done |
 | 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | done |
+| R | Owner review round: preview follows the explorer cursor, autoscrolls to the highlighted slice, crosslink `Esc` in one press | done |
 
 ## Context
 
@@ -139,6 +140,14 @@ existing crates.
 - [x] Verify each milestone with `nix develop -c cargo test -p
       typetrainer-tui` + targeted TestBackend tests; tapes via
       `XDG_DATA_HOME=... vhs --quiet tools/tapes/17-texts.tape`.
+- [x] R (owner review 2026-12-20): a *selected* text previews without
+      `Enter` (`App::texts_preview` + an `ExplorerNav::preview` browse
+      scroll, `↑/↓` and the wheel scroll the peek); `texts_follow`
+      rides every cursor move, so the page autoscrolls to keep the
+      highlighted slice in focus; a crosslink escapes as one unit —
+      page + marker pop together (`Alt+←` stays the stepwise walk);
+      help and hints reworded, tape 13/14 escape tails one shorter,
+      `17-preview.png` shows the peek, all PNGs re-rendered/reviewed.
 
 ## Notes / open questions
 
@@ -151,3 +160,10 @@ existing crates.
   stats: runs).
 - Mouse hit-testing on the texts sidebar is kept cheap (rows +
   crumbs); a click-to-scroll preview is a follow-up if wanted.
+- Review round R softened two locked calls: decision 4's *Enter focuses
+  a slice* became **follow on every move** (the pane scrolls with the
+  highlight, explorer selection previews plain from its remembered
+  scroll), and decision 2's one-layer-per-`Esc` now holds only for
+  browsing — above a `Link` marker the page and marker pop together,
+  since the explorer under them was *placed* by the jump, never walked
+  to (`Alt+←` remains the directory-at-a-time walk).

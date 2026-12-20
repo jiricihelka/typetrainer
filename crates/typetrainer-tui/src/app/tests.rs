@@ -1771,11 +1771,10 @@ fn the_selection_hotkeys_read_replay_jump_and_slice() {
     press(&mut app, KeyCode::Esc);
     assert_eq!(
         app.screen,
-        Screen::Texts,
-        "esc closes the page, the explorer stays"
+        Screen::Stats,
+        "one esc closes the crosslink: page and marker go together, \
+         back on the tab the jump came from"
     );
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Stats, "esc follows the marker back");
     assert!(
         app.nav.is_empty(),
         "the stats stack under the jump is as it was"
@@ -2343,11 +2342,9 @@ fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
     press(&mut app, KeyCode::Esc);
     assert_eq!(
         app.screen,
-        Screen::Texts,
-        "the first esc closes the page, the marker is next"
+        Screen::Stats,
+        "one esc closes page and marker together (owner's review)"
     );
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Stats, "the second follows it back");
     assert!(
         matches!(app.top_layer(), Some(Layer::Menu { .. })),
         "stats reappears at the menu the jump came from"
@@ -2599,11 +2596,180 @@ fn texts_page_lists_the_tree_and_enter_scrolls_to_the_slice() {
 }
 
 #[test]
+fn a_selected_text_previews_before_it_is_opened() {
+    // Owner's review (plan `texts-tab`): "The text preview should
+    // appear when a text is selected, it doesn't have to be entered."
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(5),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    assert!(
+        app.texts_preview().is_none(),
+        "the source row has nothing to preview"
+    );
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ books ▸ en
+    }
+    assert_eq!(
+        app.texts_preview(),
+        Some(("books/en/t".to_owned(), 0, 0, SliceMap::Off)),
+        "the cursor resting on the text previews it plain, from the top"
+    );
+    // The peek is readable: plain arrows scroll it.
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        app.texts_preview().map(|(_, _, scroll, _)| scroll),
+        Some(2),
+        "the explorer preview keeps its hand-made scroll"
+    );
+    // Entering opens the page, which starts its own scroll at the top;
+    // escaping back lands on the text again, so the peek comes back.
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 0,
+                scroll: 0,
+                ..
+            })
+        ),
+        "the page opens on its own row: {:?}",
+        app.nav.last()
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.texts_preview().map(|(id, ..)| id),
+        Some("books/en/t".to_owned()),
+        "the selection still previews after closing the page"
+    );
+    // One level up the cursor rests on a directory: no preview.
+    press_alt(&mut app, KeyCode::Left);
+    assert!(
+        app.texts_preview().is_none(),
+        "a directory row previews nothing"
+    );
+}
+
+#[test]
+fn the_preview_autoscrolls_to_the_slice_the_cursor_lands_on() {
+    // Owner's review (plan `texts-tab`): walking the slice rows keeps
+    // the selected slice in focus — the reading pane follows the
+    // highlight without `Enter`.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(6),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ books ▸ en
+    }
+    press(&mut app, KeyCode::Enter); // open the text
+    press_alt(&mut app, KeyCode::Down); // P1 — char 0, still the top
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 1,
+                scroll: 0,
+                ..
+            })
+        ),
+        "P1's first line already heads the pane: {:?}",
+        app.nav.last()
+    );
+    press_alt(&mut app, KeyCode::Down); // P2 — char 7, line 2 of the wrap
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 2,
+                scroll: 2,
+                ..
+            })
+        ),
+        "P2 is scrolled into focus by the move alone: {:?}",
+        app.nav.last()
+    );
+    press_alt(&mut app, KeyCode::Up); // back to P1
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 1,
+                scroll: 0,
+                ..
+            })
+        ),
+        "P1 is back in focus: {:?}",
+        app.nav.last()
+    );
+    press_alt(&mut app, KeyCode::Up); // and to the text's own row
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 0,
+                scroll: 0,
+                ..
+            })
+        ),
+        "the text row previews the text from its top: {:?}",
+        app.nav.last()
+    );
+}
+
+#[test]
+fn alt_left_steps_onto_the_placed_level_and_esc_leads_home() {
+    // The stepwise walk survives the one-press escape (plan
+    // `texts-tab` review): `Alt+←` still leaves the page on the
+    // explorer it placed, and from there the marker is the way out.
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('t')); // Go to Text
+    assert!(matches!(app.nav.last(), Some(Layer::TextsPage { .. })));
+    press_alt(&mut app, KeyCode::Left);
+    assert_eq!(app.screen, Screen::Texts, "alt+← stays one step");
+    assert!(
+        matches!(app.nav.last(), Some(Layer::Link { .. })),
+        "the page closed onto the placed level: {:?}",
+        app.nav
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.screen,
+        Screen::Stats,
+        "the marker under the cursor is the way back"
+    );
+    assert!(app.nav.is_empty(), "stats reopens at its lists");
+}
+
+#[test]
 fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
     // M3 (plan `texts-tab`): *Go to Text* over a named tree lands on
-    // the node's own row with its line scrolled up; the marker pops as
-    // one step back; a second *Go to* replaces the pair instead of
-    // stacking a second marker.
+    // the node's own row with its line scrolled up; the crosslink
+    // escapes as one unit; a second *Go to* replaces the pair instead
+    // of stacking a second marker.
     let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
     let mut app = App::with_rng(
         corpus,
@@ -2665,12 +2831,10 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
         "the replaced pair did not grow the stack: {:?}",
         app.nav
     );
-    // Esc closes the page; Esc again pops the marker to stats — its
-    // stack (empty here) exactly as left.
+    // One `Esc` closes the whole crosslink (owner's review): page and
+    // marker go together, back on Stats with its stack exactly as left.
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Texts, "esc closes the page first");
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Stats, "the marker carries the way back");
+    assert_eq!(app.screen, Screen::Stats, "one esc leaves the crosslink");
     assert!(app.nav.is_empty(), "stats reopens at its lists");
     // The explorer stayed where the crosslink placed it: the text's own
     // directory, its row highlighted.

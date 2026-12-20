@@ -88,13 +88,11 @@ Type "s"
 Sleep 0.5s
 Screenshot "target/screenshots/14-map.png"
 
-# Esc closes the page onto the explorer, Esc pops the marker back onto
-# the stats menu it crossed from, Esc retires the menu. One more steps
-# the root out of the row scope into the single `all runs` entry
-# (round 11), the screenshot; two more leave the tab for practice and
-# release to config, where `q` quits.
-Escape
-Sleep 0.3s
+# One Esc closes the crosslink as a unit (the owner's review): page and
+# marker go together, back onto the stats menu it crossed from. Esc
+# retires the menu. One more steps the root out of the row scope into
+# the single `all runs` entry (round 11), the screenshot; two more
+# leave the tab for practice and release to config, where `q` quits.
 Escape
 Sleep 0.3s
 Escape
