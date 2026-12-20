@@ -35,15 +35,11 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
-    App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
-    SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
+    App, ConfigPage, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
+    SelectorRow, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
-
-/// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
-/// minus its two border columns): a line this long is shown in full.
-const PANEL_INNER_WIDTH: usize = 64;
 
 /// The frame every panel is drawn in: rounded corners, and a border in the
 /// palette's quietest ink so content — not structure — leads the eye.
@@ -117,35 +113,46 @@ fn pad_line(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -
     Line::from(spans)
 }
 
-/// The configuration overlay's key language: the sources panel names the
-/// chip keys, the criteria panel the row cursor and selection — and both
-/// name the way onto the other half.
-fn reco_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
-    if app.draft.panel == DraftPanel::Sources {
-        hint("↑↓←→", "chip");
-        hint("space", "toggle");
-        hint("a", "all");
-        hint("tab", "criteria");
-    } else if app.draft.edit {
-        hint("enter", "deselect");
-        if app.draft.row != 0 && app.draft.row <= 2 {
-            hint("↑↓", "relevance");
+/// The Config tab's footer: the focused page owns the keys (plan
+/// `improved-config`), the way the top layer owns Stats' — the criteria
+/// gauges, the source chips and the sets tree each name their own cursor
+/// keys, and every one of them names `p`/`alt-↑↓` and the way out.
+fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
+    match app.config_nav.top() {
+        // M2 gives the sets page its keys; until then only the tab's
+        // own walk-and-leave keys below are true.
+        ConfigPage::TextSets => {}
+        ConfigPage::Recommender => {
+            if app.draft.panel == DraftPanel::Sources {
+                hint("↑↓←→", "chip");
+                hint("space", "toggle");
+                hint("a", "all");
+                hint("p", "criteria");
+            } else if app.draft.edit {
+                hint("enter", "deselect");
+                if (1..=2).contains(&app.draft.row) {
+                    hint("↑↓", "relevance");
+                }
+                match app.draft.row {
+                    0 | 1 => hint("←→", "words"),
+                    2 => hint("←→", "ch/word"),
+                    3..=5 => hint("↑↓", "relevance"),
+                    _ => {}
+                }
+                hint("k", "profile");
+                hint("p", "sources");
+            } else {
+                hint("↑↓", "row");
+                hint("enter", "select");
+                hint("k", "profile");
+                hint("p", "sources");
+            }
         }
-        match app.draft.row {
-            0 | 1 => hint("←→", "words"),
-            2 => hint("←→", "ch/word"),
-            3..=5 => hint("↑↓", "relevance"),
-            _ => {}
-        }
-        hint("k", "profile");
-        hint("tab", "sources");
-    } else {
-        hint("↑↓", "row");
-        hint("enter", "select");
-        hint("k", "profile");
-        hint("tab", "sources");
     }
-    hint("esc", "apply");
+    hint("alt-↑↓", "pages");
+    hint("esc", "apply · back");
+    hint("?", "help");
+    hint("q", "quit");
 }
 
 /// The Stats tab's footer: the top stack layer owns the keys, so the top
@@ -213,9 +220,6 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
     };
     let done = app.session.is_finished();
     match (app.overlay, app.screen) {
-        // The configuration overlay owns the keyboard, so it owns the footer
-        // too — the keys that matter are never hidden behind the tab's.
-        (Overlay::Reco, _) => reco_hints(app, &mut hint),
         (_, Screen::Practice) if done => {
             hint("enter", "next text");
             hint("s", "stats");
@@ -229,13 +233,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
                 hint("ctrl-d", "finish");
             }
         }
-        (_, Screen::Config) => {
-            hint("esc", "back to typing");
-            hint("f", "criteria");
-            hint("s", "stats");
-            hint("?", "help");
-            hint("q", "quit");
-        }
+        (_, Screen::Config) => config_hints(app, &mut hint),
         (_, Screen::Texts) => texts_hints(app, &mut hint),
         (_, Screen::Stats) => stats_hints(app, &mut hint),
         (_, Screen::Help) => {
@@ -524,19 +522,142 @@ fn result_headline(app: &App) -> Paragraph<'static> {
     Paragraph::new(Line::from(spans))
 }
 
-/// The config tab: the current run at a glance and the keys that change it. The
-/// clock is paused while this tab is up.
+/// The config tab (plan `improved-config`): a sidebar of config **pages**
+/// on the left, the focused page's controls on the right, and a help
+/// window under them naming the option the page's cursor rests on — the
+/// texts/stats reading order. The clock is paused while this tab is up.
 fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
-    frame.render_widget(config_panel(app), centered_rect(66, 20, area));
-    if app.overlay == Overlay::Reco {
-        frame.render_widget(Clear, area);
-        if app.draft.panel == DraftPanel::Sources {
-            // The chip board is as tall as its content — a corpus with more
-            // languages grows the panel, never hides a chip.
-            let height = sources_lines(app).len() as u16 + 2;
-            frame.render_widget(sources_panel(app), centered_rect(66, height, area));
+    let rects = config_layout(app, area);
+    frame.render_widget(config_pages_panel(app), rects.pages);
+    let inner = usize::from(rects.body.width).saturating_sub(2);
+    frame.render_widget(
+        Paragraph::new(config_body_lines(app, inner)).block(panel(app).title(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(
+                app.config_nav.top().label().to_owned(),
+                app.theme.value().add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                match app.config_nav.top() {
+                    ConfigPage::Recommender => format!(
+                        " — {} profile · {} ",
+                        app.draft.kind.label(),
+                        if app.draft.panel == DraftPanel::Sources {
+                            "which texts may be offered"
+                        } else {
+                            "nothing here excludes a text"
+                        }
+                    ),
+                    ConfigPage::TextSets => " — which texts may be picked ".to_owned(),
+                },
+                app.theme.muted(),
+            ),
+        ]))),
+        rects.body,
+    );
+    frame.render_widget(config_help_panel(app), rects.help);
+}
+
+/// The config tab's regions: the page sidebar at the texts/stats column's
+/// place, the focused page's body on the right and its help window under
+/// the body. Cut once so the renderer and [`config_hit`] agree.
+#[derive(Debug, Clone, Copy)]
+struct ConfigRects {
+    /// The clickable page list, left, full height.
+    pages: Rect,
+    /// The focused page's controls, right, sized to its content.
+    body: Rect,
+    /// The focused option's help, under the body.
+    help: Rect,
+}
+
+/// The page sidebar's width — narrower than the trees of the shell tabs
+/// (it lists two pages, not a corpus), wide enough for the longest note.
+pub(crate) const PAGE_COLS: u16 = 24;
+
+/// The config tab's geometry. The body claims exactly the rows its own
+/// lines need at its own width (the chip board grows with the corpus),
+/// the help window keeps the rest — and at least four rows, so the body
+/// is what gives on a short terminal.
+fn config_layout(app: &App, area: Rect) -> ConfigRects {
+    let [pages, right] =
+        Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(area);
+    let inner = usize::from(right.width).saturating_sub(2);
+    let want = config_body_lines(app, inner).len() as u16 + 2;
+    let cap = right.height.saturating_sub(5).max(6);
+    let [body, help] =
+        Layout::vertical([Constraint::Length(want.min(cap)), Constraint::Min(4)]).areas(right);
+    ConfigRects { pages, body, help }
+}
+
+/// The page sidebar: each page's name with its gloss under it, `▸` and
+/// bold marking the page whose body fills the right column — the same
+/// visual contract as the Stats selector and the texts tree.
+fn config_pages_panel(app: &App) -> Paragraph<'static> {
+    let th = &app.theme;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    for page in ConfigPage::PAGES {
+        let on = app.config_nav.top() == page;
+        let head = if on {
+            th.value().add_modifier(Modifier::BOLD)
         } else {
-            frame.render_widget(reco_panel(app), centered_rect(66, 10, area));
+            th.text()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(if on { "▸" } else { " " }, th.accent()),
+            Span::styled(format!(" {}", page.label()), head),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("   {}", page.note()),
+            th.faint(),
+        )));
+        if page != ConfigPage::PAGES[ConfigPage::PAGES.len() - 1] {
+            lines.push(Line::from(""));
+        }
+    }
+    Paragraph::new(lines).block(panel(app).title(" pages "))
+}
+
+/// The focused option's help window (owner: "a help text window, which
+/// will show help for the currently focused configuration option"): the
+/// option's name, what it does, the keys that edit it. The lines come
+/// from the state itself ([`App::config_help`]).
+fn config_help_panel(app: &App) -> Paragraph<'static> {
+    let th = &app.theme;
+    let lines: Vec<Line<'static>> = app
+        .config_help()
+        .into_iter()
+        .enumerate()
+        .map(|(n, line)| {
+            let style = if n == 0 { th.value() } else { th.muted() };
+            Line::from(Span::styled(line, style))
+        })
+        .collect();
+    Paragraph::new(lines).block(panel(app).title(" help "))
+}
+
+/// The focused page's body lines, `width` columns wide — built once by
+/// [`config_layout`] (for the body's height) and the renderer, so they
+/// agree on every row. `width` flows the chip board; the gauge rows are
+/// fixed art and simply clip in a narrow terminal.
+fn config_body_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+    match app.config_nav.top() {
+        ConfigPage::TextSets => vec![
+            Line::from(Span::styled(
+                " named subsets of the corpus — the editor opens with the next milestone",
+                app.theme.muted(),
+            )),
+            Line::from(Span::styled(
+                " the pool recommender already filters by language and category",
+                app.theme.faint(),
+            )),
+        ],
+        ConfigPage::Recommender => {
+            if app.draft.panel == DraftPanel::Sources {
+                sources_lines(app, width)
+            } else {
+                reco_lines(app)
+            }
         }
     }
 }
@@ -833,97 +954,6 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(content)
         .wrap(Wrap { trim: true })
         .block(panel(app).title(" words you missed "))
-}
-
-/// The config panel: the current run at a glance and the keys that change it.
-/// How to *read* the screens lives on the help tab (`?`), not here.
-fn config_panel(app: &App) -> Paragraph<'static> {
-    let dim = app.theme.muted();
-    let bold = app.theme.value();
-    let key = |k: &'static str, v: &'static str| {
-        Line::from(vec![
-            Span::styled(format!("  {k:<7}"), bold),
-            Span::styled(v.to_owned(), dim),
-        ])
-    };
-    let clock_note = if app.session.is_paused() {
-        " · clock paused here"
-    } else {
-        ""
-    };
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled("  text  ", dim),
-            Span::styled(format!("{} ", app.trial.title), bold),
-            Span::styled(format!("· {}", app.trial.text_id), dim),
-        ]),
-        Line::from(vec![
-            Span::styled("  mode  ", dim),
-            Span::styled(format!("{} ", app.mode.label()), bold),
-            Span::styled(
-                format!(
-                    "· {}-word window · {} texts loaded{}",
-                    app.window_words,
-                    app.corpus.entries().len(),
-                    clock_note
-                ),
-                dim,
-            ),
-        ]),
-        Line::from(""),
-        key("enter", "back to typing"),
-        key("n / p", "next / previous text"),
-        key("m", "cycle mode: whole / time 30-60-120s"),
-        key("r", "restart this run"),
-        key("f", "recommendation configuration (saved)"),
-        key("tab", "criteria ⇄ sources, inside the f screen"),
-        key("s", "stats tab: ewpm, languages, year, runs"),
-        key("q", "quit"),
-        Line::from(""),
-    ];
-    // Where the store is and how much it holds (fresh users see 0); a
-    // non-default profile names itself on the line (plan `profiles`).
-    let store = match persist_path_note(&app.profile) {
-        Some(path) => format!(
-            "  history: {} attempts · {}{} · --reset-history clears",
-            app.attempts.len(),
-            profile_note(&app.profile),
-            ellipsize(path, 34)
-        ),
-        None => format!(
-            "  history: {} attempts (store disabled)",
-            app.attempts.len()
-        ),
-    };
-    lines.push(Line::from(Span::styled(store, dim)));
-    // What steers the next pick: the weighted criteria (`f` tunes them) and
-    // the live model's size (the keyboard shapes similarity). Two lines, each
-    // <= 62 cols so nothing truncates in the 66-wide panel; with most rows on
-    // the summary drops its "picks by" prefix rather than lose a criterion.
-    let tuned = app.config.summary();
-    let driven = if tuned.is_empty() {
-        "picks by history alone".to_owned()
-    } else if tuned.chars().count() + 11 > PANEL_INNER_WIDTH {
-        tuned
-    } else {
-        format!("picks by {tuned}")
-    };
-    lines.push(Line::from(Span::styled(format!("  {driven}"), dim)));
-    lines.push(Line::from(Span::styled(
-        format!(
-            "  model {} attempts · keyboard {}",
-            app.attempts.len(),
-            app.model.profile().name(),
-        ),
-        dim,
-    )));
-    if let Some(warning) = &app.warning {
-        lines.push(Line::from(Span::styled(
-            format!("  {warning}"),
-            app.theme.warn(),
-        )));
-    }
-    Paragraph::new(lines).block(panel(app).title(" config — esc or enter to type "))
 }
 
 /// The Stats tab (`s`, or `Tab` to it): a breadcrumb location bar over the
@@ -1784,14 +1814,35 @@ pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
 }
 
 /// Route a mouse press to the tab in view (plan `texts-tab`): the two
-/// shell tabs each read their own geometry, everything else takes no
-/// clicks. The event loop calls this one entry.
+/// shell tabs each read their own geometry, the config tab answers only
+/// from its page sidebar, everything else takes no clicks. The event
+/// loop calls this one entry.
 pub fn hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
     match app.screen {
         Screen::Stats => stats_hit(app, area, at),
         Screen::Texts => texts_hit(app, area, at),
+        Screen::Config => config_hit(app, area, at),
         _ => Hit::Nothing,
     }
+}
+
+/// What a mouse press on the Config tab was aimed at (plan
+/// `improved-config`): a page name or its note in the sidebar opens that
+/// page; anywhere else — body, help window, border — answers nothing.
+pub(crate) fn config_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    if app.screen != Screen::Config {
+        return Hit::Nothing;
+    }
+    let rects = config_layout(app, shell_rows(area)[1]);
+    if let Some(row) = row_in(rects.pages, at) {
+        // The sidebar writes each page as name, note, gap — the third
+        // row is air and takes no click.
+        let page = row / 3;
+        if row % 3 != 2 && page < ConfigPage::PAGES.len() {
+            return Hit::ConfigPage(page);
+        }
+    }
+    Hit::Nothing
 }
 
 /// The crumbs that fit a bar `width` columns wide, as indices into
@@ -2559,23 +2610,23 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The recommendation configuration screen: the trial window plus the five
-/// weighted criteria. Nothing here excludes a text — a weight only decides
+/// The Recommender page's criteria body: the trial window plus the five
+/// weighted gauges. Nothing here excludes a text — a weight only decides
 /// how much that criterion pulls the next pick towards its slider.
 ///
 /// Each row reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
 /// are the four relevance segments (`off` empty, `requirement` full). `▸`
-/// is the cursor; `enter` selects the row it is on, which underlines it and
-/// opens a one-line help at the bottom of the window while the footer
-/// switches to the edit keys. Every value is *also* a word or a number, so
-/// the row survives a terminal without the block glyphs, and the `▸` carries
-/// focus without relying on colour.
-fn reco_panel(app: &App) -> Paragraph<'static> {
+/// is the cursor; `enter` selects the row it is on, which underlines it —
+/// the help window under the body then names the row's meaning and the
+/// keys that edit it. Every value is *also* a word or a number, so the row
+/// survives a terminal without the block glyphs, and the `▸` carries focus
+/// without relying on colour.
+fn reco_lines(app: &App) -> Vec<Line<'static>> {
     let th = &app.theme;
     let d = &app.draft;
-    // The overlay's own mini tab row: the keys follow the panel it marks,
-    // `Tab` walks criteria ⇄ sources.
+    // The page's own mini tab row: the keys follow the panel it marks,
+    // `p` walks criteria ⇄ sources (the tab bar owns `Tab`).
     let mut lines = vec![panel_tabs(DraftPanel::Criteria, th)];
     // The window row is a trial parameter, not a criterion: needle and
     // read-out, no relevance. It shares the 20–200 word axis with length.
@@ -2614,32 +2665,10 @@ fn reco_panel(app: &App) -> Paragraph<'static> {
             th,
         ));
     }
-    if d.edit {
-        // Simple help for the row being edited — what its arrows do and what
-        // the criterion means, one line at the bottom of the window. The keys
-        // that apply or leave live in the footer.
-        let help = match d.row {
-            0 => "selected — ←/→ set how many words one run shows · enter deselects",
-            1 => "selected — ↑/↓ relevance · ←/→ target words · enter deselects",
-            2 => "selected — ↑/↓ relevance · ←/→ target ch/word · enter deselects",
-            3 => "selected — ↑/↓ relevance · the model measures the keys you miss",
-            4 => "selected — ↑/↓ relevance · the model measures your slowest keys",
-            _ => "selected — ↑/↓ relevance · texts you have not read weigh more",
-        };
-        lines.push(Line::from(Span::styled(help, th.muted())));
-    }
-    Paragraph::new(lines).block(panel(app).title(Line::from(vec![
-        Span::raw(" recommendation configuration — "),
-        Span::styled(
-            format!("{} ", app.draft.kind.label()),
-            app.theme.value().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" · nothing is excluded "),
-    ])))
+    lines
 }
-
-/// The configuration overlay's mini tab row: the panel the keys are on is
-/// marked and bold; `Tab` walks the two. The row is identical on both
+/// The Recommender page's mini tab row: the panel the keys are on is
+/// marked and bold; `p` walks the two. The row is identical on both
 /// panels so the half you are on reads the same from the other.
 fn panel_tabs(active: DraftPanel, th: &Theme) -> Line<'static> {
     let mut spans = vec![Span::raw(" ")];
@@ -2657,9 +2686,10 @@ fn panel_tabs(active: DraftPanel, th: &Theme) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Everything the sources panel shows, so the renderer and the height
-/// computation agree on one builder.
-fn sources_lines(app: &App) -> Vec<Line<'static>> {
+/// Everything the sources board shows, so the renderer and the height
+/// computation ([`config_layout`]) agree on one builder; `width` is the
+/// body's inner width the chip rows flow into.
+fn sources_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     let th = &app.theme;
     let d = &app.draft;
     let chips = app.source_chips();
@@ -2676,6 +2706,7 @@ fn sources_lines(app: &App) -> Vec<Line<'static>> {
         &chips.languages,
         &d.sources.languages,
         lang_cursor,
+        width,
         th,
     ));
     let cat_cursor = cursor.checked_sub(chips.languages.len());
@@ -2684,6 +2715,7 @@ fn sources_lines(app: &App) -> Vec<Line<'static>> {
         &chips.categories,
         &d.sources.categories,
         cat_cursor,
+        width,
         th,
     ));
     let (offered, total) = app.draft_pool();
@@ -2699,15 +2731,7 @@ fn sources_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
-/// The sources panel: chips over the corpus's languages and categories —
-/// a lit chip is *chosen*, an all-lit or empty group offers everything, and
-/// the bottom line counts what the board adds up to. `Esc` still applies.
-fn sources_panel(app: &App) -> Paragraph<'static> {
-    Paragraph::new(sources_lines(app))
-        .block(panel(app).title(" sources — which texts may be offered "))
-}
-
-/// One chip group flowed into rows `PANEL_INNER_WIDTH` wide: `[en 62]` for
+/// One chip group flowed into rows `width` columns wide: `[en 62]` for
 /// a chosen value, plain text for an open one, `▸` on the focused chip and
 /// the entry count on every one — busiest first is the order [`Corpus`]
 /// tallies, so the biggest pools sit at the front of each row.
@@ -2715,6 +2739,7 @@ fn chip_rows(
     values: &[(String, usize)],
     chosen: &[String],
     cursor: Option<usize>,
+    width: usize,
     th: &Theme,
 ) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
@@ -2724,7 +2749,7 @@ fn chip_rows(
         let on = chosen.iter().any(|c| c == value);
         let focused = cursor == Some(i);
         let chip_width = value.len() + count.to_string().len() + 6;
-        if i > 0 && used + chip_width > PANEL_INNER_WIDTH {
+        if i > 0 && used + chip_width > width {
             lines.push(Line::from(std::mem::take(&mut spans)));
             used = 0;
         }
@@ -2879,13 +2904,16 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         head("keys"),
         note("type keystroke · bksp undo · ctrl-d finish (timed runs)"),
-        note("tab switch tabs · esc config · enter back to typing"),
-        note("n / p text · m mode · r restart · f criteria · s stats"),
-        note("? this help · q quit (from config or help)"),
-        note("f screen: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
+        note("tab switch tabs · esc config · s stats · ? help · q quit"),
+        note("f opens the recommender page from any tab"),
+        Line::from(""),
+        head("config tab"),
+        note("pages down the left · alt-↑↓ walks them · alt-← peels one back"),
+        note("esc pops one page · from the first page it applies and types on"),
+        note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
-        note("f screen: k switches the prose · code profile · esc applies both"),
-        note("f screen: tab → sources · arrows chip · space toggle · a all"),
+        note("recommender: k switches the prose · code profile · esc applies both"),
+        note("recommender: p → sources · arrows chip · space toggle · a all"),
         Line::from(""),
         head("stats tab"),
         note("ewpm = mean of your last 100 runs, longer runs count more"),

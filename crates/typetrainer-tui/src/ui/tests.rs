@@ -13,7 +13,7 @@ use super::*;
 use crate::app::tests::{
     CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
 };
-use crate::app::{App, Layer, Overlay, Screen, SidebarTab};
+use crate::app::{App, Layer, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -553,7 +553,7 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Char('h').into());
     app.on_key(KeyCode::Esc.into()); // to config — clock pauses
-    app.on_key(KeyCode::Enter.into()); // back to typing — still paused
+    app.on_key(KeyCode::Esc.into()); // back to typing — still paused
     let screen = render(&app);
     assert!(
         screen.contains("paused"),
@@ -567,16 +567,19 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
 }
 
 #[test]
-fn config_tab_lists_the_run_and_its_keys() {
+fn config_tab_shows_the_pages_and_the_focused_page() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
     assert_eq!(app.screen, Screen::Config);
     let screen = render(&app);
-    assert!(screen.contains("next"), "lists next text hotkey:\n{screen}");
-    assert!(screen.contains("cycle mode"), "lists mode hotkey");
     assert!(
-        screen.contains("configuration"),
-        "lists the configuration hotkey"
+        screen.contains("▸ Recommender") && screen.contains("Text sets"),
+        "the page sidebar lists the pages:\n{screen}"
+    );
+    assert!(screen.contains("window"), "the page's gauges: {screen}");
+    assert!(
+        screen.contains("window — how many words one run shows"),
+        "the help window names the focused row:\n{screen}"
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
     assert!(!screen.contains("reversed"), "the legend moved to help");
@@ -622,11 +625,9 @@ fn help_tab_is_the_manual_and_opens_from_config() {
 }
 
 #[test]
-fn reco_overlay_lists_the_window_and_the_five_criteria() {
+fn the_recommender_page_lists_the_window_and_the_five_criteria() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into()); // to config
-    app.on_key(KeyCode::Char('f').into()); // open the configuration screen
-    assert_eq!(app.overlay, Overlay::Reco);
+    app.on_key(KeyCode::Esc.into()); // to config — home page
     let screen = render(&app);
     assert!(screen.contains("window"), "{screen}");
     assert!(screen.contains("length"), "{screen}");
@@ -635,7 +636,7 @@ fn reco_overlay_lists_the_window_and_the_five_criteria() {
     assert!(screen.contains("preference"), "{screen}");
     assert!(screen.contains("off"), "{screen}");
     assert!(screen.contains("60 words"), "{screen}");
-    assert!(screen.contains("nothing is excluded"), "{screen}");
+    assert!(screen.contains("nothing here excludes a text"), "{screen}");
     assert!(
         screen.contains("▸ window"),
         "cursor starts on the window row: {screen}"
@@ -649,7 +650,6 @@ fn reco_rows_are_gauges_needle_and_stops() {
     // the same values for any terminal.
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
     let screen = render(&app);
     assert_eq!(
         screen.matches('┼').count(),
@@ -666,27 +666,29 @@ fn reco_rows_are_gauges_needle_and_stops() {
 
 #[test]
 fn reco_footer_and_help_follow_the_selection() {
-    // Browsing shows the cursor keys and no help line; selecting a row opens
-    // the row's help at the bottom of the window and swaps the footer to the
-    // edit keys (owner request, 2026-12-17).
+    // The footer names the keys that work (owner request, 2026-12-17);
+    // the help window under the body always names the row the cursor
+    // rests on — and swaps to the edit keys once `enter` selects it
+    // (plan `improved-config`).
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
     let screen = render(&app);
     assert!(screen.contains("[↑↓] row"), "{screen}");
     assert!(screen.contains("[enter] select"), "{screen}");
-    assert!(screen.contains("[esc] apply"), "{screen}");
+    assert!(screen.contains("[esc] apply · back"), "{screen}");
+    assert!(screen.contains("[alt-↑↓] pages"), "{screen}");
     assert!(
-        !screen.contains("selected —"),
-        "nothing selected, no help:\n{screen}"
+        screen.contains("window — how many words one run shows"),
+        "the help window names the row under the cursor:\n{screen}"
     );
     app.on_key(KeyCode::Down.into()); // onto the length row
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
-        screen.contains("selected — ↑/↓ relevance · ←/→ target words"),
+        screen.contains("length — the slice length the pick reaches for"),
         "{screen}"
     );
+    assert!(screen.contains("selected — enter deselects"), "{screen}");
     assert!(screen.contains("[enter] deselect"), "{screen}");
     assert!(screen.contains("[←→] words"), "{screen}");
 }
@@ -787,40 +789,36 @@ fn footer_shows_a_pending_store_warning() {
 }
 
 #[test]
-fn config_panel_reports_the_history_store() {
+fn the_manual_reports_the_history_store() {
+    // The store line left the config tab with plan `improved-config`;
+    // the manual carries it, and a pending load warning shows in the
+    // footer of every tab.
     let mut app = app_fixture();
-    app.screen = Screen::Config;
-    let buf = buffer(&app, 100, 30);
-    let screen = lines(&buf).join("\n");
+    app.screen = Screen::Help;
+    let screen = lines(&buffer(&app, 100, 40)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let buf = buffer(&app, 100, 30);
-    let screen = lines(&buf).join("\n");
+    let screen = lines(&buffer(&app, 100, 40)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
 #[test]
-fn a_non_default_profile_names_itself_on_both_panels() {
+fn a_non_default_profile_names_itself_in_the_manual() {
     // The default profile renders exactly as before (plan `profiles`);
-    // only a named one inserts `profile <name> · ` before the path.
+    // only a named one inserts `profile <name> · ` before the path. The
+    // store line left the config tab with plan `improved-config`.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 38)).join("\n");
+    let screen = lines(&buffer(&app, 100, 44)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 38)).join("\n");
+    let screen = lines(&buffer(&app, 100, 44)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
-        "help must say which dataset the run touches: {screen}"
-    );
-    app.screen = Screen::Config;
-    let screen = lines(&buffer(&app, 100, 30)).join("\n");
-    assert!(
-        screen.contains("profile rust-drill ·"),
-        "so does the config store line: {screen}"
+        "the manual must say which dataset the run touches: {screen}"
     );
 }
 
@@ -1119,15 +1117,15 @@ fn results_screen_omits_the_why_line_without_a_story() {
 fn config_screen_shows_the_weighted_criteria() {
     let mut app = app_fixture();
     app.screen = Screen::Config;
+    app.seed_draft();
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
-        screen.contains("picks by weakness preference · speed preference"),
-        "{screen}"
+        screen.contains("▰▰▱▱ preference"),
+        "the two rows the default profile lights:\n{screen}"
     );
-    assert!(screen.contains("keyboard us-qwerty"), "{screen}");
     assert!(
-        screen.contains("recommendation configuration"),
-        "f legend: {screen}"
+        screen.contains("Recommender — prose profile"),
+        "the body titles the page and the profile it tunes:\n{screen}"
     );
     assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
@@ -1157,17 +1155,19 @@ fn sources_app() -> App {
     .expect("fixture")
 }
 
-fn open_f_screen(app: &mut App) {
+/// Park the app on the config tab, its draft re-seeded — the way
+/// `goto` leaves it, without the key travel (plan `improved-config`).
+fn open_config(app: &mut App) {
     app.screen = Screen::Config;
-    app.on_key(KeyCode::Char('f').into());
+    app.seed_draft();
 }
 
 #[test]
-fn the_f_screen_opens_on_the_criteria_panel_and_names_both_tabs() {
+fn the_page_opens_on_the_criteria_panel_and_names_both_panels() {
     let mut app = app_fixture();
-    open_f_screen(&mut app);
+    open_config(&mut app);
     let screen = render(&app);
-    assert!(screen.contains("recommendation configuration"), "{screen}");
+    assert!(screen.contains("Recommender"), "{screen}");
     assert!(screen.contains("criteria"), "mini tab row: {screen}");
     assert!(screen.contains("sources"), "mini tab row: {screen}");
 }
@@ -1175,8 +1175,8 @@ fn the_f_screen_opens_on_the_criteria_panel_and_names_both_tabs() {
 #[test]
 fn sources_panel_renders_chips_with_counts_and_the_pool_readout() {
     let mut app = sources_app();
-    open_f_screen(&mut app);
-    app.on_key(KeyCode::Tab.into());
+    open_config(&mut app);
+    app.on_key(KeyCode::Char('p').into());
     let screen = render(&app);
     assert!(
         screen.contains("which texts may be offered"),
@@ -1209,8 +1209,8 @@ fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
         rand::SeedableRng::seed_from_u64(7),
     )
     .expect("fixture");
-    open_f_screen(&mut app);
-    app.on_key(KeyCode::Tab.into());
+    open_config(&mut app);
+    app.on_key(KeyCode::Char('p').into());
     app.on_key(KeyCode::Char(' ').into()); // `en` on: leaves its four texts
     let screen = render(&app);
     assert!(
@@ -1225,13 +1225,13 @@ fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
 }
 
 #[test]
-fn the_config_tab_legend_names_the_tab_row() {
+fn the_config_tab_legend_names_the_panel_walk() {
     let mut app = app_fixture();
-    app.screen = Screen::Config;
+    open_config(&mut app);
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
-        screen.contains("criteria ⇄ sources"),
-        "the f-screen keys belong to the tab row: {screen}"
+        screen.contains("[p] sources"),
+        "the panel walk is `p` now that `Tab` walks the tab bar: {screen}"
     );
 }
 
@@ -1241,7 +1241,7 @@ fn the_manual_covers_the_sources_panel() {
     app.screen = Screen::Help;
     let screen = lines(&buffer(&app, 100, 32)).join("\n");
     assert!(
-        screen.contains("tab → sources · arrows chip · space toggle · a all"),
+        screen.contains("p → sources · arrows chip · space toggle · a all"),
         "the in-app manual is the only user documentation: {screen}"
     );
 }
@@ -1276,10 +1276,9 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
 }
 
 #[test]
-fn the_reco_panel_names_the_profile_and_k_flips_it() {
+fn the_recommender_page_names_the_profile_and_k_flips_it() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -1287,8 +1286,8 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("recommendation configuration — prose"),
-        "the panel titles the profile it tunes:\n{screen}"
+        screen.contains("Recommender — prose profile"),
+        "the body titles the profile it tunes:\n{screen}"
     );
     assert!(screen.contains("profile"), "k is in the footer: {screen}");
     app.on_key(KeyCode::Char('k').into());
@@ -1299,7 +1298,7 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("recommendation configuration — code"),
+        screen.contains("Recommender — code profile"),
         "`k` flips the titled profile:\n{screen}"
     );
 }

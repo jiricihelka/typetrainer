@@ -7,8 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, RowSet, Settings,
-    Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
+    Filter, RecoConfig, RowSet, Settings, Sources, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord};
@@ -26,8 +25,10 @@ use crate::persist;
 use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
 
+mod config;
 mod texts;
 
+pub use config::{ConfigNav, ConfigPage};
 pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
 /// Which modal panel (if any) is on top of the current screen.
@@ -36,8 +37,6 @@ pub enum Overlay {
     /// No panel open.
     #[default]
     None,
-    /// The recommendation configuration screen (`f` from the config screen).
-    Reco,
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -148,6 +147,9 @@ pub enum Hit {
     /// The Texts tab's escape strip crumb `n` — crumb `0` is `Texts`
     /// itself.
     TextsCrumb(usize),
+    /// The Config tab's page sidebar row `n` (plan `improved-config`):
+    /// opens that page, the way `Alt+↑/↓` steps to it.
+    ConfigPage(usize),
     /// One of the sidebar's tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
@@ -643,36 +645,6 @@ pub struct Draft {
     pub edit: bool,
 }
 
-/// Consecutive shifted-letter misses that suggest the user has Caps Lock
-/// on (raw-mode terminals expose no real caps state, hence the heuristic).
-const CAPS_STREAK: u32 = 3;
-
-/// One plain `←`/`→` on the window and length sliders, in words: one
-/// character of the bar — the 20–200 axis over a bar of about that width —
-/// rounded to a nice number; `shift` a fifth of one, `ctrl` three.
-fn words_step(mods: KeyModifiers) -> u32 {
-    if mods.intersects(KeyModifiers::SHIFT) {
-        2
-    } else if mods.intersects(KeyModifiers::CONTROL) {
-        30
-    } else {
-        10
-    }
-}
-
-/// The same bar arithmetic on the difficulty axis (3–9 characters per
-/// word): one plain step is half a character, `shift` a fifth of that and
-/// `ctrl` three steps.
-fn difficulty_step(mods: KeyModifiers) -> f64 {
-    if mods.intersects(KeyModifiers::SHIFT) {
-        0.1
-    } else if mods.intersects(KeyModifiers::CONTROL) {
-        1.5
-    } else {
-        0.5
-    }
-}
-
 /// One-line explanation of why the recommender chose the current trial
 /// (shown on the results screen when selection ran through the model).
 #[derive(Debug, Clone)]
@@ -695,6 +667,10 @@ pub struct WhyLine {
     pub len: usize,
 }
 
+/// Consecutive shifted-letter misses that suggest the user has Caps Lock
+/// on (raw-mode terminals expose no real caps state, hence the heuristic).
+const CAPS_STREAK: u32 = 3;
+
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
@@ -711,6 +687,9 @@ pub struct App {
     pub session: Session,
     pub overlay: Overlay,
     pub screen: Screen,
+    /// Where the Config tab stands: the page stack and (M2) its pages'
+    /// cursors (plan `improved-config`).
+    pub config_nav: ConfigNav,
     /// The last drawn frame's area, set by the event loop: the key
     /// handler scrolls the Texts preview at the size the renderer wraps
     /// it at (plan `texts-tab`). Zero until the first frame.
@@ -853,6 +832,7 @@ impl App {
             session,
             overlay: Overlay::default(),
             screen: Screen::default(),
+            config_nav: ConfigNav::default(),
             viewport: ratatui::layout::Rect::ZERO,
             draft: Draft {
                 window_words,
@@ -932,10 +912,9 @@ impl App {
     /// under the tab bar does.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
-            Overlay::Reco => self.on_reco_key(key),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
-                Screen::Config => self.on_config_key(key.code),
+                Screen::Config => self.on_config_key(key),
                 Screen::Texts => self.on_texts_key(key),
                 Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
@@ -943,9 +922,12 @@ impl App {
         }
     }
 
-    /// Leave typing for the config tab, pausing the session clock.
+    /// Leave typing for the config tab, pausing the session clock. A fresh
+    /// visit rests on the home page (plan `improved-config`).
     fn goto_config(&mut self) {
         self.session.pause();
+        self.config_nav = ConfigNav::default();
+        self.seed_draft();
         self.screen = Screen::Config;
     }
 
@@ -964,12 +946,23 @@ impl App {
     /// Crossing any other tab boundary leaves the stack behind, never
     /// carries it along.
     fn goto(&mut self, screen: Screen) {
+        if self.screen == Screen::Config && screen != Screen::Config {
+            // Leaving the Recommender page with an edited draft still
+            // applies it (plan `improved-config`).
+            self.leave_recommender();
+        }
         let shared_pair = matches!(
             (self.screen, screen),
             (Screen::Stats | Screen::Texts, Screen::Stats | Screen::Texts)
         );
         if !shared_pair {
             self.nav.clear();
+        }
+        if screen == Screen::Config {
+            // A fresh visit to the tab rests on its home page, and the
+            // Recommender page shows the configuration in force.
+            self.config_nav = ConfigNav::default();
+            self.seed_draft();
         }
         if screen == Screen::Practice {
             self.goto_practice();
@@ -1020,39 +1013,6 @@ impl App {
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
             KeyCode::Char(c) => self.on_type(c),
-            _ => {}
-        }
-    }
-
-    /// Config-tab hotkeys: text/mode/restart/configuration, resume, quit. The
-    /// shell keys (`Tab`, `?`) work here as everywhere outside the overlays.
-    fn on_config_key(&mut self, code: KeyCode) {
-        match code {
-            KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
-            KeyCode::Tab => self.cycle_tab(true),
-            KeyCode::BackTab => self.cycle_tab(false),
-            KeyCode::Char('?') => self.goto(Screen::Help),
-            KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('n') => self.next_text(),
-            KeyCode::Char('p') => self.prev_text(),
-            KeyCode::Char('m') => self.cycle_mode(),
-            KeyCode::Char('r') => self.restart_trial(),
-            KeyCode::Char('f') => {
-                let kind = self.trial_kind();
-                self.draft = Draft {
-                    window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
-                    rows: self.config.for_kind(kind),
-                    kind,
-                    other: self.config.for_kind(kind.other()),
-                    sources: self.sources.clone(),
-                    panel: DraftPanel::default(),
-                    chip: 0,
-                    row: 0,
-                    edit: false,
-                };
-                self.overlay = Overlay::Reco;
-            }
-            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -2224,6 +2184,18 @@ impl App {
     /// opens its menu. While the menu floats, every click either picks an
     /// item or pops it.
     pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen == Screen::Config {
+            // The config tab takes exactly one clickable thing (plan
+            // `improved-config`): a page name in the sidebar opens it,
+            // applying an edited draft on the way out of the page.
+            if let Hit::ConfigPage(i) = hit
+                && let Some(&page) = ConfigPage::PAGES.get(i)
+            {
+                self.leave_recommender();
+                self.config_nav.open(page);
+            }
+            return;
+        }
         if self.screen == Screen::Texts {
             // Texts tab (plan `texts-tab`): the tree opens rows with a
             // click the way `Enter` does, and the escape strip steps the
@@ -2411,6 +2383,9 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
+            // `f` reaches the Recommender page from every tab that owns
+            // these keys (plan `improved-config`); Practice is typing.
+            KeyCode::Char('f') => self.open_recommender(),
             _ => return false,
         }
         true
@@ -2729,6 +2704,10 @@ impl App {
     }
 
     /// F3: walk back through the history of played texts.
+    // The run keys left the config tab with plan `improved-config` M1
+    // and return on the Practice tab's `Esc` menu in M3, which calls
+    // this and [`App::cycle_mode`] again; until then they are parked.
+    #[allow(dead_code)]
     fn prev_text(&mut self) {
         if let Some(id) = self.history.pop() {
             self.load_entry(&id);
@@ -2736,279 +2715,20 @@ impl App {
     }
 
     /// F4: whole -> 30s -> 60s -> 120s -> whole, re-cutting the same text.
+    #[allow(dead_code)]
     fn cycle_mode(&mut self) {
         self.mode = self.mode.next();
         let id = self.trial.text_id.clone();
         self.load_entry(&id);
     }
 
-    /// Configuration screen keys: `↑`/`↓` walk the cursor over the rows,
-    /// `enter` selects the row under the cursor (a criterion that was off is
-    /// selected at `preference`) or deselects it, keeping its level. On a
-    /// selected row the arrows change meaning: `↑`/`↓` walk its five relevance
-    /// stops (`off · advice · preference · priority · requirement`), `←`/`→`
-    /// step its slider. `esc` applies and closes. Unselected, the slider keys
-    /// do nothing; the window row has no relevance, so there `↑`/`↓` always
-    /// walk the cursor.
-    fn on_reco_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Esc => self.commit_config(),
-            KeyCode::Tab => self.switch_panel(true),
-            KeyCode::BackTab => self.switch_panel(false),
-            _ if self.draft.panel == DraftPanel::Sources => self.on_sources_key(key),
-            KeyCode::Enter => self.toggle_select(),
-            KeyCode::Up | KeyCode::Down => {
-                let up = key.code == KeyCode::Up;
-                if self.draft.edit && self.criterion().is_some() {
-                    self.nudge_weight(up);
-                } else {
-                    self.move_cursor(up);
-                }
-            }
-            KeyCode::Left | KeyCode::Char('-') if self.draft.edit => {
-                self.nudge_value(false, key.modifiers);
-            }
-            KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
-                self.nudge_value(true, key.modifiers);
-            }
-            // The prose · code switch: a key, so both profiles are reachable
-            // without the mouse. `Esc` still commits only the panel open now.
-            KeyCode::Char('k') => self.switch_kind(),
-            _ => {}
-        }
-    }
-
-    /// `k`: switch which kind's profile the criteria panel is tuning. The
-    /// two drafts swap — edits made on either side survive the flip, and
-    /// the row cursor and selection ride along (both panels have the same
-    /// rows), so tuning prose then code then walking back loses nothing.
-    fn switch_kind(&mut self) {
-        self.draft.kind = self.draft.kind.other();
-        std::mem::swap(&mut self.draft.rows, &mut self.draft.other);
-    }
-
-    /// `Tab` / `Shift-Tab` inside the overlay: criteria gauges ⇄ source chips.
-    /// (The tab *bar* only owns these keys while no overlay is up.)
-    fn switch_panel(&mut self, forward: bool) {
-        self.draft.panel = self.draft.panel.shifted(forward);
-    }
-
-    /// Keys of the sources panel — everything but `Esc` and `Tab`, which
-    /// behave as everywhere in the overlay: the arrows walk the chip cursor,
-    /// `space`/`enter` toggle the chip under it, and `a` lights every chip or
-    /// clears them (`a` on a full board is the way back to *all*).
-    fn on_sources_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up | KeyCode::Left => self.walk_chip(false),
-            KeyCode::Down | KeyCode::Right => self.walk_chip(true),
-            KeyCode::Enter | KeyCode::Char(' ') => self.toggle_chip(),
-            KeyCode::Char('a') => self.select_all_chips(),
-            _ => {}
-        }
-    }
-
-    /// The chip universe of the sources panel: the tallied values (busiest
-    /// first, as [`Corpus`] tallies them) plus any selected value the corpus
-    /// no longer holds — a selection whose texts are gone stays visible so it
-    /// can still be turned off (and `a` can reach it).
-    #[must_use]
-    pub fn source_chips(&self) -> SourceChips {
-        let with_chosen = |tally: Vec<(&str, usize)>, chosen: &[String]| -> Vec<(String, usize)> {
-            let mut out: Vec<(String, usize)> =
-                tally.into_iter().map(|(v, c)| (v.to_owned(), c)).collect();
-            for value in chosen {
-                if !out.iter().any(|(v, _)| v == value) {
-                    out.push((value.clone(), 0));
-                }
-            }
-            out
-        };
-        SourceChips {
-            languages: with_chosen(self.corpus.languages(), &self.draft.sources.languages),
-            categories: with_chosen(self.corpus.categories(), &self.draft.sources.categories),
-        }
-    }
-
-    /// `↑↓←→` on the sources panel: step the cursor, wrapping; always a
-    /// valid index into the flattened chip list.
-    fn walk_chip(&mut self, forward: bool) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            self.draft.chip = 0;
-            return;
-        }
-        self.draft.chip %= total;
-        self.draft.chip = if forward {
-            (self.draft.chip + 1) % total
-        } else {
-            (self.draft.chip + total - 1) % total
-        };
-    }
-
-    /// `space`/`enter` on a chip: flip that one value in its dimension.
-    fn toggle_chip(&mut self) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            return;
-        }
-        self.draft.chip %= total;
-        let (list, values, idx) = if self.draft.chip < chips.languages.len() {
-            (
-                &mut self.draft.sources.languages,
-                &chips.languages[..],
-                self.draft.chip,
-            )
-        } else {
-            let idx = self.draft.chip - chips.languages.len();
-            (
-                &mut self.draft.sources.categories,
-                &chips.categories[..],
-                idx,
-            )
-        };
-        let Some((value, _)) = values.get(idx) else {
-            return;
-        };
-        if let Some(at) = list.iter().position(|c| c == value) {
-            list.remove(at);
-        } else {
-            list.push(value.clone());
-        }
-    }
-
-    /// `a`: light every chip, or — from a full board — clear both dimensions
-    /// back to *all* (empty selections also mean all, so clearing is the
-    /// same pool, just spelled the minimal way).
-    fn select_all_chips(&mut self) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            return;
-        }
-        let lit = |values: &[(String, usize)], list: &[String]| {
-            values.iter().all(|(v, _)| list.iter().any(|c| c == v))
-        };
-        let all_on = lit(&chips.languages, &self.draft.sources.languages)
-            && lit(&chips.categories, &self.draft.sources.categories);
-        if all_on {
-            self.draft.sources = Sources::default();
-        } else {
-            self.draft.sources.languages = chips.languages.iter().map(|(v, _)| v.clone()).collect();
-            self.draft.sources.categories =
-                chips.categories.iter().map(|(v, _)| v.clone()).collect();
-        }
-        self.draft.chip %= total;
-    }
-
-    /// `(offered, total)` — texts the *draft's* selection keeps in the pool,
-    /// out of everything the CLI's id-prefix flags leave. Counted through the
-    /// very [`Filter`] a commit would install, so the read-out is what the
-    /// recommender will obey.
-    #[must_use]
-    pub fn draft_pool(&self) -> (usize, usize) {
-        let base = Filter {
-            categories: Vec::new(),
-            languages: Vec::new(),
-            include: self.filter.include.clone(),
-            exclude: self.filter.exclude.clone(),
-        };
-        let total = self
-            .corpus
-            .entries()
-            .iter()
-            .filter(|e| base.passes(e))
-            .count();
-        let offered = self
-            .corpus
-            .entries()
-            .iter()
-            .filter(|e| self.draft.sources.filter_over(&base).passes(e))
-            .count();
-        (offered, total)
-    }
-
-    /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
-    fn move_cursor(&mut self, up: bool) {
-        let rows = self.draft.rows.rows().len() + 1;
-        self.draft.row = if up {
-            (self.draft.row + rows - 1) % rows
-        } else {
-            (self.draft.row + 1) % rows
-        };
-    }
-
-    /// The criterion the cursor is on (`None` on the window row).
-    fn criterion(&self) -> Option<usize> {
-        self.draft.row.checked_sub(1)
-    }
-
-    /// `enter`: select the row under the cursor — a criterion at `off` is
-    /// selected at `preference`, the smallest real want — or deselect it,
-    /// keeping whatever level it was at. Selecting the window row is legal:
-    /// it has no relevance, only the slider to edit.
-    fn toggle_select(&mut self) {
-        self.draft.edit = !self.draft.edit;
-        if self.draft.edit
-            && let Some(idx) = self.criterion()
-            && self.draft.rows.rows()[idx].1.weight == Weight::Off
-        {
-            self.draft.rows.set_weight(idx, Weight::Preference);
-        }
-    }
-
-    /// Selected `↑`/`↓`: one stop along the five relevance stops. Only
-    /// criteria have a relevance — the window row never reaches here.
-    fn nudge_weight(&mut self, up: bool) {
-        if let Some(idx) = self.criterion() {
-            let weight = self.draft.rows.rows()[idx].1.weight;
-            let next = if up { weight.next() } else { weight.prev() };
-            self.draft.rows.set_weight(idx, next);
-        }
-    }
-
-    /// Selected `←`/`→`: one step of the row's slider. A plain arrow moves
-    /// the needle one character of the bar, `shift` a fifth of one and `ctrl`
-    /// three — each axis rounds that bar arithmetic to nice numbers, so every
-    /// bar behaves the same way (owner key map, 2026-12-17). The window and
-    /// length rows share the 20–200 word axis; the model-driven rows have no
-    /// slider, only a relevance.
-    fn nudge_value(&mut self, up: bool, mods: KeyModifiers) {
-        match self.draft.row {
-            0 => {
-                let clamped = self.draft.window_words.clamp(WINDOW_MIN, WINDOW_MAX);
-                let step = words_step(mods) as usize;
-                self.draft.window_words = if up {
-                    clamped.saturating_add(step).min(WINDOW_MAX)
-                } else {
-                    clamped.saturating_sub(step).max(WINDOW_MIN)
-                };
-            }
-            1 => {
-                let step = f64::from(words_step(mods));
-                let target = self.draft.rows.length.target;
-                self.draft.rows.length.target =
-                    if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
-            }
-            2 => {
-                let step = difficulty_step(mods);
-                let target = self.draft.rows.difficulty.target;
-                self.draft.rows.difficulty.target = if up { target + step } else { target - step }
-                    .clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
-            }
-            _ => {}
-        }
-    }
-
-    /// Apply the drafted configuration and re-cut the current text; the next
-    /// pick (`n`, or `enter` on the end screen) is chosen with it.
+    /// Apply the drafted configuration **and** re-cut the current text —
+    /// `Esc` on the Recommender page, leaving for typing; the next pick
+    /// (`n`, or `enter` on the end screen) is chosen with it. A page or
+    /// tab switch that is not `Esc` only [`App::apply_draft`]s, so a
+    /// side trip to Stats never throws the run away.
     fn commit_config(&mut self) {
-        self.window_words = self.draft.window_words;
-        *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
-        *self.config.for_kind_mut(self.draft.kind.other()) = self.draft.other;
-        self.commit_sources();
-        self.overlay = Overlay::None;
+        self.apply_draft();
         let id = self.trial.text_id.clone();
         let still_offered = self
             .corpus
@@ -3021,6 +2741,16 @@ impl App {
             // has spoken, so the recommender picks from what is left.
             self.next_text();
         }
+    }
+
+    /// Write the draft into the committed configuration (window, both
+    /// kind profiles, the pool selection) without touching the running
+    /// trial. The Recommender page's silent apply.
+    pub(crate) fn apply_draft(&mut self) {
+        self.window_words = self.draft.window_words;
+        *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
+        *self.config.for_kind_mut(self.draft.kind.other()) = self.draft.other;
+        self.commit_sources();
     }
 
     /// Install the draft's pool selection: `all`-shaped dimensions normalize

@@ -20,7 +20,7 @@ navigation pushes a new one.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| M1 | Config-tab shell: page sidebar + body + focused-option help window; Recommender page replaces `Overlay::Reco` (`f` lands on the page) | planned |
+| M1 | Config-tab shell: page sidebar + body + focused-option help window; Recommender page replaces `Overlay::Reco` (`f` lands on the page) | done |
 | M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | planned |
 | M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | planned |
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | planned |
