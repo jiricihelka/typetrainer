@@ -25,7 +25,7 @@ navigation pushes a new one.
 | M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | done |
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | done |
 | M5 | Config picker UX: full-width escape strip at Config's foot; sidebar gloss lines removed; set tree red/yellow/green marks + collapsible sections | done |
-| M6 | Unbind `s` from every Stats-tab crosslink (keep slice-map `s`, Texts preview map `s`, all `t` bindings) | planned |
+| M6 | Unbind `s` from every Stats-tab crosslink (keep slice-map `s`, Texts preview map `s`, all `t` bindings) | done |
 | M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles | planned |
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | planned |
 | M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | planned |

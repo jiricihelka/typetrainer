@@ -575,12 +575,13 @@ fn restarted_trial_records_again() {
 #[test]
 fn stats_tab_opens_from_config_and_walks_its_lists() {
     let mut app = app();
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Tab); // config…
+    press(&mut app, KeyCode::Tab); // …texts…
+    press(&mut app, KeyCode::Tab); // …stats (M6 retired the `s` crosslink)
     assert_eq!(
         app.screen,
         Screen::Stats,
-        "s goes to the stats tab from config"
+        "Tab walks the tabs: config, texts, stats",
     );
     assert_eq!(app.lang_level(), 0, "the whole log by default");
     assert_eq!(scope_of(&app), "all");
@@ -682,8 +683,9 @@ fn stats_headline_and_list_follow_the_language() {
     app.attempts
         .push(stored_attempt("books/en/one", 2_000, 60.0, Vec::new()));
     app.attempts.push(long_slow);
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Tab); // config…
+    press(&mut app, KeyCode::Tab); // …texts…
+    press(&mut app, KeyCode::Tab); // …stats (M6 retired the `s` crosslink)
 
     assert_eq!(
         app.selector_rows(),
@@ -759,8 +761,15 @@ fn end_screen_offers_stats_but_typing_still_types() {
     press(&mut app, KeyCode::Backspace);
     type_str(&mut app, "hello world");
     assert!(app.session.is_finished());
+    // Round 2 M6: the finished screen has no `s` crosslink any more —
+    // `s` types nothing there and `Tab` is the way to the tabs.
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.screen, Screen::Stats, "on the end screen it opens");
+    assert_eq!(app.screen, Screen::Practice, "s no longer opens Stats");
+    assert_eq!(
+        app.session.pos(),
+        "hello world".len(),
+        "and s typed nothing"
+    );
 }
 
 #[test]
@@ -1481,8 +1490,9 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
             KeyRecord::correct(3.0, 20),
         ],
     ));
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Tab); // config…
+    press(&mut app, KeyCode::Tab); // …texts…
+    press(&mut app, KeyCode::Tab); // …stats (M6 retired the `s` crosslink)
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
@@ -1564,8 +1574,9 @@ fn enter_menus_the_run_replays_it_and_esc_walks_the_stack_back() {
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.attempts
         .push(stored_attempt("songs/pl/oberek", 6_000, 30.0, Vec::new()));
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Tab); // config…
+    press(&mut app, KeyCode::Tab); // …texts…
+    press(&mut app, KeyCode::Tab); // …stats (M6 retired the `s` crosslink)
     // Release the first row's `en` scope so the Polish run is listed —
     // it is the newest and starts highlighted.
     press_alt(&mut app, KeyCode::Left);

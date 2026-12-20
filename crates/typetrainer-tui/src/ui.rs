@@ -257,7 +257,6 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         }
         (_, Screen::Practice) if done => {
             hint("enter", "next text");
-            hint("s", "stats");
             hint("tab", "tabs");
         }
         (_, Screen::Practice) => {
@@ -273,7 +272,6 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         (_, Screen::Stats) => stats_hints(app, &mut hint),
         (_, Screen::Help) => {
             hint("esc", "back to typing");
-            hint("s", "stats");
             hint("q", "quit");
         }
     }
@@ -3189,7 +3187,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         head("keys"),
         note("type keystroke · bksp undo · ctrl-d finish (timed runs)"),
-        note("tab switch tabs · esc menu · s stats · ? help · q quit"),
+        note("tab switch tabs · esc menu · ? help · q quit"),
         note("f opens the recommender page from any tab"),
         Line::from(""),
         head("the escape strip"),

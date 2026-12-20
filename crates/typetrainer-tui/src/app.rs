@@ -1025,7 +1025,8 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            KeyCode::Char('s') if self.session.is_finished() => self.goto(Screen::Stats),
+            // (Round 2 M6 removed the finished-run `s`→Stats — `Tab`
+            // walks there like everywhere else; `s` is now Config's.)
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -1054,7 +1055,6 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }

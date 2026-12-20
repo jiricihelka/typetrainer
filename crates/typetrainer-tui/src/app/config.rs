@@ -216,9 +216,9 @@ impl App {
         }
         match key.code {
             KeyCode::Esc => self.config_esc(),
-            // The shell's friendly crosslinks keep working here: the
-            // draft applies silently on the way out, the run survives.
-            KeyCode::Char('s') => self.goto(Screen::Stats),
+            // Round 2 M6: the `s`→Stats crosslink is gone — `Tab`
+            // reaches Stats like everywhere else, freeing `s` for the
+            // profile save dialog (plan `improved-config`).
             // `PageUp`/`PageDown` walk the page sidebar — the same step
             // `Alt+↑/↓` takes, spelled in keys every terminal (and the
             // VHS tapes, which cannot send Alt chords) can reach.
