@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Whether the node path `node` covers the path `under`: equal to it, or
 /// an ancestor directory of it (`"songs"` covers `"songs/en/carol"`).
 #[must_use]
-fn covers(node: &str, under: &str) -> bool {
+pub(crate) fn covers(node: &str, under: &str) -> bool {
     under == node || under.starts_with(&format!("{node}/"))
 }
 
@@ -187,6 +187,15 @@ impl TextSets {
     #[must_use]
     pub fn contains(&self, id: &str) -> bool {
         self.active_set().is_none_or(|set| set.contains(id))
+    }
+
+    /// The gate as a node list: the active set's stored paths, empty
+    /// while `default` opens the pool — what a
+    /// [`Filter`](crate::select::Filter)'s `set_nodes` mirrors so every
+    /// enumeration of candidates honors the gate at once.
+    #[must_use]
+    pub fn active_nodes(&self) -> Vec<String> {
+        self.active_set().map_or_else(Vec::new, |s| s.nodes.clone())
     }
 
     /// Look a set up by name (`default` has no entry to find).

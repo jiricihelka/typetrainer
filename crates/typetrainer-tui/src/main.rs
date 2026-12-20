@@ -108,6 +108,10 @@ fn main() -> io::Result<()> {
         sources.categories.clone_from(&filter.categories);
     }
     sources.apply_to(&mut filter);
+    // The active text set gates the pool from the very first pick (plan
+    // `improved-config`): the filter carries its node paths, and every
+    // later store change re-mirrors them (`App::sync_gate`).
+    filter.set_nodes = settings.sets.active_nodes();
     let Some(mut app) = app::App::new(
         corpus,
         filter,
@@ -122,8 +126,8 @@ fn main() -> io::Result<()> {
         }
         process::exit(2);
     };
-    // The text sets ride in after construction; M3 wires the gate into
-    // the pool itself (plan `improved-config`).
+    // The text sets ride in after construction (the gate itself already
+    // reached the filter above, plan `improved-config`).
     app.set_sets(settings.sets);
     let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;

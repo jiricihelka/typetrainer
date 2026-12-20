@@ -37,6 +37,10 @@ pub enum Overlay {
     /// No panel open.
     #[default]
     None,
+    /// The Practice tab's `Esc` menu (plan `improved-config` M3): the
+    /// run's own keys over the typing screen, clock paused until the
+    /// first keystroke after it closes.
+    Quick,
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -924,16 +928,35 @@ impl App {
                 Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
+            Overlay::Quick => self.on_quick_key(key),
         }
     }
 
-    /// Leave typing for the config tab, pausing the session clock. A fresh
-    /// visit rests on the home page (plan `improved-config`).
-    fn goto_config(&mut self) {
+    /// `Esc` on the Practice tab: the quick menu over the run (plan
+    /// `improved-config` M3). The clock pauses like any other detour;
+    /// the Config tab itself is one `Tab` away.
+    fn open_quick(&mut self) {
         self.session.pause();
-        self.config_nav = ConfigNav::default();
-        self.seed_draft();
-        self.screen = Screen::Config;
+        self.overlay = Overlay::Quick;
+    }
+
+    /// The quick menu's keys: `Esc`/`Enter` close it back to typing
+    /// (the clock stays paused until the first keystroke, exactly as
+    /// after any tab), `n`/`p`/`m`/`r` act on the run and keep the
+    /// menu open so it names the new text, and the shell's crosslinks
+    /// (`Tab`, `?`, `q`, `f`) still work over it.
+    fn on_quick_key(&mut self, key: KeyEvent) {
+        if self.shell_keys(key.code) {
+            return;
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Enter => self.overlay = Overlay::None,
+            KeyCode::Char('n') => self.next_text(),
+            KeyCode::Char('p') => self.prev_text(),
+            KeyCode::Char('m') => self.cycle_mode(),
+            KeyCode::Char('r') => self.restart_trial(),
+            _ => {}
+        }
     }
 
     /// Return to typing. The clock stays paused until the **first
@@ -951,6 +974,9 @@ impl App {
     /// Crossing any other tab boundary leaves the stack behind, never
     /// carries it along.
     fn goto(&mut self, screen: Screen) {
+        // The quick menu belongs to the run it opened over: any tab
+        // change closes it (plan `improved-config` M3).
+        self.overlay = Overlay::None;
         if self.screen == Screen::Config && screen != Screen::Config {
             // Leaving the Recommender page with an edited draft still
             // applies it (plan `improved-config`).
@@ -993,7 +1019,7 @@ impl App {
     /// never end with a mistake in it (`Session::try_finish`).
     fn on_practice_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc => self.goto_config(),
+            KeyCode::Esc => self.open_quick(),
             // The tab bar is reachable from typing: `Tab` is not a keystroke
             // here (a tab character is typed as `Ctrl-I` on most terminals, and
             // the corpus has none), so it navigates instead of doing nothing.
@@ -2708,19 +2734,15 @@ impl App {
         self.restart_trial();
     }
 
-    /// F3: walk back through the history of played texts.
-    // The run keys left the config tab with plan `improved-config` M1
-    // and return on the Practice tab's `Esc` menu in M3, which calls
-    // this and [`App::cycle_mode`] again; until then they are parked.
-    #[allow(dead_code)]
+    /// `p` in the quick menu: walk back through the history of played texts.
     fn prev_text(&mut self) {
         if let Some(id) = self.history.pop() {
             self.load_entry(&id);
         }
     }
 
-    /// F4: whole -> 30s -> 60s -> 120s -> whole, re-cutting the same text.
-    #[allow(dead_code)]
+    /// `m` in the quick menu: whole -> 30s -> 60s -> 120s -> whole,
+    /// re-cutting the same text.
     fn cycle_mode(&mut self) {
         self.mode = self.mode.next();
         let id = self.trial.text_id.clone();
@@ -2773,6 +2795,9 @@ impl App {
                 languages: Vec::new(),
                 include: self.filter.include.clone(),
                 exclude: self.filter.exclude.clone(),
+                // The starvation count is over the gated pool: chips
+                // that empty the *set's* pool starve it just as much.
+                set_nodes: self.filter.set_nodes.clone(),
             };
             let offered = self
                 .corpus
@@ -2806,6 +2831,17 @@ impl App {
     /// constructor itself takes no sets, the file read happens outside it).
     pub fn set_sets(&mut self, sets: TextSets) {
         self.sets = sets;
+        self.sync_gate();
+    }
+
+    /// Mirror the active set into the pool filter (plan `improved-config`):
+    /// every enumeration of candidates runs through [`Filter::passes`], so
+    /// one sync moves the recommender, the read-outs and the starvation
+    /// counts at once. `default` mirrors to the empty gate — nothing is
+    /// cut. Call after any store change that can move the gate: activation,
+    /// deletion, and tree edits of the *active* set.
+    pub(crate) fn sync_gate(&mut self) {
+        self.filter.set_nodes.clone_from(&self.sets.active_nodes());
     }
 }
 

@@ -213,7 +213,7 @@ fn tab_walks_the_bar_wrapping_and_pauses_the_clock() {
 #[test]
 fn help_opens_from_config_and_closes_like_a_tab() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     press(&mut app, KeyCode::Char('?'));
     assert_eq!(app.screen, Screen::Help, "? opens the manual");
     press(&mut app, KeyCode::Esc);
@@ -266,7 +266,7 @@ fn config_pauses_the_session_clock() {
     let mut app = app();
     press(&mut app, KeyCode::Char('h'));
     assert!(!app.session.is_paused());
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab); // to config
     assert!(app.session.is_paused(), "config freezes the clock");
     press(&mut app, KeyCode::Esc); // the home page closes onto typing
     assert_eq!(app.screen, Screen::Practice);
@@ -378,7 +378,7 @@ fn zero_second_time_trial_expires_on_next_tick() {
 #[test]
 fn recommender_page_edits_and_commits() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc); // to config — the page opens at home
+    press(&mut app, KeyCode::Tab); // to config — the page opens at home
     assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
     press(&mut app, KeyCode::Left); // unselected: the slider does not answer
     assert_eq!(app.draft.window_words, 60, "arrows walk, they do not edit");
@@ -395,7 +395,7 @@ fn recommender_page_edits_and_commits() {
     // Back in: the page re-seeds from what is committed. Cursor down to
     // the length row, enter selects it at `preference`, the slider
     // moves, esc applies and closes.
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     assert_eq!(
         app.draft.window_words, 50,
         "the draft shows what is in force"
@@ -429,7 +429,7 @@ fn recommender_page_edits_and_commits() {
 #[test]
 fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('f'));
     press(&mut app, KeyCode::Enter); // select the window row
     let press_mods = |app: &mut App, code: KeyCode, mods: KeyModifiers| {
@@ -448,7 +448,7 @@ fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
     assert_eq!(app.draft.window_words, 200, "the axis tops out at 200");
     // Length shares the axis and the steps; difficulty runs 3–9 ch/word.
     press(&mut app, KeyCode::Esc); // commit and leave
-    press(&mut app, KeyCode::Esc); // back in: the draft re-seeds
+    press(&mut app, KeyCode::Tab); // back in: the draft re-seeds
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     press_mods(&mut app, KeyCode::Right, KeyModifiers::SHIFT); // 60 + 2 words
@@ -472,7 +472,7 @@ fn slider_steps_are_one_bar_char_shift_fifth_ctrl_three() {
 #[test]
 fn selecting_keeps_the_level_and_frees_the_cursor() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down); // onto weakness, on by default
@@ -504,7 +504,7 @@ fn config_esc_commits_and_closes_the_tab() {
     // closes onto typing; quitting still needs an explicit `q` (plan
     // `improved-config`).
     let mut app = app();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Enter); // select the window row
     press(&mut app, KeyCode::Right); // 60 -> 70
     assert_eq!(app.screen, Screen::Config);
@@ -514,7 +514,7 @@ fn config_esc_commits_and_closes_the_tab() {
     assert!(!app.should_quit);
     // An unedited page just closes: no commit, no re-cut, no warning.
     let text = app.trial.text.clone();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.screen, Screen::Practice);
     assert_eq!(app.trial.text, text, "looking around changes nothing");
@@ -561,7 +561,7 @@ fn restarted_trial_records_again() {
     let mut app = app();
     type_str(&mut app, "hello world");
     assert!(app.take_finished_attempt(1).is_some());
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     app.restart_trial(); // the run key, until M3's menu reclaims `r`
     press(&mut app, KeyCode::Esc); // back to typing
     assert!(!app.session.is_finished());
@@ -575,7 +575,7 @@ fn restarted_trial_records_again() {
 #[test]
 fn stats_tab_opens_from_config_and_walks_its_lists() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('s'));
     assert_eq!(
         app.screen,
@@ -682,7 +682,7 @@ fn stats_headline_and_list_follow_the_language() {
     app.attempts
         .push(stored_attempt("books/en/one", 2_000, 60.0, Vec::new()));
     app.attempts.push(long_slow);
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('s'));
 
     assert_eq!(
@@ -948,7 +948,7 @@ fn the_window_row_recuts_the_current_text() {
     )
     .expect("fixture");
     assert_eq!(app.trial.text, "aa bb", "cut to the 2-word window");
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Enter); // select the window row — its 2 is off-axis
     assert_eq!(
         app.draft.window_words, 20,
@@ -966,7 +966,7 @@ fn the_window_row_recuts_the_current_text() {
 #[test]
 fn weight_keys_walk_the_five_stops() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     for _ in 0..3 {
         press(&mut app, KeyCode::Down); // window → length → difficulty → weakness
     }
@@ -1078,7 +1078,7 @@ fn mixed_app() -> App {
 /// Leave typing (the config tab opens on its home page) and walk onto
 /// the sources panel.
 fn open_sources(app: &mut App) {
-    press(app, KeyCode::Esc); // to config
+    press(app, KeyCode::Tab); // to config
     press(app, KeyCode::Char('p'));
     assert_eq!(app.draft.panel, DraftPanel::Sources);
 }
@@ -1126,7 +1126,7 @@ fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
     // The reopened board starts its cursor on `en`; step onto the lit `de`
     // and switch it off — the pool opens up again, and the empty selection
     // is the spelling of *all*.
-    press(&mut app, KeyCode::Esc); // back onto the tab, on criteria…
+    press(&mut app, KeyCode::Tab); // back onto the tab, on criteria…
     press(&mut app, KeyCode::Char('p')); // …and onto the board again
     press(&mut app, KeyCode::Right); // cursor rests on `en`: step to `de`
     press(&mut app, KeyCode::Enter);
@@ -1251,7 +1251,7 @@ fn the_selection_survives_a_restart_through_the_file() {
 #[test]
 fn p_walks_the_panels_and_the_row_cursor_survives() {
     let mut app = mixed_app();
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     assert_eq!(app.draft.panel, DraftPanel::Criteria);
     press(&mut app, KeyCode::Down); // window -> length
     press(&mut app, KeyCode::Char('p'));
@@ -1278,7 +1278,7 @@ fn tab_leaves_the_tab_and_the_draft_rides_out_unrecut() {
     // its text, only the *next* pick feels the change.
     let mut app = app();
     let text = app.trial.text.clone();
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Enter); // select the window row
     press(&mut app, KeyCode::Right); // 60 -> 70
     press(&mut app, KeyCode::Tab); // config -> texts
@@ -1290,7 +1290,7 @@ fn tab_leaves_the_tab_and_the_draft_rides_out_unrecut() {
 #[test]
 fn f_lands_on_the_recommender_page_from_any_tab() {
     let mut app = app();
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     press(&mut app, KeyCode::Tab); // ... and off to texts
     press(&mut app, KeyCode::Char('f'));
     assert_eq!(app.screen, Screen::Config);
@@ -1305,7 +1305,7 @@ fn f_lands_on_the_recommender_page_from_any_tab() {
 fn alt_steps_pages_and_esc_peels_them() {
     let alt = |app: &mut App, code: KeyCode| app.on_key(KeyEvent::new(code, KeyModifiers::ALT));
     let mut app = app();
-    press(&mut app, KeyCode::Esc); // to config — home page
+    press(&mut app, KeyCode::Tab); // to config — home page
     alt(&mut app, KeyCode::Down); // Recommender -> Text sets
     assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
     alt(&mut app, KeyCode::Down); // wraps back home, peeling the stack
@@ -1368,7 +1368,7 @@ fn the_page_opens_at_the_runs_kind_and_commits_only_that_slot() {
     assert_eq!(app.trial_kind(), Kind::Code, "the run sits on code");
     // Give the prose profile a loud row first: the draft must not touch it.
     app.config.prose.length.weight = Weight::Requirement;
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     assert_eq!(
         app.draft.kind,
         Kind::Code,
@@ -1403,7 +1403,7 @@ fn k_flips_the_profile_under_the_draft_and_esc_commits_both() {
     )
     .expect("corpus has texts");
     app.config.code.length.weight = Weight::Priority;
-    press(&mut app, KeyCode::Esc); // to config
+    press(&mut app, KeyCode::Tab); // to config
     assert_eq!(app.draft.kind, Kind::Prose);
     // Light prose `length`: off -> preference by selecting it.
     press(&mut app, KeyCode::Down); // window -> length
@@ -1457,7 +1457,7 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
             KeyRecord::correct(3.0, 20),
         ],
     ));
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
@@ -1540,7 +1540,7 @@ fn enter_menus_the_run_replays_it_and_esc_walks_the_stack_back() {
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.attempts
         .push(stored_attempt("songs/pl/oberek", 6_000, 30.0, Vec::new()));
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('s'));
     // Release the first row's `en` scope so the Polish run is listed —
     // it is the newest and starts highlighted.
@@ -2988,7 +2988,7 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
 
 /// Park the app on the Config tab's Text sets page.
 fn open_sets(app: &mut App) {
-    press(app, KeyCode::Esc); // to config
+    press(app, KeyCode::Tab); // to config
     press_alt(app, KeyCode::Down); // Recommender -> Text sets
     assert_eq!(app.config_nav.top(), ConfigPage::TextSets);
 }
@@ -3132,16 +3132,16 @@ fn activating_a_set_gates_the_pool_and_an_empty_one_is_refused() {
     press(&mut app, KeyCode::Char('n'));
     type_name(&mut app, "narrow");
     press(&mut app, KeyCode::Enter);
-    // The cursor stands on the fresh, empty set: activating it would
-    // starve the pool, so `a` refuses with a warning.
+    // The cursor stands on the fresh, empty set: it has nothing to
+    // gate, so `a` refuses with a warning (plan `improved-config`).
     press(&mut app, KeyCode::Char('a'));
     assert!(app.sets.is_default(), "an empty set cannot gate");
     assert!(
         app.warning
             .as_deref()
             .expect("a refusal says why")
-            .contains("survives"),
-        "the warning names the starvation"
+            .contains("no parts"),
+        "the warning says the set is empty"
     );
     // Put a text in and the gate goes up.
     press(&mut app, KeyCode::Right);
@@ -3211,4 +3211,157 @@ fn the_page_edits_the_store_the_settings_file_carries() {
     let text = saved.to_json().expect("json");
     let back = Settings::from_json(&text).expect("round trip");
     assert_eq!(back.sets, app.sets, "the store rides the settings file");
+}
+
+#[test]
+fn the_esc_menu_holds_the_run_and_types_on() {
+    // `Esc` over a run opens the quick menu (plan `improved-config` M3):
+    // it floats over typing, sleeps the keyboard, and closes onto it.
+    let mut app = app();
+    type_str(&mut app, "he");
+    assert_eq!(app.session.pos(), 2);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice, "the menu floats over the run");
+    assert_eq!(app.overlay, Overlay::Quick);
+    assert!(app.session.is_paused(), "the menu pauses like any detour");
+    press(&mut app, KeyCode::Char('x'));
+    assert_eq!(app.session.pos(), 2, "typing sleeps behind the menu");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.overlay, Overlay::None, "esc types on");
+    assert!(
+        app.session.is_paused(),
+        "the clock waits for the first keystroke"
+    );
+    press(&mut app, KeyCode::Char('l'));
+    assert!(!app.session.is_paused(), "and the first keystroke runs it");
+    assert_eq!(app.session.pos(), 3, "that keystroke is a keystroke");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.overlay, Overlay::None, "enter types on too");
+}
+
+#[test]
+fn the_menu_run_keys_act_and_keep_it_open() {
+    let mut app = app();
+    type_str(&mut app, "he");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.session.pos(), 0, "r restarts the run");
+    assert_eq!(app.overlay, Overlay::Quick, "r keeps the menu open");
+    press(&mut app, KeyCode::Char('m'));
+    assert!(
+        matches!(app.mode, TrialMode::TimeTrial { .. }),
+        "m cycles the mode"
+    );
+    assert_eq!(app.overlay, Overlay::Quick);
+    app.filter.include = vec!["books/en/two".to_owned()];
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(
+        app.overlay,
+        Overlay::Quick,
+        "the menu stays put naming the new text"
+    );
+    assert_eq!(
+        app.trial.text_id, "books/en/two",
+        "n picked it through the menu"
+    );
+    press(&mut app, KeyCode::Char('p'));
+    assert_eq!(
+        app.trial.text_id, "books/en/one",
+        "p walks back through history"
+    );
+    assert_eq!(app.overlay, Overlay::Quick);
+}
+
+#[test]
+fn a_tab_switch_or_the_recommender_closes_the_menu() {
+    let mut one = app();
+    press(&mut one, KeyCode::Esc);
+    assert_eq!(one.overlay, Overlay::Quick);
+    press(&mut one, KeyCode::Tab);
+    assert_eq!(one.screen, Screen::Config);
+    assert_eq!(
+        one.overlay,
+        Overlay::None,
+        "the menu belongs to the run it left"
+    );
+    let mut two = app();
+    press(&mut two, KeyCode::Esc);
+    press(&mut two, KeyCode::Char('f'));
+    assert_eq!(
+        two.screen,
+        Screen::Config,
+        "f still reaches the Recommender"
+    );
+    assert_eq!(two.overlay, Overlay::None);
+}
+
+#[test]
+fn the_gate_mirrors_the_store_into_the_filter() {
+    // Every change that moves the gate moves the filter's copy with it,
+    // so every pool enumeration obeys (plan `improved-config` M3).
+    let mut app = mixed_app();
+    assert!(app.filter.set_nodes.is_empty(), "default gates nothing");
+    open_sets(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    type_name(&mut app, "narrow");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
+    tree_at(&mut app, "songs/de");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('p')); // back to the list
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.sets.active, "narrow");
+    assert_eq!(
+        app.filter.set_nodes,
+        ["songs/de"],
+        "activation mirrors the gate"
+    );
+    press(&mut app, KeyCode::Right);
+    tree_at(&mut app, "songs/en");
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(
+        app.filter.set_nodes,
+        ["songs/de", "songs/en"],
+        "a tree edit moves the live gate"
+    );
+    tree_at(&mut app, "songs/de");
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(
+        app.filter.set_nodes,
+        ["songs/en"],
+        "and so does cutting one back"
+    );
+    tree_at(&mut app, "songs/en");
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(
+        app.filter.set_nodes,
+        ["songs/en"],
+        "the gate cannot empty itself"
+    );
+    assert!(
+        app.warning
+            .as_deref()
+            .is_some_and(|w| w.contains("release")),
+        "the refusal says how to empty it: {:?}",
+        app.warning
+    );
+    press(&mut app, KeyCode::Char('p'));
+    press(&mut app, KeyCode::Up); // onto `default`
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.sets.is_default(), "a on default releases");
+    assert!(app.filter.set_nodes.is_empty(), "the release mirrors too");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(
+        app.filter.set_nodes,
+        ["songs/en"],
+        "re-activation gates again"
+    );
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.sets.is_default());
+    assert!(
+        app.filter.set_nodes.is_empty(),
+        "deletion releases the mirror"
+    );
 }

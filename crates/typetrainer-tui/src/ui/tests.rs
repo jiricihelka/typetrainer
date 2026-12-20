@@ -90,7 +90,7 @@ fn footer_is_minimal_in_typing_mode() {
     // Typing mode shows only the route out — no F-key clutter.
     let app = app_fixture();
     let screen = render(&app);
-    assert!(screen.contains("[esc] config"), "{screen}");
+    assert!(screen.contains("[esc] menu"), "{screen}");
     assert!(!screen.contains("f2"), "no F-keys in typing mode");
     assert!(!screen.contains("f5"), "no F-keys in typing mode");
 }
@@ -570,7 +570,7 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
 #[test]
 fn config_tab_shows_the_pages_and_the_focused_page() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Tab.into());
     assert_eq!(app.screen, Screen::Config);
     let screen = render(&app);
     assert!(
@@ -628,7 +628,7 @@ fn help_tab_is_the_manual_and_opens_from_config() {
 #[test]
 fn the_recommender_page_lists_the_window_and_the_five_criteria() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into()); // to config — home page
+    app.on_key(KeyCode::Tab.into()); // to config — home page
     let screen = render(&app);
     assert!(screen.contains("window"), "{screen}");
     assert!(screen.contains("length"), "{screen}");
@@ -650,7 +650,7 @@ fn reco_rows_are_gauges_needle_and_stops() {
     // difficulty), weight ladders filled to the active stop, words carrying
     // the same values for any terminal.
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Tab.into());
     let screen = render(&app);
     assert_eq!(
         screen.matches('┼').count(),
@@ -672,7 +672,7 @@ fn reco_footer_and_help_follow_the_selection() {
     // rests on — and swaps to the edit keys once `enter` selects it
     // (plan `improved-config`).
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Tab.into());
     let screen = render(&app);
     assert!(screen.contains("[↑↓] row"), "{screen}");
     assert!(screen.contains("[enter] select"), "{screen}");
@@ -1279,7 +1279,7 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
 #[test]
 fn the_recommender_page_names_the_profile_and_k_flips_it() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Tab.into());
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -2823,5 +2823,52 @@ fn the_sets_page_paints_the_name_input_and_the_edited_set() {
     assert!(
         screen.contains("gates the pool right now"),
         "the help names the gate:\n{screen}"
+    );
+}
+
+// ------------------------------------------------------------
+// The Practice quick menu (plan `improved-config` M3).
+// ------------------------------------------------------------
+
+#[test]
+fn the_quick_menu_floats_over_the_run_naming_pool_and_keys() {
+    let mut app = app_on("hello world\n\nsecond paragraph of the run");
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("menu — esc or enter to type on"),
+        "the popup names itself and its one exit:\n{screen}"
+    );
+    assert!(
+        screen.contains("every text"),
+        "the default pool reads as open:\n{screen}"
+    );
+    assert!(screen.contains("whole run"), "the mode is named:\n{screen}");
+    assert!(
+        screen.contains("n next text · p back · m mode · r restart"),
+        "the leftovers live here now:\n{screen}"
+    );
+    assert!(
+        screen.contains("[esc] type on"),
+        "the footer names the way out:\n{screen}"
+    );
+    assert!(
+        screen.contains("hello world"),
+        "the run stays visible behind the menu:\n{screen}"
+    );
+}
+
+#[test]
+fn the_quick_menu_names_the_active_set_as_the_pool() {
+    let mut app = app_fixture();
+    let mut sets = typetrainer_core::select::TextSets::default();
+    assert!(sets.add_set("winter"), "fixture set");
+    sets.active = "winter".to_owned();
+    app.set_sets(sets);
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("set `winter`"),
+        "the gate is named where the pool is:\n{screen}"
     );
 }

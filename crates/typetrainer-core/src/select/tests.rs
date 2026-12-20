@@ -94,6 +94,54 @@ fn falloff_is_quadratic_and_never_zero() {
 }
 
 #[test]
+fn a_gated_filter_passes_only_its_sets_members() {
+    let all = corpus_of(&["books/en/a", "songs/en/b", "songs/de/c"]);
+    assert_eq!(
+        ids_of(&all, &Filter::default()).len(),
+        3,
+        "an empty gate — the implicit `default` — gates nothing"
+    );
+
+    let gated = Filter {
+        set_nodes: vec!["songs".to_owned()],
+        ..Filter::default()
+    };
+    assert_eq!(
+        ids_of(&all, &gated),
+        ["songs/en/b", "songs/de/c"],
+        "a node admits its whole subtree"
+    );
+
+    let sibling = Filter {
+        set_nodes: vec!["songs/en".to_owned()],
+        ..Filter::default()
+    };
+    assert_eq!(
+        ids_of(&all, &sibling),
+        ["songs/en/b"],
+        "the gate is a directory cut, not a string prefix"
+    );
+
+    let and_langs = Filter {
+        set_nodes: vec!["songs".to_owned()],
+        languages: vec!["de".to_owned()],
+        ..Filter::default()
+    };
+    assert_eq!(
+        ids_of(&all, &and_langs),
+        ["songs/de/c"],
+        "the gate joins the chips — a candidate must pass both"
+    );
+
+    let open = Sources::default();
+    assert_eq!(
+        open.filter_over(&gated).set_nodes,
+        ["songs"],
+        "counting over a base keeps its gate — the read-out counts what the recommender obeys"
+    );
+}
+
+#[test]
 fn absolute_filters_are_hard_cuts() {
     let all = corpus_of(&["books/en/a", "songs/en/b", "books/de/c"]);
 
@@ -528,6 +576,7 @@ fn the_model_rows_save_no_target() {
 #[test]
 fn sources_apply_and_count_over_the_base_filter() {
     let base = Filter {
+        set_nodes: vec![],
         categories: vec![],
         languages: vec![],
         include: vec!["songs/".into()],

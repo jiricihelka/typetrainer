@@ -73,6 +73,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Screen::Stats => draw_stats(frame, app, body),
         Screen::Help => draw_help(frame, app, body),
     }
+    if app.overlay == Overlay::Quick {
+        draw_quick(frame, app, body);
+    }
     frame.render_widget(footer(app, foot), foot);
     frame.render_widget(tab_bar(app, bar), bar);
 }
@@ -242,13 +245,22 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
     };
     let done = app.session.is_finished();
     match (app.overlay, app.screen) {
+        // The quick menu owns the keyboard, so the footer names its keys.
+        (Overlay::Quick, _) => {
+            hint("esc", "type on");
+            hint("n", "next text");
+            hint("p", "back");
+            hint("m", "mode");
+            hint("r", "restart");
+            hint("tab", "tabs");
+        }
         (_, Screen::Practice) if done => {
             hint("enter", "next text");
             hint("s", "stats");
             hint("tab", "tabs");
         }
         (_, Screen::Practice) => {
-            hint("esc", "config");
+            hint("esc", "menu");
             hint("bksp", "undo a key");
             hint("tab", "tabs");
             if matches!(app.mode, TrialMode::TimeTrial { .. }) {
@@ -814,6 +826,46 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     // manual (plan `improved-config`), plus the border. Smaller terminals
     // get what fits.
     frame.render_widget(help_panel(app), centered_rect(72, 44, area));
+}
+
+/// The Practice tab's `Esc` menu (plan `improved-config` M3): what the
+/// run is, which set gates its pool, and the four run keys the Config
+/// tab used to own. It pauses the clock like any detour and floats over
+/// the typing screen, which stays visible behind it.
+fn draw_quick(frame: &mut Frame, app: &App, area: Rect) {
+    let rect = centered_rect(56, 8, area);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(quick_panel(app), rect);
+}
+
+fn quick_panel(app: &App) -> Paragraph<'static> {
+    let th = &app.theme;
+    let row = |label: &str, value: String| {
+        Line::from(vec![
+            Span::styled(format!(" {label:<5}"), th.muted()),
+            Span::styled(value, th.value()),
+        ])
+    };
+    let pool = if app.sets.is_default() {
+        "every text".to_owned()
+    } else {
+        format!("set `{}`", app.sets.active)
+    };
+    Paragraph::new(vec![
+        row("text", trial_heading(app)),
+        row("pool", pool),
+        row("mode", app.mode.label()),
+        Line::from(""),
+        Line::from(Span::styled(
+            " n next text · p back · m mode · r restart",
+            th.muted(),
+        )),
+        Line::from(Span::styled(
+            " tab walks tabs · esc or enter types on",
+            th.muted(),
+        )),
+    ])
+    .block(panel(app).title(" menu — esc or enter to type on "))
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -3051,7 +3103,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         Line::from(""),
         head("keys"),
         note("type keystroke · bksp undo · ctrl-d finish (timed runs)"),
-        note("tab switch tabs · esc config · s stats · ? help · q quit"),
+        note("tab switch tabs · esc menu · s stats · ? help · q quit"),
         note("f opens the recommender page from any tab"),
         Line::from(""),
         head("config tab"),

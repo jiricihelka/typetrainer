@@ -14,8 +14,8 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, LENGTH_MAX, LENGTH_MIN, TextSets, WINDOW_MAX, WINDOW_MIN,
-    Weight,
+    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, TextSets, WINDOW_MAX,
+    WINDOW_MIN, Weight,
 };
 
 use super::{App, Draft, DraftPanel, Screen, SourceChips};
@@ -501,6 +501,9 @@ impl App {
             languages: Vec::new(),
             include: self.filter.include.clone(),
             exclude: self.filter.exclude.clone(),
+            // The read-out counts the gated pool: what the recommender
+            // will obey (plan `improved-config`).
+            set_nodes: self.filter.set_nodes.clone(),
         };
         let total = self
             .corpus
@@ -873,24 +876,40 @@ impl App {
         }
         let name = self.set_cur();
         self.sets.remove_set(&name);
+        self.sync_gate();
         let last = self.set_rows().len() - 1;
         self.config_nav.set_sel = self.config_nav.set_sel.min(last);
     }
 
     /// `a`: gate the pool through the chosen set; on the `default` row
-    /// it releases the gate. A set whose every text the source chips
-    /// already exclude would starve the pool, so `a` refuses it.
+    /// it releases the gate. An empty set has nothing to gate, and a
+    /// set whose every text the source chips already exclude would
+    /// starve the pool, so `a` refuses both.
     fn sets_activate(&mut self) {
         let name = self.set_cur();
         if name != TextSets::DEFAULT {
             let Some(set) = self.sets.find(&name) else {
                 return;
             };
+            if set.nodes.is_empty() {
+                self.warning = Some(format!(
+                    "`{name}` has no parts yet — open the tree with → and choose some"
+                ));
+                return;
+            }
+            // The candidate's paths *replace* the live gate for the
+            // count — passing them through the filter that already
+            // carries the old gate would gate twice (plan
+            // `improved-config`).
+            let probe = Filter {
+                set_nodes: set.nodes.clone(),
+                ..self.filter.clone()
+            };
             let offered = self
                 .corpus
                 .entries()
                 .iter()
-                .filter(|e| self.filter.passes(e) && set.contains(&e.meta.id))
+                .filter(|e| probe.passes(e))
                 .count();
             if offered == 0 {
                 self.warning = Some(format!(
@@ -900,6 +919,7 @@ impl App {
             }
         }
         self.sets.active = name;
+        self.sync_gate();
     }
 
     /// `space` on a tree part: the whole subtree in, or out. `default`
@@ -934,9 +954,43 @@ impl App {
             kids.dedup();
             kids
         };
-        if let Some(set) = self.sets.find_mut(&name) {
-            set.toggle(&node.path, kids);
+        // The edit lands on a clone first: while the set is the live
+        // gate it may not lose its last part, and no edit may leave the
+        // gate offering nothing — the mirror in the filter has to keep
+        // telling the truth (plan `improved-config`).
+        let Some(set) = self.sets.find(&name) else {
+            return;
+        };
+        let mut edited = set.clone();
+        edited.toggle(&node.path, kids);
+        if self.sets.active == name {
+            if edited.nodes.is_empty() {
+                self.warning = Some(format!(
+                    "`{name}` gates the pool — press a on default to release it first"
+                ));
+                return;
+            }
+            let probe = Filter {
+                set_nodes: edited.nodes.clone(),
+                ..self.filter.clone()
+            };
+            let offered = self
+                .corpus
+                .entries()
+                .iter()
+                .filter(|e| probe.passes(e))
+                .count();
+            if offered == 0 {
+                self.warning = Some(format!(
+                    "no text of `{name}` would survive the source selection — the part stays in"
+                ));
+                return;
+            }
         }
+        if let Some(set) = self.sets.find_mut(&name) {
+            *set = edited;
+        }
+        self.sync_gate();
     }
 
     /// `t` on a tree row: the Texts tab on this node — a text leaf opens

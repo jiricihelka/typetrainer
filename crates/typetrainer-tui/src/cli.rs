@@ -94,6 +94,9 @@ impl Cli {
             languages: self.language.clone(),
             include: Vec::new(),
             exclude: self.exclude.clone(),
+            // The text-set gate rides in from the saved store (main),
+            // never from the command line (plan `improved-config`).
+            set_nodes: Vec::new(),
         }
     }
 

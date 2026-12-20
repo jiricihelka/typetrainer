@@ -823,6 +823,11 @@ pub struct Filter {
     pub include: Vec<String>,
     /// Excluded id prefixes; wins over `include`.
     pub exclude: Vec<String>,
+    /// The active text set's node paths (plan `improved-config`): a text
+    /// survives only if one of them covers its id, exactly as
+    /// [`TextSet::contains`] counts. Empty gates nothing — the implicit
+    /// `default` set, and every run started without one.
+    pub set_nodes: Vec<String>,
 }
 
 impl Filter {
@@ -834,6 +839,9 @@ impl Filter {
             return false;
         }
         if !self.languages.is_empty() && !self.languages.contains(&entry.meta.language) {
+            return false;
+        }
+        if !self.set_nodes.is_empty() && !self.set_nodes.iter().any(|n| sets::covers(n, id)) {
             return false;
         }
         if !self.exclude.iter().any(|p| id.starts_with(p.as_str()))
@@ -889,7 +897,8 @@ impl Sources {
 
     /// This selection as a full [`Filter`] over the same id-prefix rules
     /// `base` carries — so counting corpus entries through it counts exactly
-    /// what the tab's read-out counts.
+    /// what the tab's read-out counts. The active set's gate rides along
+    /// too: what the recommender obeys is the gated pool.
     #[must_use]
     pub fn filter_over(&self, base: &Filter) -> Filter {
         Filter {
@@ -897,6 +906,7 @@ impl Sources {
             languages: self.languages.clone(),
             include: base.include.clone(),
             exclude: base.exclude.clone(),
+            set_nodes: base.set_nodes.clone(),
         }
     }
 

@@ -22,7 +22,7 @@ navigation pushes a new one.
 | --- | --- | --- |
 | M1 | Config-tab shell: page sidebar + body + focused-option help window; Recommender page replaces `Overlay::Reco` (`f` lands on the page) | done |
 | M2 | Text sets: core store (`recommendation.json` v3) + page — create/rename/delete sets (`default` locked), corpus-tree subtree picker, `t` jumps to that node in Texts | done |
-| M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | planned |
+| M3 | Active-set wiring into the recommender pool + Practice `Esc` popup with the leftovers (`n`/`p`/`m`/`r`, current text, active set) | done |
 | M4 | Escape strip: replace the crumb mirror on every stacking tab (Texts, Stats, Config) + help screen + tapes + gate | planned |
 
 ## Context
@@ -153,7 +153,7 @@ None new — serde/serde_json and the persist paths already exist.
       doc examples; persist wiring; sets page + tree + `t` jump. Verify:
       core unit tests, state tests (subtree toggle, default refused, `t`
       lands explorer + `Link`), render fixture.
-- [ ] M3: pool gating (`default` no-op test) + `Overlay::Quick` popup with
+- [x] M3: pool gating (`default` no-op test) + `Overlay::Quick` popup with
       moved keys. Verify: gating unit test, popup open/close/state tests,
       render test.
 - [ ] M4: `escape_strip()` per tab + click-to-pop; help-screen section;
