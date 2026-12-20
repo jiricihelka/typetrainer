@@ -1,8 +1,9 @@
 //! Rendering: one immediate-mode draw per frame, no state kept here.
 //!
 //! A tab shell — bar on top, footer below, one tab in between: `Practice`
-//! (typing), `Config` (the run and its keys), `Stats` (the year of runs
-//! behind the headline EWPM) and `Help` (the manual).
+//! (typing), `Config` (the run and its keys), `Texts` (the corpus explorer,
+//! plan `texts-tab`), `Stats` (the year of runs behind the headline EWPM)
+//! and `Help` (the manual).
 //! Visual language (modern-TUI inspired): rounded panels, dim labels with
 //! bold values, a progress bar and one-line key hints. The practice view
 //! word-wraps the text; typed characters are correct or wrong, the cursor is
@@ -35,9 +36,9 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, DraftPanel, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
-    SidebarTab, YEAR_SECS,
+    SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
-use crate::ui::short::{short_kind, short_lang};
+use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
 
 /// Usable columns inside the 66-wide config panel (`centered_rect(66, ..)`
@@ -72,6 +73,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.screen {
         Screen::Practice => draw_practice(frame, app, body),
         Screen::Config => draw_config(frame, app, body),
+        Screen::Texts => draw_texts(frame, app, body),
         Screen::Stats => draw_stats(frame, app, body),
         Screen::Help => draw_help(frame, app, body),
     }
@@ -157,10 +159,13 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("end", "to the end");
             hint("esc", "back to the menu");
         }
-        Some(Layer::Viewer { .. }) => {
+        Some(Layer::Viewer { meta, map, .. }) => {
             hint("↑/↓", "scroll");
             hint("pgup/pgdn", "page");
             hint("end", "to the end");
+            if meta.as_ref().is_some_and(|m| !m.slices.is_empty()) {
+                hint("s", map.next().label());
+            }
             hint("esc", "back");
         }
         Some(Layer::Menu { .. }) => {
@@ -168,7 +173,9 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("enter", "open");
             hint("esc", "back to the list");
         }
-        Some(Layer::Text { .. }) | None => {
+        // A Texts layer on top belongs to the other tab — Stats shows
+        // its root lists under it (plan `texts-tab`).
+        Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
             // Round 12 (owner: "In the bottom bar show always only
             // hotkeys that work with the current selection"): the
             // selection keys appear only where they act — `v` over a
@@ -229,6 +236,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             hint("?", "help");
             hint("q", "quit");
         }
+        (_, Screen::Texts) => texts_hints(app, &mut hint),
         (_, Screen::Stats) => stats_hints(app, &mut hint),
         (_, Screen::Help) => {
             hint("esc", "back to typing");
@@ -327,6 +335,17 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
 /// provenance, a braille speed chart (5 s sliding average, zero baseline,
 /// centered average-WPM line) and the (auto-sized) miss list. The footer the
 /// shell draws below carries the keys (`enter` on, `s` stats).
+/// The trial's title with its named slice attached: `Song · Chorus`
+/// when the run sits on a named node (plan `named-slices`), the bare
+/// title otherwise — hand-made ranges stay nameless there and the
+/// practice header shows their raw span.
+fn trial_heading(app: &App) -> String {
+    match app.trial.slice_label.as_deref() {
+        Some(label) => format!("{} · {label}", app.trial.title),
+        None => app.trial.title.clone(),
+    }
+}
+
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
     let mx = area.width / 10;
@@ -339,7 +358,7 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     };
     let block = panel(app).title(Line::from(vec![
         Span::styled(" results ", app.theme.value()),
-        Span::styled(format!("{} ", app.trial.title), app.theme.muted()),
+        Span::styled(format!("{} ", trial_heading(app)), app.theme.muted()),
     ]));
     frame.render_widget(&block, rect);
     // The miss panel grows with its wrapped content so the whole list
@@ -524,9 +543,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 36 rows: 34 content lines since the sidebar-tab keys joined the
-    // manual (round 5), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 36, area));
+    // 41 rows: 39 content lines since the texts tab joined the manual
+    // (plan `texts-tab`), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 41, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -558,11 +577,13 @@ fn stats_panel(app: &App) -> Paragraph<'static> {
     Paragraph::new(stats).block(
         panel(app)
             .title(Line::from(vec![
-                Span::styled(format!(" {} ", app.trial.title), app.theme.value()),
+                Span::styled(format!(" {} ", trial_heading(app)), app.theme.value()),
                 Span::styled(app.trial.text_id.clone(), app.theme.muted()),
-                // Sliced trials (recommender picks) name their char range.
+                // Unnamed ranges name themselves by span; a named node
+                // already carries its label in the heading (plan
+                // `named-slices`).
                 Span::styled(
-                    if app.trial.start > 0 {
+                    if app.trial.start > 0 && app.trial.slice_label.is_none() {
                         let end = app.trial.start + app.trial.text.chars().count();
                         format!(" ·{}–{} ", app.trial.start, end)
                     } else {
@@ -935,6 +956,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             text,
             meta,
             slice,
+            map,
             scroll,
         }) => {
             frame.render_widget(Clear, view);
@@ -945,6 +967,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
                 text.as_ref(),
                 meta.as_ref(),
                 *slice,
+                *map,
                 *scroll,
                 view,
             );
@@ -986,6 +1009,286 @@ fn dim_region(buf: &mut Buffer, area: Rect, ink: Color) {
                 }
             }
         }
+    }
+}
+
+/// The Texts tab (plan `texts-tab`): the corpus as a directory tree on
+/// the left and one text's metadata and preview on the right — where
+/// Stats puts its chart and runs. The same location bar above and
+/// escape strip below; the tab shares its navigation stack with Stats,
+/// so `Esc` walks back along a crosslink.
+fn draw_texts(frame: &mut Frame, app: &App, area: Rect) {
+    let rects = texts_layout(area);
+    frame.render_widget(texts_headline(app), rects.headline);
+    frame.render_widget(texts_tree_panel(app, rects.tree.height), rects.tree);
+    texts_body(frame, app, &rects);
+    frame.render_widget(crumb_strip(app, rects.crumbs.width), rects.crumbs);
+}
+
+/// The Texts tab's regions: [`stats_layout`]'s geometry — the location
+/// line, the 40-column tree beside the body, the escape strip at the
+/// foot — but the body is one pane where Stats splits chart over runs.
+#[derive(Debug, Clone, Copy)]
+struct TextsRects {
+    /// The location line and the corpus counts, across the top.
+    headline: Rect,
+    /// The clickable escape stack, one line above the footer.
+    crumbs: Rect,
+    /// The corpus tree, left.
+    tree: Rect,
+    /// The identity card, right column top — inside `right`.
+    meta: Rect,
+    /// The preview, right column bottom — inside `right`.
+    preview: Rect,
+}
+
+/// The tree column beside one body pane, cut in one place so the M3
+/// click handler will mean exactly what the renderer drew.
+fn texts_layout(area: Rect) -> TextsRects {
+    let [headline, rest] =
+        Layout::vertical([Constraint::Length(4), Constraint::Min(4)]).areas(area);
+    let [body, crumbs] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(rest);
+    let [tree, right] =
+        Layout::horizontal([Constraint::Length(TREE_COLS), Constraint::Min(16)]).areas(body);
+    let [meta, preview] =
+        Layout::vertical([Constraint::Length(META_ROWS), Constraint::Min(4)]).areas(right);
+    TextsRects {
+        headline,
+        crumbs,
+        tree,
+        meta,
+        preview,
+    }
+}
+
+/// The tree column's width — the same 40 columns the Stats selector
+/// claims, so the pair of tabs line up.
+pub(crate) const TREE_COLS: u16 = 40;
+
+/// The identity card's height: two borders and the sidecar's three
+/// lines — author, kind, tags.
+const META_ROWS: u16 = 5;
+
+/// The preview rectangle for a whole frame's area: the key handler
+/// scrolls a focused slice into view at exactly the width and height
+/// the renderer will wrap it at.
+pub(crate) fn texts_preview_rect(frame: Rect) -> Rect {
+    texts_layout(shell_rows(frame)[1]).preview
+}
+
+/// The Texts location line and its detail row: the path in the corpus,
+/// then the open text's own numbers or the corpus's totals — the shape
+/// of [`headline_panel`], with the corpus where Stats shows the runs.
+fn texts_headline(app: &App) -> Paragraph<'static> {
+    let dim = app.theme.muted();
+    let parts = app.location();
+    let last = parts.len().saturating_sub(1);
+    let mut trail = vec![Span::styled(" » ", dim)];
+    for (n, part) in parts.iter().enumerate() {
+        if n > 0 {
+            trail.push(Span::styled(" > ", dim));
+        }
+        let style = if n == last {
+            app.theme.value().add_modifier(Modifier::BOLD)
+        } else {
+            app.theme.text()
+        };
+        trail.push(Span::styled(part.clone(), style));
+    }
+    let detail = if let Some((id, _)) = app.texts_page() {
+        let rows = app.texts_page_rows(id);
+        let words = rows.first().map_or(0, |(_, words)| *words);
+        let slices = rows.len().saturating_sub(1);
+        let plural = if slices == 1 { "" } else { "s" };
+        format!(" {words} words · {slices} slice{plural} ")
+    } else {
+        let texts = app.corpus.entries().len();
+        let categories = app.corpus_categories().len();
+        format!(" {texts} texts · {categories} categories ")
+    };
+    Paragraph::new(vec![
+        Line::from(trail),
+        Line::from(Span::styled(detail, dim)),
+    ])
+    .block(panel(app).title(" texts "))
+}
+
+/// The corpus tree: the sources, directories and texts of the explorer
+/// — or the open page's own list, the text then its slice nodes. The
+/// count column reads per kind: texts inside a directory, words for a
+/// text or slice. `▸` marks the highlighted row, as in the Stats
+/// selector.
+fn texts_tree_panel(app: &App, height: u16) -> Paragraph<'static> {
+    // Same geometry as the Stats selector: 38 inner columns — mark,
+    // space, label, four for the count.
+    const LABEL: usize = 32;
+    let rows = app.texts_rows();
+    let selected = app.texts_selected();
+    let th = &app.theme;
+    let dim = th.muted();
+    let (first, count) = list_window(rows.len(), height.saturating_sub(2), selected);
+    let lines: Vec<Line<'static>> = rows[first..first + count]
+        .iter()
+        .enumerate()
+        .map(|(i, (row, n))| {
+            let active = first + i == selected;
+            let glyph = if active { "▸" } else { " " };
+            let base = match row {
+                TextsRow::Source(_) => th.value().fg.unwrap_or(Color::Reset),
+                TextsRow::Category(category) => th.tint(category),
+                TextsRow::Lang(lang) => th.tint(lang),
+                TextsRow::Text(id) => th.tint(id),
+                TextsRow::Slice(..) => th.table_slice().fg.unwrap_or(Color::Reset),
+            };
+            let ink = if active {
+                Style::from(base).add_modifier(Modifier::BOLD)
+            } else {
+                Style::from(base)
+            };
+            let label = match row {
+                TextsRow::Source(source) => source_label(source).to_owned(),
+                TextsRow::Category(category) => kind_name(category).to_owned(),
+                TextsRow::Lang(lang) => short_lang(lang).to_owned(),
+                TextsRow::Text(id) => ellipsize(app.text_title(id), LABEL),
+                TextsRow::Slice(start, len) => {
+                    ellipsize(app.texts_slice_label_at(*start, *len), LABEL)
+                }
+            };
+            Line::from(vec![
+                Span::styled(format!("{glyph} {label:<LABEL$}"), ink),
+                Span::styled(format!("{n:>4}"), dim),
+            ])
+        })
+        .collect();
+    Paragraph::new(lines).block(panel(app).title(" tree "))
+}
+
+/// The Texts body pane: the right column previews whatever
+/// `App::texts_preview` names — the open page (its wrapped text with
+/// the slice map over it, plan `named-slices` M7/M8, and the focused
+/// slice marked) or, per the owner's `texts-tab` review, the text the
+/// explorer's cursor merely rests on. Only a directory row leaves the
+/// column as the way-in note.
+fn texts_body(frame: &mut Frame, app: &App, rects: &TextsRects) {
+    let th = &app.theme;
+    let Some((id, entry, scroll, map)) = app.texts_preview() else {
+        // No text under the cursor: the whole right column is the way in.
+        let whole = Rect {
+            x: rects.meta.x,
+            y: rects.meta.y,
+            width: rects.meta.width,
+            height: rects.meta.height + rects.preview.height,
+        };
+        let note = Paragraph::new(Line::from(Span::styled(
+            " the corpus — alt+↑/↓ walks the tree, enter opens a text ",
+            th.muted(),
+        )))
+        .block(panel(app).title(" preview "));
+        frame.render_widget(note, whole);
+        return;
+    };
+    let title = format!(" preview · {} ", app.text_title(&id));
+    let Some(found) = app.corpus.find(&id) else {
+        let note = Paragraph::new(Line::from(Span::styled(
+            " this text is not in the corpus any more, so there is nothing to show ",
+            th.warn(),
+        )))
+        .wrap(Wrap { trim: false })
+        .block(panel(app).title(title));
+        frame.render_widget(note, rects.preview);
+        return;
+    };
+    // Metadata above the reading pane: the sidecar's identity, then the
+    // text itself with the slice map and the focused slice marked.
+    frame.render_widget(texts_meta_panel(app, found), rects.meta);
+    let slice = app.texts_slice(&id, entry);
+    let width = usize::from(rects.preview.width.saturating_sub(2)).max(1);
+    let lines = viewer_lines(&found.text, slice, &found.meta.slices, map, width, th);
+    let visible = usize::from(rects.preview.height.saturating_sub(2)).max(1);
+    let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
+    frame.render_widget(
+        Paragraph::new(lines)
+            .scroll((u16::try_from(first).unwrap_or(0), 0))
+            .block(panel(app).title(title)),
+        rects.preview,
+    );
+}
+
+/// The page's identity card: who wrote it and when, what kind of text
+/// it is and in what tongue, and what it carries as tags — the fields
+/// the sidecar holds, absent ones simply omitted (plan `texts-tab`).
+fn texts_meta_panel(app: &App, found: &typetrainer_core::corpus::TextEntry) -> Paragraph<'static> {
+    let th = &app.theme;
+    let meta = &found.meta;
+    let mut who: Vec<String> = Vec::new();
+    if let Some(author) = &meta.author {
+        who.push(author.clone());
+    }
+    if let Some(year) = meta.year {
+        who.push(year.to_string());
+    }
+    let who_line = if who.is_empty() {
+        "—".to_owned()
+    } else {
+        who.join(" · ")
+    };
+    let kind = kind_name(&meta.category).to_owned();
+    let lang = lang_name(&meta.language).to_owned();
+    let licence = meta.license.clone().unwrap_or_else(|| "—".to_owned());
+    let tags = if meta.tags.is_empty() {
+        "no tags".to_owned()
+    } else {
+        meta.tags
+            .iter()
+            .map(|tag| format!("#{tag}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    Paragraph::new(vec![
+        Line::from(Span::styled(format!(" {who_line} "), th.value())),
+        Line::from(Span::styled(
+            format!(" {kind} · {lang} · {licence} "),
+            th.muted(),
+        )),
+        Line::from(Span::styled(format!(" {tags} "), th.faint())),
+    ])
+    .block(panel(app).title(" meta "))
+}
+
+/// The Texts key language: `Alt` chords steer the tree everywhere;
+/// plain arrows scroll whatever preview shows — a page's text or the
+/// explorer's selected one (owner, `texts-tab`: "normal arrows will
+/// scroll the text preview").
+fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
+    if let Some(Layer::TextsPage { id, .. }) = app.top_layer() {
+        hint("↑/↓", "scroll");
+        if app
+            .corpus
+            .find(id)
+            .is_some_and(|entry| !entry.meta.slices.is_empty())
+        {
+            hint("s", app.texts_map.next().label());
+        }
+        hint("alt-↑/↓", "slices");
+        hint("enter", "show slice");
+        hint("esc", "close");
+    } else {
+        hint("alt-↑/↓", "browse");
+        hint("enter", "open");
+        if let Some((id, _, _, map)) = app.texts_preview() {
+            // The selected text previews, so its arrows scroll it and
+            // `s` maps its slices (owner's review round 2).
+            hint("↑/↓", "scroll");
+            if app
+                .corpus
+                .find(&id)
+                .is_some_and(|entry| !entry.meta.slices.is_empty())
+            {
+                hint("s", map.next().label());
+            }
+        }
+        hint("alt-←", "back");
+        hint("esc", "leave");
     }
 }
 
@@ -1061,17 +1364,52 @@ fn list_window(len: usize, rows: u16, selected: usize) -> (usize, usize) {
 /// The columns are colour-coded with the theme's quiet accents — blue
 /// dates, sage tags, rose slices — while mode and accuracy stay grey and
 /// the wpm keeps the value ink.
+/// Widths of the runs table's measured columns — the heading, the rows
+/// and [`metric_spans`] share them.
+const WPM: usize = 5;
+const ACC: usize = 5;
+
+/// The wpm and acc cells of a runs row: the scope's own metric where it
+/// measures the run, a pair of em-dashes where a named slice cannot
+/// (plan `named-slices`). `at` maps a value onto the scope's gradient.
+fn metric_spans(
+    shown: Option<(f64, f64)>,
+    th: &Theme,
+    at: impl Fn(f64, f64, f64) -> f64,
+    wpm_bounds: (f64, f64),
+    acc_bounds: (f64, f64),
+) -> Vec<Span<'static>> {
+    if let Some((wpm, acc)) = shown {
+        let (wpm_lo, wpm_hi) = wpm_bounds;
+        let (acc_lo, acc_hi) = acc_bounds;
+        vec![
+            Span::styled(format!("{wpm:>WPM$.1} "), th.grade(at(wpm, wpm_lo, wpm_hi))),
+            Span::styled(
+                format!("{:>ACC$.1}%", acc * 100.0),
+                th.grade(at(acc, acc_lo, acc_hi)),
+            ),
+        ]
+    } else {
+        // A run that grazed the slice: listed, but not measurable
+        // inside it — an em-dash, not a zero.
+        vec![
+            Span::styled(format!("{:>WPM$} ", "—"), th.muted()),
+            Span::styled(format!("{:>ACC$}", "—"), th.muted()),
+        ]
+    }
+}
+
 fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
     // Column widths, shared by the heading and the rows so they stay in
-    // one grid. 67 is what the fixed columns, their separators, the text
-    // column's own separator and the two panel borders cost.
+    // one grid. 70 is what the fixed columns, their separators, the text
+    // column's own separator and the two panel borders cost. The slice
+    // column is wide enough to read a sibling join's name (plan
+    // `named-slices`); longer labels keep their ellipsis.
     const LANG: usize = 4;
     const KIND: usize = 10;
     const MODE: usize = 6;
-    const SLICE: usize = 9;
-    const WPM: usize = 5;
-    const ACC: usize = 5;
-    const OVERHEAD: u16 = 67;
+    const SLICE: usize = 12;
+    const OVERHEAD: u16 = 70;
     let th = &app.theme;
     let runs = app.stats_runs();
     if runs.is_empty() {
@@ -1095,79 +1433,86 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
         Span::styled(format!("{:>ACC$}", "acc"), th.faint()),
     ]);
     let (first, count) = list_window(runs.len(), height.saturating_sub(3), app.stats_selected);
+    // What each row shows as wpm/acc: the in-slice part on a named slice
+    // scope, the stored values everywhere else (plan `named-slices`).
+    let shown: Vec<Option<(f64, f64)>> = runs.iter().map(|a| app.run_metrics(a)).collect();
     // The wpm and accuracy gradients span the *whole* scope, not just the
     // rows on screen (owner-confirmed, round 10): scrolling cannot change
     // what green means. A scope whose rows all agree grades everything at
-    // the good end instead of dividing by a zero spread.
-    let spread = |pick: fn(&typetrainer_stats::history::Attempt) -> f64| {
-        let lo = runs.iter().map(|a| pick(a)).fold(f64::INFINITY, f64::min);
-        let hi = runs
+    // the good end instead of dividing by a zero spread. Runs the slice
+    // cannot measure stay out of the gradient.
+    let spread = |pick: fn((f64, f64)) -> f64| {
+        let lo = shown
             .iter()
-            .map(|a| pick(a))
+            .flatten()
+            .map(|m| pick(*m))
+            .fold(f64::INFINITY, f64::min);
+        let hi = shown
+            .iter()
+            .flatten()
+            .map(|m| pick(*m))
             .fold(f64::NEG_INFINITY, f64::max);
         (lo, hi)
     };
-    let (wpm_lo, wpm_hi) = spread(|a| a.wpm);
-    let (acc_lo, acc_hi) = spread(|a| a.acc);
+    let (wpm_lo, wpm_hi) = spread(|m| m.0);
+    let (acc_lo, acc_hi) = spread(|m| m.1);
     let at = |v: f64, lo: f64, hi: f64| {
         if hi > lo { (v - lo) / (hi - lo) } else { 1.0 }
     };
     let mut lines = vec![heading];
-    lines.extend(
-        runs.iter()
-            .skip(first)
-            .take(count)
-            .enumerate()
-            .map(|(row, attempt)| {
-                let active = first + row == app.stats_selected;
-                let lang = series::language_of(&attempt.text_id);
-                let kind = series::category_of(&attempt.text_id);
-                let slice = format!("{}-{}", attempt.start, attempt.start + attempt.len);
-                Line::from(vec![
-                    // The selected run wears the same `▸` as every
-                    // other row selector (round 11, owner: "Anywhere
-                    // you select rows should have the arrow").
-                    Span::styled(
-                        format!(
-                            "{} {} ",
-                            if active { "▸" } else { " " },
-                            crate::stamp::stamp(attempt.finished_at)
-                        ),
-                        if active { th.accent() } else { th.table_date() },
-                    ),
-                    // Round 10 (owner: "Text languages and types should
-                    // also have their respective color" and "the WPM and
-                    // accuracy stats in the rows should be colorcoded
-                    // (green to red gradient)"): each identifier wears
-                    // its stable tint, the two measured columns ride
-                    // the scope's gradient — the active row all in bold.
-                    Span::styled(format!("{:<LANG$} ", short_lang(lang)), th.tint(lang)),
-                    Span::styled(format!("{:<KIND$} ", short_kind(kind)), th.tint(kind)),
-                    Span::styled(
-                        format!(
-                            "{:<text$} ",
-                            ellipsize(app.text_title(&attempt.text_id), text)
-                        ),
-                        th.tint(&attempt.text_id),
-                    ),
-                    Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
-                    Span::styled(format!("{slice:<SLICE$} "), th.table_slice()),
-                    Span::styled(
-                        format!("{:>WPM$.1} ", attempt.wpm),
-                        th.grade(at(attempt.wpm, wpm_lo, wpm_hi)),
-                    ),
-                    Span::styled(
-                        format!("{:>ACC$.1}%", attempt.acc * 100.0),
-                        th.grade(at(attempt.acc, acc_lo, acc_hi)),
-                    ),
-                ])
-                .style(if active {
-                    Style::new().add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new()
-                })
-            }),
-    );
+    lines.extend((first..first + count).map(|idx| {
+        let attempt = runs[idx];
+        let active = idx == app.stats_selected;
+        let lang = series::language_of(&attempt.text_id);
+        let kind = series::category_of(&attempt.text_id);
+        let mut spans = vec![
+            // The selected run wears the same `▸` as every
+            // other row selector (round 11, owner: "Anywhere
+            // you select rows should have the arrow").
+            Span::styled(
+                format!(
+                    "{} {} ",
+                    if active { "▸" } else { " " },
+                    crate::stamp::stamp(attempt.finished_at)
+                ),
+                if active { th.accent() } else { th.table_date() },
+            ),
+            // Round 10 (owner: "Text languages and types should
+            // also have their respective color" and "the WPM and
+            // accuracy stats in the rows should be colorcoded
+            // (green to red gradient)"): each identifier wears
+            // its stable tint, the two measured columns ride
+            // the scope's gradient — the active row all in bold.
+            Span::styled(format!("{:<LANG$} ", short_lang(lang)), th.tint(lang)),
+            Span::styled(format!("{:<KIND$} ", short_kind(kind)), th.tint(kind)),
+            Span::styled(
+                format!(
+                    "{:<text$} ",
+                    ellipsize(app.text_title(&attempt.text_id), text)
+                ),
+                th.tint(&attempt.text_id),
+            ),
+            Span::styled(format!("{:<MODE$} ", attempt.mode), th.muted()),
+            // The slice column names the run's range when its text's
+            // tree knows it (plan `named-slices`).
+            Span::styled(
+                format!("{:<SLICE$} ", ellipsize(app.slice_cell(attempt), SLICE)),
+                th.table_slice(),
+            ),
+        ];
+        spans.extend(metric_spans(
+            shown[idx],
+            th,
+            at,
+            (wpm_lo, wpm_hi),
+            (acc_lo, acc_hi),
+        ));
+        Line::from(spans).style(if active {
+            Style::new().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new()
+        })
+    }));
     Paragraph::new(lines).block(
         panel(app).title(" runs ").title(
             Line::from(format!(
@@ -1327,7 +1672,9 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
             Hit::MenuOutside
         }
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
-        Some(Layer::Text { .. }) | None => {
+        // Foreign (Texts) layers read as the Stats root (plan
+        // `texts-tab`): the lists below answer.
+        Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
             // The panel's top border carries the tabs: a press on its
             // first columns belongs to the tab whose cell it lands on,
             // one anywhere else on the line answers to nothing.
@@ -1400,6 +1747,50 @@ pub(crate) fn stats_wheel(app: &mut App, area: Rect, at: (u16, u16), up: bool) {
         app.move_selector_row(1, !up);
     } else {
         app.on_scroll(up);
+    }
+}
+
+/// A press on the Texts tab (plan `texts-tab`): the escape strip pops
+/// the explorer to the crumb clicked and a press on the tree opens its
+/// row like `Enter` — the same cheap pair the Stats tab answers with,
+/// off [`texts_layout`]'s own geometry. Anywhere else answers nothing.
+pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    if app.screen != Screen::Texts {
+        return Hit::Nothing;
+    }
+    let rects = texts_layout(shell_rows(area)[1]);
+    let strip = rects.crumbs;
+    if strip.width > 0
+        && at.1 == strip.y
+        && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
+    {
+        let shown = visible_crumbs(app, usize::from(strip.width));
+        return crumb_at(app, &shown, usize::from(at.0 - strip.x))
+            .map_or(Hit::Nothing, Hit::TextsCrumb);
+    }
+    if let Some(row) = row_in(rects.tree, at) {
+        // The tree's rows are its window, so the hit adds the window's
+        // offset the same way the renderer does.
+        let (first, count) = list_window(
+            app.texts_rows().len(),
+            rects.tree.height.saturating_sub(2),
+            app.texts_selected(),
+        );
+        if row < count {
+            return Hit::TextsRow(first + row);
+        }
+    }
+    Hit::Nothing
+}
+
+/// Route a mouse press to the tab in view (plan `texts-tab`): the two
+/// shell tabs each read their own geometry, everything else takes no
+/// clicks. The event loop calls this one entry.
+pub fn hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    match app.screen {
+        Screen::Stats => stats_hit(app, area, at),
+        Screen::Texts => texts_hit(app, area, at),
+        _ => Hit::Nothing,
     }
 }
 
@@ -1604,7 +1995,7 @@ fn selector_panel(app: &App, height: u16) -> Paragraph<'static> {
                 SelectorRow::Kind(k) => k.clone(),
                 SelectorRow::Lang(l) => short_lang(l).to_owned(),
                 SelectorRow::Text(id) => ellipsize(app.text_title(id), LABEL),
-                SelectorRow::Slice(s, l) => ellipsize(format!("{s}-{}", s + l), LABEL),
+                SelectorRow::Slice(s, l) => ellipsize(app.slice_label_at(*s, *l), LABEL),
                 SelectorRow::All => "all runs".to_owned(),
             };
             Line::from(vec![
@@ -1732,6 +2123,7 @@ fn draw_viewer(
     text: Option<&String>,
     meta: Option<&typetrainer_core::corpus::Metadata>,
     slice: Option<(usize, usize)>,
+    map: SliceMap,
     scroll: u16,
     area: Rect,
 ) {
@@ -1764,7 +2156,8 @@ fn draw_viewer(
         frame.render_widget(head, head_row);
     }
     let width = usize::from(text_area.width.saturating_sub(2)).max(1);
-    let lines = viewer_lines(text, slice, width, th);
+    let tree = meta.map_or(&[][..], |m| m.slices.as_slice());
+    let lines = viewer_lines(text, slice, tree, map, width, th);
     let visible = usize::from(text_area.height.saturating_sub(2)).max(1);
     let first = usize::from(scroll).min(lines.len().saturating_sub(visible));
     frame.render_widget(
@@ -1808,17 +2201,96 @@ fn metadata_line(meta: &typetrainer_core::corpus::Metadata, th: &Theme) -> Parag
 /// The text wrapped to `width` with whole words kept as in the practice
 /// view; inside the slice the ink is the reading colour, outside it dims,
 /// and with no slice everything reads normally.
+///
+/// The [`SliceMap`] (plan `named-slices` M7/M8) draws the tree over
+/// that: `marks()` adds a `── Verse 1 ──…` rule before each node
+/// (children indented two columns per level, the viewed node's marker
+/// accented); `colours()` dresses each node's text in the recursive
+/// family palette (a hue per top-level sibling, each child a lighter
+/// or darker variant of its parent's, [`Theme::slice_ink`]) with the
+/// viewed slice's chars **bold**. A node
+/// starting mid-line breaks the line.
 fn viewer_lines(
     text: &str,
     slice: Option<(usize, usize)>,
+    tree: &[typetrainer_core::corpus::SliceNode],
+    map: SliceMap,
     width: usize,
     th: &Theme,
 ) -> Vec<Line<'static>> {
+    viewer_rows(text, slice, tree, map, width, th)
+        .into_iter()
+        .map(|row| row.line)
+        .collect()
+}
+
+/// One rendered line of the reader: the spans, the **char index** the
+/// row's text starts at (marker rows start where their node starts),
+/// and whether the row is a marker rule rather than text. [`viewer_
+/// lines`] is this without the bookkeeping; `viewer_row_of` needs it.
+struct ViewRow {
+    line: Line<'static>,
+    start: usize,
+    marker: bool,
+}
+
+/// Wrap the text once, tracking what row each new line began at — the
+/// single source of truth every reader view draws and scrolls by.
+fn viewer_rows(
+    text: &str,
+    slice: Option<(usize, usize)>,
+    tree: &[typetrainer_core::corpus::SliceNode],
+    map: SliceMap,
+    width: usize,
+    th: &Theme,
+) -> Vec<ViewRow> {
     let range = slice.map(|(s, l)| s..s + l);
+    let marks = if map.marks() {
+        marker_rules(tree, 0, slice, width, th)
+    } else {
+        Vec::new()
+    };
+    // The palette lookup: the deepest node containing a char wins, so
+    // a child repaints its parent's text. Document order (a parent
+    // before its children, containment nested) lets one running stack
+    // answer it per char.
+    let ranges = if map.colours() {
+        colour_ranges(tree, &[])
+    } else {
+        Vec::new()
+    };
+    let mut open: Vec<&NodeSpan> = Vec::new();
+    let mut ri = 0;
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut starts: Vec<usize> = vec![0];
+    let mut marker_rows: Vec<usize> = Vec::new();
+    let mut mi = 0;
     for (i, c) in text.chars().enumerate() {
+        while mi < marks.len() && marks[mi].0 == i {
+            let spans = marks[mi].1.spans.clone();
+            if rows.len() == 1 && rows[0].is_empty() {
+                rows[0] = spans;
+                starts[0] = i;
+                marker_rows.push(0);
+            } else {
+                rows.push(spans);
+                starts.push(i);
+                marker_rows.push(rows.len() - 1);
+            }
+            rows.push(Vec::new());
+            starts.push(i);
+            mi += 1;
+        }
+        while ri < ranges.len() && ranges[ri].start <= i {
+            open.push(&ranges[ri]);
+            ri += 1;
+        }
+        while open.last().is_some_and(|span| span.end <= i) {
+            open.pop();
+        }
         if c == '\n' {
             rows.push(Vec::new());
+            starts.push(i + 1);
             continue;
         }
         if rows.last().is_some_and(|row| row.len() >= width) {
@@ -1830,12 +2302,28 @@ fn viewer_lines(
                 .map_or(row.len(), |i| i + 1);
             let tail = row.split_off(split_at);
             rows.push(tail);
+            starts.push(i);
         }
-        let inside = range.as_ref().is_none_or(|r| r.contains(&i));
-        let style = match range.is_some() {
-            false => th.text(),
-            true if inside => th.value(),
-            true => th.muted(),
+        // "Inside" only ever means *inside the viewed slice* — with no
+        // slice nothing is inside, so the map applies to the whole
+        // plain reader too (`is_none_or` would say the opposite and
+        // quietly kill every hue outside a slice view).
+        let inside = range.as_ref().is_some_and(|r| r.contains(&i));
+        let style = match open.last() {
+            // The deepest containing node sits on top of the stack.
+            Some(span) => {
+                let ink = Style::new().fg(th.slice_ink(&span.path));
+                if inside {
+                    ink.add_modifier(Modifier::BOLD)
+                } else {
+                    ink
+                }
+            }
+            None => match range.is_some() {
+                false => th.text(),
+                true if inside => th.value(),
+                true => th.muted(),
+            },
         };
         rows.last_mut()
             .expect("one open row")
@@ -1843,8 +2331,97 @@ fn viewer_lines(
     }
     if rows.len() > 1 && rows.last().is_some_and(Vec::is_empty) {
         rows.pop();
+        starts.pop();
     }
-    rows.into_iter().map(Line::from).collect()
+    rows.into_iter()
+        .enumerate()
+        .map(|(idx, spans)| ViewRow {
+            line: Line::from(spans),
+            start: starts[idx],
+            marker: marker_rows.contains(&idx),
+        })
+        .collect()
+}
+
+/// The line a wrapped reader of this exact text/map/width shows for
+/// the char at `target`: the last row that started at or before it (a
+/// word wrap carries a tail whose row *starts* at the break — the
+/// answer can name the row above, one line off, which is honest for a
+/// scroll target). Not clamped for visibility: every reader clamps
+/// the stored scroll to its own window as it draws.
+pub(crate) fn viewer_row_of(
+    text: &str,
+    slice: Option<(usize, usize)>,
+    tree: &[typetrainer_core::corpus::SliceNode],
+    map: SliceMap,
+    width: usize,
+    th: &Theme,
+    target: usize,
+) -> u16 {
+    let rows = viewer_rows(text, slice, tree, map, width, th);
+    let at = rows
+        .iter()
+        .rposition(|row| !row.marker && row.start <= target)
+        .or_else(|| rows.iter().rposition(|row| row.start <= target))
+        .unwrap_or(0);
+    u16::try_from(at).unwrap_or(u16::MAX)
+}
+
+/// One node's span with its palette address (plan `named-slices` M8):
+/// the `[start, end)` range plus the node's index trail from the root,
+/// which the recursive family palette reads — the root's position
+/// picks the hue, each child below it splits its parent's.
+struct NodeSpan {
+    start: usize,
+    end: usize,
+    path: Vec<usize>,
+}
+
+/// Every node's span in document order — parents before children,
+/// siblings ascending, the tree's own order.
+fn colour_ranges(list: &[typetrainer_core::corpus::SliceNode], path: &[usize]) -> Vec<NodeSpan> {
+    let mut out = Vec::new();
+    for (sibling, node) in list.iter().enumerate() {
+        let mut path = path.to_vec();
+        path.push(sibling);
+        out.push(NodeSpan {
+            start: node.start,
+            end: node.start.saturating_add(node.len).max(node.start),
+            path: path.clone(),
+        });
+        out.extend(colour_ranges(&node.subs, &path));
+    }
+    out
+}
+
+/// One marker rule per node, in document order (parents before their
+/// children, siblings ascending — the tree's own order): `(start char,
+/// line)`. The line reads `──── Verse 1 ────…`, children indented
+/// under a `· `, the viewed slice's marker in the accent ink.
+fn marker_rules(
+    list: &[typetrainer_core::corpus::SliceNode],
+    depth: usize,
+    view: Option<(usize, usize)>,
+    width: usize,
+    th: &Theme,
+) -> Vec<(usize, Line<'static>)> {
+    let mut out = Vec::new();
+    for node in list {
+        let viewed = view == Some((node.start, node.len));
+        let indent = "  ".repeat(depth);
+        let glyph = if depth == 0 { "── " } else { "· " };
+        let label = format!("{indent}{glyph}{} ", node.name);
+        let filler = "─".repeat(width.saturating_sub(label.chars().count()).max(1));
+        out.push((
+            node.start,
+            Line::from(vec![
+                Span::styled(label, if viewed { th.accent() } else { th.muted() }),
+                Span::styled(filler, th.rule()),
+            ]),
+        ));
+        out.extend(marker_rules(&node.subs, depth + 1, view, width, th));
+    }
+    out
 }
 
 /// One day, in the seconds the attempt log stores (the chart's x unit).
@@ -1900,7 +2477,7 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
         );
         return;
     }
-    let dots = series::dots(&visible, from, until);
+    let dots = app.chart_dots(&visible, from, until);
     let values: Vec<f64> = dots.iter().map(|p| p.1).collect();
     let lo_data = values.iter().copied().fold(f64::INFINITY, f64::min);
     let hi_data = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -1931,10 +2508,10 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
     label(y_hi, body.y, frame);
     label(
         f64::midpoint(y_lo, y_hi),
-        body.y + (body.height - 1) / 2,
+        body.y + body.height.saturating_sub(1) / 2,
         frame,
     );
-    label(y_lo, body.y + body.height - 1, frame);
+    label(y_lo, body.y + body.height.saturating_sub(1), frame);
     if cells.width == 0 || cells.height == 0 {
         return;
     }
@@ -2319,8 +2896,14 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         // just write enter - menu, alt - sidebar"): the keys are the
         // footer's job now — it names only what works.
         note("enter — menu · alt — sidebar"),
+        note("viewer: s — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
-        head("texts"),
+        head("texts tab"),
+        note("the corpus as a tree · a selected text previews · enter opens"),
+        note("alt — tree · plain arrows scroll the preview · s slice map"),
+        note("stats' go to text / go to slice land here · esc goes back"),
+        Line::from(""),
+        head("adding texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),
         note("--texts <dir> / $TYPETRAINER_TEXTS add your own .txt files"),
     ];

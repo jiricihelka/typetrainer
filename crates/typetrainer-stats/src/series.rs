@@ -207,17 +207,38 @@ fn rollup<A: Borrow<Attempt>>(
 /// is taken by sorting on `finished_at` (ties keep the caller's order).
 #[must_use]
 pub fn ewpm<'a, A: Borrow<Attempt> + 'a>(attempts: &'a [A], span: usize) -> Option<f64> {
+    let runs: Vec<(i64, f64, f64)> = attempts
+        .iter()
+        .map(Borrow::borrow)
+        .map(|a| {
+            (
+                a.finished_at,
+                a.wpm,
+                f64::from(u32::try_from(a.len).unwrap_or(u32::MAX)),
+            )
+        })
+        .collect();
+    ewpm_metriced(&runs, span)
+}
+
+/// EWPM over runs the caller has already metriced — `(finished_at, wpm,
+/// weight)` — the same exponential-recency formula as [`ewpm`], for
+/// scopes whose runs carry a scope-local metric (plan `named-slices`:
+/// a slice page passes each run's partial wpm weighted by its in-slice
+/// chars).
+#[must_use]
+pub fn ewpm_metriced(runs: &[(i64, f64, f64)], span: usize) -> Option<f64> {
     let span = span.max(1);
     let decay = 2.0 / (f64::from(u32::try_from(span).unwrap_or(u32::MAX)) + 1.0);
-    let mut newest_first: Vec<&Attempt> = attempts.iter().map(Borrow::borrow).collect();
-    newest_first.sort_by_key(|attempt| std::cmp::Reverse(attempt.finished_at));
+    let mut newest_first = runs.to_vec();
+    newest_first.sort_by_key(|run| std::cmp::Reverse(run.0));
     let mut weight_sum = 0.0;
     let mut value_sum = 0.0;
-    for (i, attempt) in newest_first.into_iter().take(span).enumerate() {
+    for (i, &(_, wpm, weight)) in newest_first.iter().take(span).enumerate() {
         let i = f64::from(u32::try_from(i).unwrap_or(u32::MAX));
-        let w = f64::from(u32::try_from(attempt.len).unwrap_or(u32::MAX)) * (1.0 - decay).powf(i);
+        let w = weight * (1.0 - decay).powf(i);
         weight_sum += w;
-        value_sum += w * attempt.wpm;
+        value_sum += w * wpm;
     }
     (weight_sum > 0.0).then_some(value_sum / weight_sum)
 }
@@ -232,6 +253,18 @@ pub fn dots<A: Borrow<Attempt>>(attempts: &[A], since: i64, until: i64) -> Vec<(
         .map(Borrow::borrow)
         .filter(|a| a.finished_at >= since && a.finished_at <= until)
         .map(|a| ((a.finished_at - since) as f64 / SECS_PER_DAY, a.wpm))
+        .collect()
+}
+
+/// The chart dots of caller-metriced runs — `(finished_at, wpm)` — the
+/// same window and x-mapping as [`dots`] (plan `named-slices`: slice
+/// scopes plot each run's partial wpm).
+#[must_use]
+pub fn dots_metriced(runs: &[(i64, f64)], since: i64, until: i64) -> Vec<(f64, f64)> {
+    const SECS_PER_DAY: f64 = 86_400.0;
+    runs.iter()
+        .filter(|(t, _)| *t >= since && *t <= until)
+        .map(|(t, wpm)| ((t - since) as f64 / SECS_PER_DAY, *wpm))
         .collect()
 }
 

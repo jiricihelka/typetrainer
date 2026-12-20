@@ -30,4 +30,5 @@ pub mod score;
 pub mod series;
 pub mod sim;
 pub mod situation;
+pub mod slice_metrics;
 pub mod tunables;

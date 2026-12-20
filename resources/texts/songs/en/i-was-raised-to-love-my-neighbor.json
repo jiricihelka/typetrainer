@@ -7,5 +7,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "folk", "protest"]
+  "tags": ["song", "folk", "protest"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":243},
+    {"name":"Verse 2","short":"V2","start":245,"len":104},
+    {"name":"Verse 3","short":"V3","start":351,"len":105},
+    {"name":"Verse 4","short":"V4","start":458,"len":112},
+    {"name":"Verse 5","short":"V5","start":572,"len":105},
+    {"name":"Verse 6","short":"V6","start":679,"len":248}
+  ]
 }

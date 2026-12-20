@@ -7,5 +7,16 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "motivation"]
+  "tags": ["song", "hip-hop", "motivation"],
+  "slices": [
+    {"name":"Chorus","short":"C","start":0,"len":135},
+    {"name":"Verse 1","short":"V1","start":137,"len":203},
+    {"name":"Chorus","short":"C","start":342,"len":135},
+    {"name":"Verse 2","short":"V2","start":479,"len":662,"slices":[{"name":"Part 1","short":"P1","start":479,"len":199},{"name":"Part 2","short":"P2","start":679,"len":245},{"name":"Part 3","short":"P3","start":925,"len":216}]},
+    {"name":"Chorus","short":"C","start":1143,"len":135},
+    {"name":"Verse 3","short":"V3","start":1280,"len":181},
+    {"name":"Chorus","short":"C","start":1463,"len":135},
+    {"name":"Verse 4","short":"V4","start":1600,"len":652,"slices":[{"name":"Part 1","short":"P1","start":1600,"len":160},{"name":"Part 2","short":"P2","start":1761,"len":200},{"name":"Part 3","short":"P3","start":1962,"len":170},{"name":"Part 4","short":"P4","start":2133,"len":119}]},
+    {"name":"Chorus","short":"C","start":2254,"len":135}
+  ]
 }

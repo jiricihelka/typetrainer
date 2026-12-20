@@ -6,5 +6,13 @@
   "license": "cc0-1.0",
   "language": "en",
   "category": "tech-docs",
-  "tags": ["regex", "patterns", "text"]
+  "tags": ["regex", "patterns", "text"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":131},
+    {"name":"Paragraph 2","short":"P2","start":133,"len":494,"slices":[{"name":"Part 1","short":"P1","start":133,"len":234},{"name":"Part 2","short":"P2","start":368,"len":259}]},
+    {"name":"Paragraph 3","short":"P3","start":629,"len":312},
+    {"name":"Paragraph 4","short":"P4","start":943,"len":531,"slices":[{"name":"Part 1","short":"P1","start":943,"len":127},{"name":"Part 2","short":"P2","start":1071,"len":229},{"name":"Part 3","short":"P3","start":1301,"len":173}]},
+    {"name":"Paragraph 5","short":"P5","start":1476,"len":517,"slices":[{"name":"Part 1","short":"P1","start":1476,"len":173},{"name":"Part 2","short":"P2","start":1650,"len":200},{"name":"Part 3","short":"P3","start":1851,"len":142}]},
+    {"name":"Paragraph 6","short":"P6","start":1995,"len":445,"slices":[{"name":"Part 1","short":"P1","start":1995,"len":227},{"name":"Part 2","short":"P2","start":2223,"len":217}]}
+  ]
 }

@@ -1,5 +1,5 @@
 # typetrainer — the stats tab (`s`) with history, its run menu, a run
-# replay and the plain text view.
+# replay and the *Go to Text* crosslink to the Texts tab.
 #
 # Two finished runs are typed first (one fast, one slow at 320 ms/char so
 # there is something to watch mid-replay), because the tab is only worth
@@ -48,29 +48,22 @@ Sleep 1.4s
 Screenshot "target/screenshots/13-replay.png"
 
 # Esc pops the replay back onto its menu, Esc retires the menu. The
-# plain reader answers `v` on the selected row (round 12): `s` jumps
-# to the selected run's own slice row — the page opens with the text
-# and its practiced slices listed — and `v` reads that slice, the
-# practiced range in reading ink, metadata under the title, filling
-# the whole screen above the navbar. (The row menu's `Alt+Enter` twin
-# needs chords VHS cannot send.)
+# run keys `t`/`s` (round 12) cross to the Texts tab since plan
+# `texts-tab`: *Go to slice* opens the run's text as its own page —
+# the meta card above the preview, the node rows under the text row in
+# the sidebar — above a marker that keeps the way back to this list.
 Escape
 Sleep 0.3s
 Escape
 Sleep 0.3s
 Type "s"
-Sleep 0.4s
-Type "v"
 Sleep 0.5s
 Screenshot "target/screenshots/13-showtext.png"
 
-# Esc pops one layer each: the view, the page, one chain level, the
-# level, the release to the whole log, the way out to practice and
-# config, where q quits.
-Escape
-Sleep 0.3s
-Escape
-Sleep 0.3s
+# The crosslink escapes as a unit (the owner's review): one Esc closes
+# the page and pops the marker together, back on the stats list the
+# jump came from. From the root, Esc steps out of the row scope and out
+# of the tab; config takes the last one and `q` quits there.
 Escape
 Sleep 0.3s
 Escape

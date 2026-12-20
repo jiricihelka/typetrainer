@@ -11,7 +11,8 @@ Start here for anything that is neither code nor agent working memory
   decision (lab table) and the post-merge tuning protocol behind the
   weakness recommender.
 - [`stats-tab.md`](stats-tab.md) — the stats tab: the EWPM headline and its
-  formula, the breadcrumb location bar and drill-down, the adaptive chart
+  formula, the breadcrumb location bar and drill-down, the named slice
+  tree with its in-slice partial metrics, the adaptive chart
   window, the run menu, replay and text viewers, and the mouse.
 
 Keep files here short and dated decisions go to `agents/notes/decisions.md`.

@@ -6,5 +6,8 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "dream-pop"]
+  "tags": ["song", "dream-pop"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":870}
+  ]
 }

@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["short story", "excerpt"]
+  "tags": ["short story", "excerpt"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":165},
+    {"name":"Paragraph 2","short":"P2","start":167,"len":398,"slices":[{"name":"Part 1","short":"P1","start":167,"len":171},{"name":"Part 2","short":"P2","start":339,"len":226}]}
+  ]
 }

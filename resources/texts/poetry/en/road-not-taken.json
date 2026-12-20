@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "poetry",
-  "tags": ["poem", "rural", "choice"]
+  "tags": ["poem", "rural", "choice"],
+  "slices": [
+    {"name":"Stanza 1","short":"S1","start":0,"len":179},
+    {"name":"Stanza 2","short":"S2","start":181,"len":187},
+    {"name":"Stanza 3","short":"S3","start":370,"len":183},
+    {"name":"Stanza 4","short":"S4","start":555,"len":176}
+  ]
 }

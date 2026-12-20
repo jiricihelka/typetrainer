@@ -6,5 +6,11 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "emo"]
+  "tags": ["song", "emo"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":222},
+    {"name":"Verse 2","short":"V2","start":224,"len":226},
+    {"name":"Verse 3","short":"V3","start":452,"len":235},
+    {"name":"Verse 4","short":"V4","start":689,"len":242}
+  ]
 }

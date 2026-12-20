@@ -7,5 +7,22 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "memoir", "explicit"]
+  "tags": ["song", "hip-hop", "memoir", "explicit"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":135},
+    {"name":"Verse 2","short":"V2","start":137,"len":376,"slices":[{"name":"Part 1","short":"P1","start":137,"len":187},{"name":"Part 2","short":"P2","start":325,"len":188}]},
+    {"name":"Verse 3","short":"V3","start":515,"len":193},
+    {"name":"Verse 4","short":"V4","start":710,"len":193},
+    {"name":"Verse 5","short":"V5","start":905,"len":175},
+    {"name":"Chorus","short":"C","start":1082,"len":131},
+    {"name":"Verse 6","short":"V6","start":1215,"len":387,"slices":[{"name":"Part 1","short":"P1","start":1215,"len":192},{"name":"Part 2","short":"P2","start":1408,"len":194}]},
+    {"name":"Verse 7","short":"V7","start":1604,"len":178},
+    {"name":"Verse 8","short":"V8","start":1784,"len":153},
+    {"name":"Chorus","short":"C","start":1939,"len":131},
+    {"name":"Verse 9","short":"V9","start":2072,"len":397,"slices":[{"name":"Part 1","short":"P1","start":2072,"len":111},{"name":"Part 2","short":"P2","start":2184,"len":177},{"name":"Part 3","short":"P3","start":2362,"len":107}]},
+    {"name":"Verse 10","short":"V10","start":2471,"len":194},
+    {"name":"Verse 11","short":"V11","start":2667,"len":210},
+    {"name":"Verse 12","short":"V12","start":2879,"len":228},
+    {"name":"Verse 13","short":"V13","start":3109,"len":134}
+  ]
 }

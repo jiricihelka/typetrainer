@@ -6,5 +6,16 @@
   "license": "public-domain",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "ballad", "traditional"]
+  "tags": ["song", "ballad", "traditional"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":153},
+    {"name":"Verse 2","short":"V2","start":155,"len":138},
+    {"name":"Verse 3","short":"V3","start":295,"len":129},
+    {"name":"Verse 4","short":"V4","start":426,"len":146},
+    {"name":"Verse 5","short":"V5","start":574,"len":153},
+    {"name":"Verse 6","short":"V6","start":729,"len":132},
+    {"name":"Verse 7","short":"V7","start":863,"len":133},
+    {"name":"Verse 8","short":"V8","start":998,"len":141},
+    {"name":"Verse 9","short":"V9","start":1141,"len":121}
+  ]
 }

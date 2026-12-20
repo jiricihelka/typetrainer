@@ -6,5 +6,11 @@
   "license": "cc0-1.0",
   "language": "bash",
   "category": "algorithms",
-  "tags": ["shell", "text processing"]
+  "tags": ["shell", "text processing"],
+  "slices": [
+    {"name":"Header comment","short":"header","start":0,"len":331,"slices":[{"name":"Part 1","short":"P1","start":0,"len":212},{"name":"Part 2","short":"P2","start":213,"len":118}]},
+    {"name":"Strict mode","short":"strict","start":333,"len":7},
+    {"name":"Read arguments","short":"args","start":342,"len":14},
+    {"name":"The pipeline","short":"pipeline","start":358,"len":146}
+  ]
 }

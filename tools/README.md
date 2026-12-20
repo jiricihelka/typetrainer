@@ -67,7 +67,16 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   `n`, never a newline. Use `Space`/`Enter` commands to cross whitespace.
 - Inside typetrainer, `Space` and `Enter` both write a whitespace gap while a run
   is live, but `Enter` also means *next text* on the end screen — so tapes seal
-  a line break with `Space` and reserve `Enter` for advancing.
+  a line break with `Space` and reserve `Enter` for advancing. One gap is **one**
+  keystroke: a whitespace key writes the *whole* whitespace run it sits on, the
+  stanza gap's `\n\n` included; a second `Space` is a mistake that shifts the
+  rest of the run (`15-slices` burned a render learning this).
+- **A fresh instance opens ON the practice tab**, where `s`, `n`, `f` are typed
+  keystrokes, not the navigation keys — those live on the config tab. A tape
+  that wants the stats shell sends `Escape` before `s` (`16-viewer` derailed
+  twice learning this), and it waits generously after the launch `Enter`
+  before the first key — a render that starts while the build tools are still
+  settling gives the app more time to paint than the sleep promises.
 - **Arrows through `Type` are unreliable**: `Type "Right"` moves the selector,
   but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
   (verified against a live menu, M13). Where a tape must move a selection,

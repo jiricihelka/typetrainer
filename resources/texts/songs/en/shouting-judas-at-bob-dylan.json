@@ -6,5 +6,18 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "indie-rock", "explicit"]
+  "tags": ["song", "indie-rock", "explicit"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":148},
+    {"name":"Chorus","short":"C","start":150,"len":19},
+    {"name":"Verse 2","short":"V2","start":171,"len":234},
+    {"name":"Chorus","short":"C","start":407,"len":19},
+    {"name":"Verse 3","short":"V3","start":428,"len":109},
+    {"name":"Verse 4","short":"V4","start":539,"len":163},
+    {"name":"Chorus 2","short":"C2","start":704,"len":64},
+    {"name":"Verse 5","short":"V5","start":770,"len":173},
+    {"name":"Chorus 2","short":"C2","start":945,"len":65},
+    {"name":"Verse 6","short":"V6","start":1012,"len":90},
+    {"name":"Verse 7","short":"V7","start":1104,"len":66}
+  ]
 }

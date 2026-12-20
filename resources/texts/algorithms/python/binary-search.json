@@ -6,5 +6,14 @@
   "license": "cc0-1.0",
   "language": "python",
   "category": "algorithms",
-  "tags": ["search", "arrays"]
+  "tags": ["search", "arrays"],
+  "slices": [
+    {"name":"Docstring: intro","short":"intro","start":0,"len":46},
+    {"name":"Docstring: invariants","short":"invariants","start":48,"len":134},
+    {"name":"binary_search doc","short":"bs doc","start":185,"len":103},
+    {"name":"binary_search loop","short":"bs loop","start":294,"len":425,"slices":[{"name":"Part 1","short":"P1","start":294,"len":194},{"name":"Part 2","short":"P2","start":497,"len":222}]},
+    {"name":"bisect_left doc","short":"bisect doc","start":722,"len":107},
+    {"name":"bisect_left loop","short":"bisect loop","start":835,"len":282},
+    {"name":"Self-tests","short":"tests","start":1120,"len":400}
+  ]
 }

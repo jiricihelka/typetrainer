@@ -44,8 +44,7 @@ Format: `- [ ] item` — check off when done, add date when finished.
   confirmation and `-f`, create-prompt for missing `-p` profiles (TTY-only,
   non-TTY creates), `-p` + file override refused at exit 2, panels name a
   non-default profile; real-binary e2e in `tests/profile_commands.rs`) —
-  awaits review + merge; rebase onto `main` after the
-  history-binary merge lands. `plans/improved-statistics.md` implemented
+  merged 2026-12-18 (PR #3). `plans/improved-statistics.md` implemented
   2026-12-19 on `feat/improved-statistics`, stacked on profiles (14/14:
   round 1 — Stats main tab, length-weighted EWPM headline, language
   selector, year chart of dots + EWPM line, run list, keystroke replay
@@ -91,14 +90,30 @@ Format: `- [ ] item` — check off when done, add date when finished.
   plain `←/→`/`h`/`l` only switch tabs while the Alt arrows navigate
   inside the menu with `Alt+Enter`, and both bars print capitalized
   names (`Statistics`, `By Type`, `Songs`) —
-  awaits review + merge; merge order history-binary →
-  profiles → this. The
+  merged 2026-12-19 (PR #4). The
   rest of that todo file (history tab, text→slice tree tab) stays
   unscheduled. Owner:
   the edit model wants a live-terminal feel-check (backspace across a space,
   a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
   prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
   type-the-name).
+- [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
+  offer named nodes (+ contiguous sibling joins), the stats text page splits
+  by the named slices with partial (in-slice) wpm/acc, all 108 corpus texts
+  ship authored trees — M1–M9 done on the branch (M9 = aggressive
+  re-slice pass: >50-word leaves split into ≥20-word parts), awaiting
+  owner review + merge; plan: `plans/named-slices.md`
+- [ ] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
+  the Texts explorer tab: corpus tree sidebar, text page with meta card +
+  slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
+  Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 + the owner's
+  review rounds done (selection previews without entering, slice map
+  on the peek and tab-wide — one `s` mode kept across entries, preview
+  autoscrolls to the highlighted slice, crosslink escapes in one press;
+  tape `17-texts`, help-screen
+  section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
+  gate), awaiting owner review + merge with
+  named-slices; plan: `plans/texts-tab.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
@@ -125,6 +140,11 @@ Format: `- [ ] item` — check off when done, add date when finished.
   practice — see plans/text-corpus.md notes
 - [ ] Themes / config file (TOML) once settings exist worth persisting
 - [ ] Command palette (keyboard-first config, monkeytype-style)
+- [ ] Timed runs store the range they were *offered*, not the typed prefix:
+  a Ctrl+D run early-stopped in the chorus is still assigned to every slice
+  of its window (untouched nodes show it with em-dash metrics — the
+  `named-slices` partial rule). Feature (the intent was measured) or noise
+  (a run "on" chars never typed)? Revisit with real history (2026-12-19)
 
 ## Engineering
 

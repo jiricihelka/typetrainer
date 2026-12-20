@@ -7,5 +7,13 @@
   "license": "public-domain",
   "language": "en",
   "category": "poetry",
-  "tags": ["poem", "romantic"]
+  "tags": ["poem", "romantic"],
+  "slices": [
+    {"name":"Stanza 1","short":"S1","start":0,"len":117},
+    {"name":"Stanza 2","short":"S2","start":119,"len":125},
+    {"name":"Stanza 3","short":"S3","start":246,"len":139},
+    {"name":"Stanza 4","short":"S4","start":387,"len":127},
+    {"name":"Stanza 5","short":"S5","start":516,"len":142},
+    {"name":"Stanza 6","short":"S6","start":660,"len":116}
+  ]
 }

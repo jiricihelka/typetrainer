@@ -7,5 +7,19 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "science fiction"]
+  "tags": ["novel", "excerpt", "science fiction"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":744,"slices":[{"name":"Part 1","short":"P1","start":0,"len":192},{"name":"Part 2","short":"P2","start":193,"len":156},{"name":"Part 3","short":"P3","start":350,"len":211},{"name":"Part 4","short":"P4","start":562,"len":182}]},
+    {"name":"Paragraph 2","short":"P2","start":746,"len":198},
+    {"name":"Paragraph 3","short":"P3","start":946,"len":113},
+    {"name":"Paragraph 4","short":"P4","start":1061,"len":312},
+    {"name":"Paragraph 5","short":"P5","start":1375,"len":43},
+    {"name":"Paragraph 6","short":"P6","start":1420,"len":84},
+    {"name":"Paragraph 7","short":"P7","start":1506,"len":84},
+    {"name":"Paragraph 8","short":"P8","start":1592,"len":75},
+    {"name":"Paragraph 9","short":"P9","start":1669,"len":31},
+    {"name":"Paragraph 10","short":"P10","start":1702,"len":75},
+    {"name":"Paragraph 11","short":"P11","start":1779,"len":650,"slices":[{"name":"Part 1","short":"P1","start":1779,"len":295},{"name":"Part 2","short":"P2","start":2075,"len":354}]},
+    {"name":"Paragraph 12","short":"P12","start":2431,"len":120}
+  ]
 }

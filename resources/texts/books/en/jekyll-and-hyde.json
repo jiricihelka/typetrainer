@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "gothic", "mystery"]
+  "tags": ["novel", "excerpt", "gothic", "mystery"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1250,"slices":[{"name":"Part 1","short":"P1","start":0,"len":209},{"name":"Part 2","short":"P2","start":210,"len":290},{"name":"Part 3","short":"P3","start":501,"len":176},{"name":"Part 4","short":"P4","start":678,"len":205},{"name":"Part 5","short":"P5","start":884,"len":251},{"name":"Part 6","short":"P6","start":1136,"len":114}]},
+    {"name":"Paragraph 2","short":"P2","start":1252,"len":1126,"slices":[{"name":"Part 1","short":"P1","start":1252,"len":169},{"name":"Part 2","short":"P2","start":1422,"len":133},{"name":"Part 3","short":"P3","start":1556,"len":217},{"name":"Part 4","short":"P4","start":1774,"len":183},{"name":"Part 5","short":"P5","start":1958,"len":178},{"name":"Part 6","short":"P6","start":2137,"len":241}]}
+  ]
 }

@@ -6,5 +6,13 @@
   "license": "cc0-1.0",
   "language": "en",
   "category": "encyclopedic-entries",
-  "tags": ["ocean", "biology", "earth"]
+  "tags": ["ocean", "biology", "earth"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":498,"slices":[{"name":"Part 1","short":"P1","start":0,"len":227},{"name":"Part 2","short":"P2","start":228,"len":270}]},
+    {"name":"Paragraph 2","short":"P2","start":500,"len":557,"slices":[{"name":"Part 1","short":"P1","start":500,"len":247},{"name":"Part 2","short":"P2","start":748,"len":309}]},
+    {"name":"Paragraph 3","short":"P3","start":1059,"len":515,"slices":[{"name":"Part 1","short":"P1","start":1059,"len":309},{"name":"Part 2","short":"P2","start":1369,"len":205}]},
+    {"name":"Paragraph 4","short":"P4","start":1576,"len":460,"slices":[{"name":"Part 1","short":"P1","start":1576,"len":197},{"name":"Part 2","short":"P2","start":1774,"len":262}]},
+    {"name":"Paragraph 5","short":"P5","start":2038,"len":565,"slices":[{"name":"Part 1","short":"P1","start":2038,"len":235},{"name":"Part 2","short":"P2","start":2274,"len":329}]},
+    {"name":"Paragraph 6","short":"P6","start":2605,"len":285}
+  ]
 }

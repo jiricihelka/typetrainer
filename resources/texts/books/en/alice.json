@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt"]
+  "tags": ["novel", "excerpt"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":299},
+    {"name":"Paragraph 2","short":"P2","start":301,"len":288},
+    {"name":"Paragraph 3","short":"P3","start":591,"len":181},
+    {"name":"Paragraph 4","short":"P4","start":774,"len":135}
+  ]
 }

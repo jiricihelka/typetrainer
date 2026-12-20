@@ -7,5 +7,12 @@
   "license": "public-domain",
   "language": "en",
   "category": "speeches",
-  "tags": ["speech", "civil war", "oratory"]
+  "tags": ["speech", "civil war", "oratory"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":178},
+    {"name":"Paragraph 2","short":"P2","start":180,"len":181},
+    {"name":"Paragraph 3","short":"P3","start":363,"len":198},
+    {"name":"Paragraph 4","short":"P4","start":563,"len":323,"slices":[{"name":"Part 1","short":"P1","start":563,"len":214},{"name":"Part 2","short":"P2","start":778,"len":108}]},
+    {"name":"Paragraph 5","short":"P5","start":888,"len":589,"slices":[{"name":"Part 1","short":"P1","start":888,"len":136},{"name":"Part 2","short":"P2","start":1025,"len":452}]}
+  ]
 }

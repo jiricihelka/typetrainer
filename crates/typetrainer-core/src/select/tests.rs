@@ -23,6 +23,7 @@ fn entry(id: &str, word_count: usize, avg_word_len: f64) -> TextEntry {
             source: None,
             license: Some("cc0-1.0".to_owned()),
             tags: Vec::new(),
+            slices: Vec::new(),
         },
         text: "filler text".to_owned(),
         word_count,

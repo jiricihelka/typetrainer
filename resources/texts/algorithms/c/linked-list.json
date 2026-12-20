@@ -6,5 +6,20 @@
   "license": "cc0-1.0",
   "language": "c",
   "category": "algorithms",
-  "tags": ["data structures", "memory"]
+  "tags": ["data structures", "memory"],
+  "slices": [
+    {"name":"Header comment","short":"header","start":0,"len":59},
+    {"name":"Includes","short":"includes","start":61,"len":58},
+    {"name":"Node type","short":"node","start":121,"len":67},
+    {"name":"List type","short":"list","start":190,"len":56},
+    {"name":"list_init","short":"list_init","start":248,"len":70},
+    {"name":"list_push","short":"list_push","start":320,"len":216},
+    {"name":"list_remove","short":"list_remove","start":538,"len":484,"slices":[{"name":"Part 1","short":"P1","start":538,"len":272},{"name":"Part 2","short":"P2","start":819,"len":203}]},
+    {"name":"list_free","short":"list_free","start":1024,"len":188},
+    {"name":"main: init","short":"init","start":1214,"len":47},
+    {"name":"main: push five","short":"push five","start":1267,"len":104},
+    {"name":"main: remove 30","short":"remove 30","start":1377,"len":95},
+    {"name":"main: print list","short":"print list","start":1478,"len":131},
+    {"name":"main: free","short":"free","start":1615,"len":30}
+  ]
 }

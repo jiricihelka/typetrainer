@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "books",
-  "tags": ["novel", "excerpt", "science fiction"]
+  "tags": ["novel", "excerpt", "science fiction"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1331,"slices":[{"name":"Part 1","short":"P1","start":0,"len":422},{"name":"Part 2","short":"P2","start":423,"len":212},{"name":"Part 3","short":"P3","start":636,"len":243},{"name":"Part 4","short":"P4","start":880,"len":144},{"name":"Part 5","short":"P5","start":1025,"len":306}]},
+    {"name":"Paragraph 2","short":"P2","start":1333,"len":617,"slices":[{"name":"Part 1","short":"P1","start":1333,"len":210},{"name":"Part 2","short":"P2","start":1544,"len":172},{"name":"Part 3","short":"P3","start":1717,"len":233}]},
+    {"name":"Paragraph 3","short":"P3","start":1952,"len":473,"slices":[{"name":"Part 1","short":"P1","start":1952,"len":228},{"name":"Part 2","short":"P2","start":2181,"len":244}]}
+  ]
 }

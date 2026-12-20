@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "speeches",
-  "tags": ["speech", "oratory", "abolition"]
+  "tags": ["speech", "oratory", "abolition"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":1019},
+    {"name":"Paragraph 2","short":"P2","start":1021,"len":577,"slices":[{"name":"Part 1","short":"P1","start":1021,"len":279},{"name":"Part 2","short":"P2","start":1301,"len":297}]},
+    {"name":"Paragraph 3","short":"P3","start":1600,"len":1987,"slices":[{"name":"Part 1","short":"P1","start":1600,"len":174},{"name":"Part 2","short":"P2","start":1775,"len":122},{"name":"Part 3","short":"P3","start":1898,"len":592},{"name":"Part 4","short":"P4","start":2491,"len":242},{"name":"Part 5","short":"P5","start":2734,"len":609},{"name":"Part 6","short":"P6","start":3344,"len":243}]}
+  ]
 }

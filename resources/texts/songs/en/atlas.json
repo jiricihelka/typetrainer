@@ -6,5 +6,8 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "synthwave"]
+  "tags": ["song", "synthwave"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":739,"slices":[{"name":"Part 1","short":"P1","start":0,"len":277},{"name":"Part 2","short":"P2","start":278,"len":229},{"name":"Part 3","short":"P3","start":508,"len":231}]}
+  ]
 }

@@ -7,5 +7,11 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "advice", "style"]
+  "tags": ["letter", "advice", "style"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":256},
+    {"name":"Paragraph 2","short":"P2","start":258,"len":1245,"slices":[{"name":"Part 1","short":"P1","start":258,"len":267},{"name":"Part 2","short":"P2","start":526,"len":320},{"name":"Part 3","short":"P3","start":847,"len":169},{"name":"Part 4","short":"P4","start":1017,"len":319},{"name":"Part 5","short":"P5","start":1337,"len":166}]},
+    {"name":"Paragraph 3","short":"P3","start":1505,"len":816,"slices":[{"name":"Part 1","short":"P1","start":1505,"len":267},{"name":"Part 2","short":"P2","start":1773,"len":201},{"name":"Part 3","short":"P3","start":1975,"len":231},{"name":"Part 4","short":"P4","start":2207,"len":114}]},
+    {"name":"Paragraph 4","short":"P4","start":2323,"len":547,"slices":[{"name":"Part 1","short":"P1","start":2323,"len":217},{"name":"Part 2","short":"P2","start":2541,"len":123},{"name":"Part 3","short":"P3","start":2665,"len":205}]}
+  ]
 }

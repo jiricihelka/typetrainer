@@ -7,5 +7,8 @@
   "license": "public-domain",
   "language": "en",
   "category": "poetry",
-  "tags": ["poem", "romantic", "sonnet"]
+  "tags": ["poem", "romantic", "sonnet"],
+  "slices": [
+    {"name":"Stanza 1","short":"S1","start":0,"len":626,"slices":[{"name":"Part 1","short":"P1","start":0,"len":226},{"name":"Part 2","short":"P2","start":227,"len":273},{"name":"Part 3","short":"P3","start":501,"len":125}]}
+  ]
 }

@@ -7,5 +7,9 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "literature", "wit"]
+  "tags": ["letter", "literature", "wit"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":35},
+    {"name":"Paragraph 2","short":"P2","start":37,"len":1767,"slices":[{"name":"Part 1","short":"P1","start":37,"len":192},{"name":"Part 2","short":"P2","start":230,"len":243},{"name":"Part 3","short":"P3","start":474,"len":148},{"name":"Part 4","short":"P4","start":623,"len":120},{"name":"Part 5","short":"P5","start":744,"len":215},{"name":"Part 6","short":"P6","start":960,"len":118},{"name":"Part 7","short":"P7","start":1079,"len":170},{"name":"Part 8","short":"P8","start":1250,"len":214},{"name":"Part 9","short":"P9","start":1465,"len":163},{"name":"Part 10","short":"P10","start":1629,"len":175}]}
+  ]
 }

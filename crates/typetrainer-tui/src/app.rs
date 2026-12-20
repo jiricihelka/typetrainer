@@ -4,7 +4,7 @@
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use typetrainer_core::corpus::{Corpus, Kind};
+use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, RowSet, Settings,
@@ -19,11 +19,16 @@ use typetrainer_stats::score::{
     selection_weights,
 };
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
+use typetrainer_stats::slice_metrics;
 use typetrainer_stats::tunables::Tunables;
 
 use crate::persist;
 use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
+
+mod texts;
+
+pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
 /// Which modal panel (if any) is on top of the current screen.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +50,10 @@ pub enum Screen {
     Practice,
     /// Config: hotkeys for text/mode/restart/configuration, the run's identity.
     Config,
+    /// Texts: the text explorer — the corpus as a directory tree beside a
+    /// page of metadata and a scrollable preview (plan `texts-tab`).
+    /// Shares its escape stack with Stats; `Tab` walks to it.
+    Texts,
     /// Stats: the headline EWPM, the language it was typed in, the year of
     /// runs and a replay of any one of them. `s` from anywhere lands here.
     Stats,
@@ -55,7 +64,13 @@ pub enum Screen {
 
 impl Screen {
     /// The tabs, left to right in the tab bar.
-    pub const TABS: [Self; 4] = [Self::Practice, Self::Config, Self::Stats, Self::Help];
+    pub const TABS: [Self; 5] = [
+        Self::Practice,
+        Self::Config,
+        Self::Texts,
+        Self::Stats,
+        Self::Help,
+    ];
 
     /// The tab's word in the tab bar.
     #[must_use]
@@ -63,6 +78,7 @@ impl Screen {
         match self {
             Self::Practice => "practice",
             Self::Config => "config",
+            Self::Texts => "texts",
             Self::Stats => "stats",
             Self::Help => "help",
         }
@@ -74,8 +90,9 @@ impl Screen {
         match self {
             Self::Practice => 0,
             Self::Config => 1,
-            Self::Stats => 2,
-            Self::Help => 3,
+            Self::Texts => 2,
+            Self::Stats => 3,
+            Self::Help => 4,
         }
     }
 
@@ -111,9 +128,10 @@ fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
     (until - padded, until)
 }
 
-/// What a mouse press on the Stats tab was aimed at, already resolved to a
-/// row of the app's own lists by [`crate::ui::stats_hit`]: the geometry
-/// lives with the renderer, the meaning lives here.
+/// What a mouse press on the Stats or Texts tab was aimed at, already
+/// resolved to a row of the app's own lists by [`crate::ui::stats_hit`]
+/// and [`crate::ui::texts_hit`]: the geometry lives with the renderer,
+/// the meaning lives here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     /// The sidebar column's row `n` of whichever tab or text page is in
@@ -124,6 +142,12 @@ pub enum Hit {
     Run(usize),
     /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
+    /// The Texts tree's row `n` of the window it is showing (plan
+    /// `texts-tab`): opens like `Enter` does.
+    TextsRow(usize),
+    /// The Texts tab's escape strip crumb `n` — crumb `0` is `Texts`
+    /// itself.
+    TextsCrumb(usize),
     /// One of the sidebar's tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
@@ -203,10 +227,13 @@ pub struct ChainNav {
     pub sel: [usize; 3],
 }
 
-/// One layer of the Stats navigation stack (`App::nav`). The top layer is
-/// what the screen shows; `Esc` pops **exactly one** layer and returns to
-/// the option below (owner: "all the menu navigation should be stack
-/// based and esc should pop one layer").
+/// One layer of the Stats/Texts navigation stack (`App::nav`, shared by
+/// both tabs since plan `texts-tab`). The top layer is what the screen
+/// shows; `Esc` pops **exactly one** layer and returns to the option
+/// below (owner: "all the menu navigation should be stack based and esc
+/// should pop one layer"). A tab treats a top layer belonging to the
+/// *other* tab as its own root: the stack may hold foreign layers
+/// (crosslinks, `Tab` between the pair), they are simply not this tab's.
 #[derive(Debug, Clone)]
 pub enum Layer {
     /// The page of one text (round 5: what the old drill-down tree came
@@ -247,9 +274,87 @@ pub enum Layer {
         meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
+        /// Which slice map (plan `named-slices` M7/M8) is drawn over
+        /// the text. *View Slice* opens `Both`, *View Text* `Off`;
+        /// `s` cycles the states.
+        map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
     },
+    /// A crosslink marker (plan `texts-tab`): the *Go to Text* / *Go to
+    /// slice* actions push it above the source tab's own layers, so the
+    /// stack below stays intact and the destination tab's `Esc` walks
+    /// back through it. While it is the top layer the destination tab
+    /// shows its root; popping it returns to `from`.
+    Link {
+        /// The tab the marker leads back to.
+        from: Screen,
+    },
+    /// One text's page on the Texts tab (plan `texts-tab`): the sidebar
+    /// lists the text and its whole named slice tree, the body its
+    /// metadata and a scrollable preview. The slice map riding over it
+    /// is the tab's [`App::texts_map`], not page state.
+    TextsPage {
+        /// The corpus id.
+        id: String,
+        /// The highlighted sidebar row: `0` the text, `k` the `k`th
+        /// slice node.
+        entry: usize,
+        /// The first visible line of the wrapped preview.
+        scroll: u16,
+    },
+}
+
+/// How the text viewer overlays the slice tree (plan `named-slices`
+/// M8): what `s` cycles through, off → markings → colours → both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliceMap {
+    /// The plain reader.
+    Off,
+    /// Only the `──── Verse 1 ────` marker rules over each node.
+    Markings,
+    /// Only the recursive palette: every node's text in its hue —
+    /// a hue per top-level sibling, each child a lighter or darker
+    /// variant of its parent's (`Theme::slice_ink`).
+    Colours,
+    /// Marker rules and palette together.
+    Both,
+}
+
+impl SliceMap {
+    /// The next state of the `s` cycle.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Markings,
+            Self::Markings => Self::Colours,
+            Self::Colours => Self::Both,
+            Self::Both => Self::Off,
+        }
+    }
+
+    /// Whether the marker rules show in this state.
+    #[must_use]
+    pub const fn marks(self) -> bool {
+        matches!(self, Self::Markings | Self::Both)
+    }
+
+    /// Whether the palette colours show in this state.
+    #[must_use]
+    pub const fn colours(self) -> bool {
+        matches!(self, Self::Colours | Self::Both)
+    }
+
+    /// The footer's word for this state — what `s` switches *to*.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Markings => "marks",
+            Self::Colours => "colours",
+            Self::Both => "both",
+        }
+    }
 }
 
 /// The run menu's actions (round 10, owner: "The row interaction menu
@@ -606,6 +711,10 @@ pub struct App {
     pub session: Session,
     pub overlay: Overlay,
     pub screen: Screen,
+    /// The last drawn frame's area, set by the event loop: the key
+    /// handler scrolls the Texts preview at the size the renderer wraps
+    /// it at (plan `texts-tab`). Zero until the first frame.
+    pub viewport: ratatui::layout::Rect,
     pub draft: Draft,
     /// Ids of previous texts, newest last (`F3` walks back).
     pub history: Vec<String>,
@@ -629,6 +738,15 @@ pub struct App {
     /// Which sidebar tab is open (plan round 5, owner: the sidebar has
     /// two options, `Alt+←/→` and the border's tabs switch between them).
     pub sidebar_tab: SidebarTab,
+    /// Where the Texts tab's explorer stands: the descended corpus
+    /// directory and each level's remembered row (plan `texts-tab`) —
+    /// the explorer's mirror of [`App::stats_lang`].
+    pub explore: ExplorerNav,
+    /// The slice map the Texts tab rides over every preview (owner,
+    /// `texts-tab` review round 3): a *viewing mode*, kept as you
+    /// switch entries — one `s` cycle rides along to the next text,
+    /// page or crosslink. Stats' own viewers keep their per-view map.
+    pub texts_map: SliceMap,
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
     pub stats_scope: StatsScope,
@@ -670,6 +788,17 @@ pub struct App {
     rng: SmallRng,
 }
 
+/// The recommender dart's seed: `$TYPETRAINER_SEED` when it parses, a
+/// fresh random seed otherwise. The env var exists so the screenshots
+/// tape (`tools/tapes`) can pin the recommender's pick — "the same
+/// seed lands on the same slice" is already the design; this exposes
+/// it to a recording.
+fn dart_seed(from_env: Option<String>) -> u64 {
+    from_env
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or_else(rand::random)
+}
+
 impl App {
     /// Fresh app over `corpus`, starting on `preferred_id` (exact/prefix)
     /// or a filtered random pick. `None` when nothing can be played.
@@ -689,7 +818,7 @@ impl App {
             mode,
             window_words,
             preferred_id,
-            SmallRng::seed_from_u64(rand::random()),
+            SmallRng::seed_from_u64(dart_seed(std::env::var("TYPETRAINER_SEED").ok())),
         )
     }
 
@@ -724,6 +853,7 @@ impl App {
             session,
             overlay: Overlay::default(),
             screen: Screen::default(),
+            viewport: ratatui::layout::Rect::ZERO,
             draft: Draft {
                 window_words,
                 rows: config.for_kind(kind),
@@ -744,6 +874,8 @@ impl App {
             stats_scope: StatsScope::default(),
             sort: Order::default(),
             sidebar_tab: SidebarTab::default(),
+            explore: ExplorerNav::default(),
+            texts_map: SliceMap::Off,
             stats_selected: 0,
             nav: Vec::new(),
             now: 0,
@@ -804,6 +936,7 @@ impl App {
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
                 Screen::Config => self.on_config_key(key.code),
+                Screen::Texts => self.on_texts_key(key),
                 Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
@@ -826,10 +959,18 @@ impl App {
 
     /// Move to another tab. Anything but practice is "away from typing", so it
     /// pauses the clock exactly the way `Esc` to config always did. The Stats
-    /// drill-down is the Stats tab's own stack, so it does not travel: the
-    /// tab bar can leave it behind, never carry it along.
+    /// and Texts tabs share one escape stack (plan `texts-tab`), so moving
+    /// **between them** keeps it: crosslinks can be escaped back along.
+    /// Crossing any other tab boundary leaves the stack behind, never
+    /// carries it along.
     fn goto(&mut self, screen: Screen) {
-        self.nav.clear();
+        let shared_pair = matches!(
+            (self.screen, screen),
+            (Screen::Stats | Screen::Texts, Screen::Stats | Screen::Texts)
+        );
+        if !shared_pair {
+            self.nav.clear();
+        }
         if screen == Screen::Practice {
             self.goto_practice();
         } else {
@@ -989,7 +1130,9 @@ impl App {
     /// 10): by type lists the log's kinds, then a kind's languages, then
     /// those texts; by lang lists the log's languages, then a language's
     /// kinds, then those texts; a text page lists the text itself above
-    /// its practiced slices — the focused row scopes the view. Lists
+    /// its named slice tree — or above its practiced slices when the
+    /// text has no tree (plan `named-slices`) — the focused row scopes
+    /// the view. Lists
     /// start at their first real entry, the busiest — there is no `all`
     /// row to lead them any more.
     #[must_use]
@@ -999,7 +1142,7 @@ impl App {
                 SelectorRow::Text(id.clone()),
                 self.attempts.iter().filter(|a| a.text_id == *id).count(),
             )];
-            rows.extend(self.slices_of(id));
+            rows.extend(self.page_rows(id));
             return rows;
         }
         // One step out of the root: a single `all runs` entry, whole
@@ -1074,6 +1217,146 @@ impl App {
             Order::Recent => b.2.cmp(&a.2).then_with(|| range(&a.0).cmp(&range(&b.0))),
         });
         rows.into_iter().map(|(row, runs, _)| (row, runs)).collect()
+    }
+
+    /// The text's named slice tree, `None` when the text has none or has
+    /// left the corpus (plan `named-slices`).
+    fn tree_of(&self, id: &str) -> Option<&[SliceNode]> {
+        self.corpus
+            .find(id)
+            .map(|entry| entry.meta.slices.as_slice())
+            .filter(|tree| !tree.is_empty())
+    }
+
+    /// The selector rows of a text page: the tree flattened in document
+    /// order when there is one (a run counts for every node it overlaps,
+    /// ancestors included), history's practiced slices otherwise
+    /// (compatibility for tree-less corpora, plan `named-slices`).
+    fn page_rows(&self, id: &str) -> Vec<(SelectorRow, usize)> {
+        match self.tree_of(id) {
+            Some(tree) => self.tree_rows(tree, id),
+            None => self.slices_of(id),
+        }
+    }
+
+    /// Flatten `tree` depth-first and count the runs overlapping each
+    /// node; the sidebar order follows `self.sort` like every other
+    /// list, ties keeping document order.
+    fn tree_rows(&self, tree: &[SliceNode], id: &str) -> Vec<(SelectorRow, usize)> {
+        fn walk(list: &[SliceNode], out: &mut Vec<FlatNode>) {
+            for node in list {
+                out.push(FlatNode {
+                    start: node.start,
+                    len: node.len,
+                    doc: out.len(),
+                });
+                walk(&node.subs, out);
+            }
+        }
+        let mut flat = Vec::new();
+        walk(tree, &mut flat);
+        let mut rows: Vec<(SelectorRow, usize, i64, usize)> = flat
+            .iter()
+            .map(|n| {
+                let range = (n.start, n.len);
+                let (mut runs, mut newest) = (0_usize, 0_i64);
+                for attempt in self.attempts.iter().filter(|a| a.text_id == id) {
+                    if slice_metrics::overlaps(range, (attempt.start, attempt.len)) {
+                        runs += 1;
+                        newest = newest.max(attempt.finished_at);
+                    }
+                }
+                (SelectorRow::Slice(n.start, n.len), runs, newest, n.doc)
+            })
+            .collect();
+        rows.sort_by(|a, b| match self.sort {
+            Order::Runs => b.1.cmp(&a.1).then_with(|| a.3.cmp(&b.3)),
+            Order::Name => a.3.cmp(&b.3),
+            Order::Recent => b.2.cmp(&a.2).then_with(|| a.3.cmp(&b.3)),
+        });
+        rows.into_iter()
+            .map(|(row, runs, _, _)| (row, runs))
+            .collect()
+    }
+
+    /// The focused slice of a **named-tree** page: chart, EWPM and runs
+    /// table show each run's in-slice part only (plan `named-slices`).
+    /// `None` on row 0, on tree-less pages (their history rows keep the
+    /// stored values) and away from a text page.
+    #[must_use]
+    pub fn slice_scope(&self) -> Option<(usize, usize)> {
+        let (id, entry) = self.stats_page()?;
+        self.tree_of(id)?;
+        self.text_slice(id, entry)
+    }
+
+    /// The sidebar label of a slice row on the open text page: a named
+    /// node wears its name indented two columns per level, a sibling
+    /// join `first – last`, anything else its raw range.
+    #[must_use]
+    pub fn slice_label_at(&self, start: usize, len: usize) -> String {
+        let raw = || format!("{start}-{}", start + len);
+        let Some((id, _)) = self.stats_page() else {
+            return raw();
+        };
+        let Some(tree) = self.tree_of(id) else {
+            return raw();
+        };
+        match trial::resolve_slice_label(tree, start, len) {
+            Some(name) => {
+                format!(
+                    "{}{name}",
+                    "  ".repeat(node_depth(tree, start, len).unwrap_or(0))
+                )
+            }
+            None => raw(),
+        }
+    }
+
+    /// The metrics the runs table and the chart show for one run under
+    /// the current scope: the in-slice part on a named slice scope, the
+    /// stored values everywhere else. `None` = the run grazed the slice
+    /// with no measurable keystroke inside (renders an em-dash).
+    #[must_use]
+    pub fn run_metrics(&self, attempt: &Attempt) -> Option<(f64, f64)> {
+        match self.slice_scope() {
+            Some(range) => slice_metrics::partial(attempt, range).map(|p| (p.wpm, p.acc)),
+            None => Some((attempt.wpm, attempt.acc)),
+        }
+    }
+
+    /// The slice column of the runs table: a run range named in its own
+    /// text's tree shows that node's **short** label (`V1`, `V1 – C`
+    /// for a sibling join; the full name where no `short` is set, plan
+    /// `named-slices` M6); anything else — legacy runs, tree-less
+    /// texts — its raw `start-end` range.
+    #[must_use]
+    pub fn slice_cell(&self, attempt: &Attempt) -> String {
+        match self
+            .tree_of(&attempt.text_id)
+            .and_then(|tree| trial::resolve_slice_short(tree, attempt.start, attempt.len))
+        {
+            Some(name) => name,
+            None => format!("{}-{}", attempt.start, attempt.start + attempt.len),
+        }
+    }
+
+    /// The chart's dots for the visible runs: stored wpm, except on a
+    /// named slice scope where every run plots its in-slice part.
+    #[must_use]
+    pub fn chart_dots(&self, visible: &[&Attempt], from: i64, until: i64) -> Vec<(f64, f64)> {
+        match self.slice_scope() {
+            Some(range) => {
+                let runs: Vec<(i64, f64)> = visible
+                    .iter()
+                    .filter_map(|a| {
+                        slice_metrics::partial(a, range).map(|p| (a.finished_at, p.wpm))
+                    })
+                    .collect();
+                series::dots_metriced(&runs, from, until)
+            }
+            None => series::dots(visible, from, until),
+        }
     }
 
     /// The open text page *with its focused row*, if any (a menu or a
@@ -1192,13 +1475,14 @@ impl App {
 
     /// The slice the Text page's `selected` row focuses: row 0 is the
     /// text itself (`None` = every run of it), row `k > 0` the `k`th
-    /// practiced slice. A selection past the end (the log changed under
+    /// page row — a named node of the text's tree, or a practiced slice
+    /// when it has none. A selection past the end (the log changed under
     /// the page) falls back to the text.
     fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
         if selected == 0 {
             return None;
         }
-        self.slices_of(id)
+        self.page_rows(id)
             .into_iter()
             .nth(selected - 1)
             .and_then(|(row, _)| match row {
@@ -1247,6 +1531,9 @@ impl App {
     /// escape stack — clicking a crumb pops to it.
     #[must_use]
     pub fn crumbs(&self) -> Vec<String> {
+        if self.screen == Screen::Texts {
+            return self.texts_crumbs();
+        }
         let mut out = vec!["Statistics".to_owned()];
         let chain = self.chain();
         // The chain's facets read in descent order: by lang leads with
@@ -1335,11 +1622,18 @@ impl App {
     /// label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
+        if self.screen == Screen::Texts {
+            return self.texts_location();
+        }
         let mut parts = vec!["Statistics".to_owned()];
         parts.extend(self.crumbs().into_iter().skip(1));
         if let Some((id, entry)) = self.stats_page() {
             if let Some((start, len)) = self.text_slice(id, entry) {
-                parts.push(format!("Slice {start}-{}", start + len));
+                parts.push(match self.tree_of(id) {
+                    Some(tree) => trial::resolve_slice_label(tree, start, len)
+                        .unwrap_or_else(|| format!("Slice {start}-{}", start + len)),
+                    None => format!("Slice {start}-{}", start + len),
+                });
             }
         } else if self.stats_scope == StatsScope::AllRuns {
             parts.push("All runs".to_owned());
@@ -1415,7 +1709,7 @@ impl App {
                     && page.or(text.as_deref()).is_none_or(|want| id == want)
                     && slice.is_none_or(|(start, len)| {
                         // "Runs of this text that overlap the focused slice."
-                        start < attempt.start + attempt.len && attempt.start < start + len
+                        slice_metrics::overlaps((start, len), (attempt.start, attempt.len))
                     })
             })
             .collect();
@@ -1454,7 +1748,13 @@ impl App {
         if let Some((id, entry)) = self.stats_page() {
             let title = self.text_title(id);
             return match self.text_slice(id, entry) {
-                Some((start, len)) => format!("{title}: Slice {start}-{}", start + len),
+                Some((start, len)) => {
+                    let label = self
+                        .tree_of(id)
+                        .and_then(|tree| trial::resolve_slice_label(tree, start, len))
+                        .unwrap_or_else(|| format!("Slice {start}-{}", start + len));
+                    format!("{title}: {label}")
+                }
                 None => title,
             };
         }
@@ -1472,10 +1772,25 @@ impl App {
 
     /// The headline: the length-weighted exponential average of the
     /// selected language's last [`DEFAULT_SPAN`] runs. `None` = no runs on
-    /// screen, which renders a dash rather than a zero.
+    /// screen, which renders a dash rather than a zero. On a named slice
+    /// scope every run joins with its in-slice wpm, weighted by its
+    /// in-slice chars (plan `named-slices`).
     #[must_use]
     pub fn stats_ewpm(&self) -> Option<f64> {
-        series::ewpm(&self.stats_runs(), DEFAULT_SPAN)
+        let runs = self.stats_runs();
+        match self.slice_scope() {
+            Some(range) => {
+                let metriced: Vec<(i64, f64, f64)> = runs
+                    .iter()
+                    .filter_map(|a| {
+                        slice_metrics::partial(a, range)
+                            .map(|p| (a.finished_at, p.wpm, p.in_chars as f64))
+                    })
+                    .collect();
+                series::ewpm_metriced(&metriced, DEFAULT_SPAN)
+            }
+            None => series::ewpm(&runs, DEFAULT_SPAN),
+        }
     }
 
     /// The top layer of the stack, if any — what the screen shows.
@@ -1552,10 +1867,11 @@ impl App {
     /// Run the highlighted menu item. Each action of a run menu **pushes
     /// a layer above the menu**, so `Esc` from any of them lands back on
     /// the menu (owner: "esc should pop one layer of the stack and
-    /// return you to the previous option"); *Go to Text* instead clears
-    /// the stack and moves the sidebar (round 10: "The Go to Text option
-    /// will focus the text (in the same left bar mode)"). A selector
-    /// menu pops itself first and then does what the row's keys do.
+    /// return you to the previous option"); *Go to Text* crosses to the
+    /// Texts tab above a `Link` marker, leaving the menu in place for
+    /// `Esc` to return to (plan `texts-tab` — it used to clear the
+    /// stack and move the stats sidebar). A selector menu pops itself
+    /// first and then does what the row's keys do.
     fn run_menu_item(&mut self) {
         let Some(&Layer::Menu { item, ref target }) = self.nav.last() else {
             return;
@@ -1570,10 +1886,7 @@ impl App {
                     return;
                 };
                 match item {
-                    0 => {
-                        self.nav.clear();
-                        self.focus_text(&attempt.text_id);
-                    }
+                    0 => self.goto_texts_text(&attempt.text_id, None),
                     1 => {
                         let replay = Replay::new(&attempt, self.slice_text(&attempt));
                         self.nav.push(Layer::Replay(replay));
@@ -1593,6 +1906,7 @@ impl App {
                             text_id: id,
                             text,
                             slice: None,
+                            map: SliceMap::Off,
                             scroll: 0,
                         });
                     }
@@ -1609,64 +1923,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// *Go to Text*: focus the run's text in the sidebar list **the
-    /// tab currently open** (round 10, owner) — that tab's chain filled
-    /// from the id, the text's own row highlighted, no page opened. The
-    /// run list scopes to the text itself.
-    fn focus_text(&mut self, id: &str) {
-        let kind = series::category_of(id).to_owned();
-        let lang = series::language_of(id).to_owned();
-        let position = |at: Option<usize>| at.unwrap_or(0);
-        let kind_row = position(
-            series::kinds(&self.attempts, self.sort)
-                .iter()
-                .position(|(k, _)| *k == kind),
-        );
-        let lang_row = position(
-            series::languages(&self.attempts, self.sort)
-                .iter()
-                .position(|(l, _)| *l == lang),
-        );
-        match self.sidebar_tab {
-            SidebarTab::Type => {
-                let lang_in_kind = position(
-                    series::languages_in(&self.attempts, &kind, self.sort)
-                        .iter()
-                        .position(|(l, _)| *l == lang),
-                );
-                let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
-                        .iter()
-                        .position(|(t, _)| t == id),
-                );
-                self.stats_type = ChainNav {
-                    kind: Some(kind),
-                    lang: Some(lang),
-                    sel: [kind_row, lang_in_kind, text_row],
-                };
-            }
-            SidebarTab::Lang => {
-                let kind_in_lang = position(
-                    series::kinds_in(&self.attempts, &lang, self.sort)
-                        .iter()
-                        .position(|(k, _)| *k == kind),
-                );
-                let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
-                        .iter()
-                        .position(|(t, _)| t == id),
-                );
-                self.stats_lang = ChainNav {
-                    kind: Some(kind),
-                    lang: Some(lang),
-                    sel: [lang_row, kind_in_lang, text_row],
-                };
-            }
-        }
-        self.stats_scope = StatsScope::Row;
-        self.stats_selected = 0;
     }
 
     /// Open (Enter / `o` / `Alt+→` / click / the row menu's *Open*)
@@ -1728,6 +1984,7 @@ impl App {
                     text_id: id.clone(),
                     text: self.text_of(&id),
                     slice: Some((start, len)),
+                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -1829,13 +2086,15 @@ impl App {
                 let Some(attempt) = self.selected_run() else {
                     return true;
                 };
-                // A jump clears the stack, exactly like *Go to Text*.
-                self.nav.clear();
-                if c == 't' {
-                    self.focus_text(&attempt.text_id);
+                // The jumps cross to the Texts tab (plan `texts-tab`):
+                // the stats stack stays below the marker, so `Esc`
+                // returns along the way the jump came.
+                let slice = if c == 't' {
+                    None
                 } else {
-                    self.focus_slice(&attempt);
-                }
+                    Some((attempt.start, attempt.len))
+                };
+                self.goto_texts_text(&attempt.text_id, slice);
             }
             _ => return false,
         }
@@ -1902,6 +2161,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: None,
+                    map: SliceMap::Off,
                     scroll: 0,
                 });
             }
@@ -1916,6 +2176,7 @@ impl App {
                     text_id: id,
                     text,
                     slice: Some((start, len)),
+                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -1931,28 +2192,6 @@ impl App {
         };
         let replay = Replay::new(&attempt, self.slice_text(&attempt));
         self.nav.push(Layer::Replay(replay));
-    }
-
-    /// `s`: the sidebar on the run's own slice — *Go to Text* (the
-    /// chain filled from the id), then its page opened with the run's
-    /// slice row highlighted.
-    fn focus_slice(&mut self, attempt: &Attempt) {
-        self.focus_text(&attempt.text_id);
-        let id = attempt.text_id.clone();
-        self.nav.push(Layer::Text {
-            id: id.clone(),
-            entry: 0,
-        });
-        // Row 0 is the text itself; the slices follow in run order.
-        let at = self
-            .slices_of(&id)
-            .iter()
-            .position(|(row, _)| *row == SelectorRow::Slice(attempt.start, attempt.len));
-        if let Some(at) = at
-            && let Some(Layer::Text { entry, .. }) = self.nav.last_mut()
-        {
-            *entry = at + 1;
-        }
     }
 
     /// Pop the text page and anything floating above it.
@@ -1985,6 +2224,17 @@ impl App {
     /// opens its menu. While the menu floats, every click either picks an
     /// item or pops it.
     pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen == Screen::Texts {
+            // Texts tab (plan `texts-tab`): the tree opens rows with a
+            // click the way `Enter` does, and the escape strip steps the
+            // explorer back to the crumb that was clicked.
+            match hit {
+                Hit::TextsRow(row) => self.texts_open_row(row),
+                Hit::TextsCrumb(i) => self.texts_goto_crumb(i),
+                _ => {}
+            }
+            return;
+        }
         if self.screen != Screen::Stats {
             return;
         }
@@ -2036,6 +2286,30 @@ impl App {
     /// item. Over a replay there is nothing to scroll: its text follows
     /// the cursor by itself.
     pub fn on_scroll(&mut self, up: bool) {
+        if self.screen == Screen::Texts {
+            // The wheel follows the pointer here too (plan `texts-tab`):
+            // over a page it scrolls the preview, over the explorer the
+            // previewed text — three lines like the viewer's.
+            if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
+                let step = if up { -3 } else { 3 };
+                let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
+                *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
+            } else if let Some((id, ..)) = self.texts_preview() {
+                let current = self
+                    .explore
+                    .preview
+                    .as_ref()
+                    .filter(|peek| peek.id == id)
+                    .map_or(0, |peek| peek.scroll);
+                let step = if up { -3 } else { 3 };
+                let moved = (i32::from(current) + step).clamp(0, i32::from(u16::MAX));
+                self.explore.preview = Some(Peek {
+                    id,
+                    scroll: u16::try_from(moved).unwrap_or(u16::MAX),
+                });
+            }
+            return;
+        }
         if self.screen != Screen::Stats {
             return;
         }
@@ -2088,8 +2362,17 @@ impl App {
             Some(Layer::Replay(_)) => self.on_replay_key(key.code),
             Some(Layer::Viewer { .. }) => self.on_viewer_key(key.code),
             Some(Layer::Menu { .. }) => self.on_menu_key(key.code),
-            Some(Layer::Text { .. }) | None if alt => self.on_sidebar_alt(key.code),
-            Some(Layer::Text { .. }) | None => self.on_sidebar_key(key.code),
+            // A Texts layer on top (crosslink stack, `Tab` walked over)
+            // is the Stats root: the other tab's business (plan
+            // `texts-tab`).
+            Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None
+                if alt =>
+            {
+                self.on_sidebar_alt(key.code);
+            }
+            Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
+                self.on_sidebar_key(key.code);
+            }
         }
     }
 
@@ -2119,10 +2402,10 @@ impl App {
         }
     }
 
-    /// The Stats shell keys, valid at every layer. `Esc` is deliberately
-    /// *not* one of them — it pops the stack instead of leaving the tab.
-    /// `true` when the code was a shell key.
-    fn stats_shell_key(&mut self, code: KeyCode) -> bool {
+    /// The Stats/Texts shell keys, valid at every layer of either tab.
+    /// `Esc` is deliberately *not* one of them — it pops the stack
+    /// instead of leaving the tab. `true` when the code was a shell key.
+    fn shell_keys(&mut self, code: KeyCode) -> bool {
         match code {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
@@ -2141,7 +2424,7 @@ impl App {
     /// ([`App::on_selection_hotkey`], round 12). `o` / `O` cycle the
     /// row order ([`App::cycle_sort`], round 14).
     fn on_sidebar_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {
@@ -2180,7 +2463,7 @@ impl App {
     /// The floating menu popup (a run's or a sidebar row's): `↑/↓` walk
     /// its items, `Enter` runs one, `Esc`/`←` pop just the menu.
     fn on_menu_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {
@@ -2217,12 +2500,21 @@ impl App {
     /// `Home`/`End` jump (the renderer clamps to the wrapped text), `Esc`
     /// pops back to the menu that opened it.
     fn on_viewer_key(&mut self, code: KeyCode) {
-        if self.stats_shell_key(code) {
+        if self.shell_keys(code) {
             return;
         }
         match code {
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
                 self.nav.pop();
+            }
+            // The slice map of plan `named-slices` M7/M8: `s` cycles
+            // the map states over the text.
+            KeyCode::Char('s') => {
+                if let Some(Layer::Viewer { map, meta, .. }) = self.nav.last_mut()
+                    && meta.as_ref().is_some_and(|m| !m.slices.is_empty())
+                {
+                    *map = map.next();
+                }
             }
             _ => {
                 let Some(Layer::Viewer { scroll, .. }) = self.nav.last_mut() else {
@@ -2286,7 +2578,7 @@ impl App {
     /// Rebuild the session from the current trial text (also used when the
     /// trial itself is swapped — `Session::restart` would keep the *old*
     /// trial's text, silently breaking text switching).
-    fn restart_trial(&mut self) {
+    pub(crate) fn restart_trial(&mut self) {
         self.session = Session::new(self.trial.text.clone());
         self.caps_hint = false;
         self.caps_streak = 0;
@@ -2335,7 +2627,7 @@ impl App {
         self.config.for_kind(kind).slice_budget(self.window_words)
     }
 
-    /// The recommender's pick: paragraph-aligned slice candidates of
+    /// The recommender's pick: named slice candidates of
     /// every surviving text, scored through the live model
     /// (`selection_weights`), sampled with the shared dart sampler.
     /// The dart flies at the metrics in candidate (corpus) order, so the
@@ -2358,7 +2650,9 @@ impl App {
             let kind = entry.meta.kind();
             let rows = self.config.for_kind(kind);
             let budget = rows.slice_budget(self.window_words);
-            for s in trial::slice_candidates(&entry.text, self.mode, band, budget) {
+            for s in
+                trial::named_candidates(&entry.text, &entry.meta.slices, self.mode, band, budget)
+            {
                 // The criteria score the RUN, not the text it came from: in
                 // whole mode a 5 000-word text is a source of short runs like
                 // any other. Word count is the slice's own; average word
@@ -2771,6 +3065,29 @@ impl App {
             sources: self.sources.clone(),
         }
     }
+}
+
+/// One flattened tree node: range and document rank (sidebar rows,
+/// plan `named-slices`).
+struct FlatNode {
+    start: usize,
+    len: usize,
+    doc: usize,
+}
+
+/// Depth of the node covering exactly `start..start+len` (root nodes are
+/// level 0); `None` for joins and ranges outside the tree. The sidebar
+/// indents two columns per level (plan `named-slices`).
+fn node_depth(list: &[SliceNode], start: usize, len: usize) -> Option<usize> {
+    for node in list {
+        if node.start == start && node.len == len {
+            return Some(0);
+        }
+        if let Some(d) = node_depth(&node.subs, start, len) {
+            return Some(d + 1);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

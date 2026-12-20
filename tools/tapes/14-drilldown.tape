@@ -7,11 +7,11 @@
 # tab on the Lang tab — its tabs set into the sidebar's top border, one
 # row per language, most-run first, no `all` row (round 10) — steps
 # into by type with `l`, menus the prose run (the two-item menu: Go to
-# Text, Replay), lets *Go to Text* move the sidebar down the filled
-# chain, opens the text's page and its slice view, and quits. The Alt
-# chords that drive the sidebar rows cannot be sent by VHS (see
-# tools/README.md), so every move here is a plain key the app binds
-# literally.
+# Text, Replay), lets *Go to Text* cross to that text's page on the
+# Texts tab (plan `texts-tab`), cycles the slice map over its preview,
+# and walks the escape stack back. The Alt chords that drive the
+# sidebar rows cannot be sent by VHS (see tools/README.md), so every
+# move here is a plain key the app binds literally.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -76,34 +76,23 @@ Enter
 Sleep 0.4s
 Screenshot "target/screenshots/14-menu.png"
 
-# Enter = *Go to Text*: no page opens — the chain fills from the run's
-# id (`» Statistics │ Algorithms │ Bash` in the foot, round 14: the bar
-# names only what was descended), the sidebar lists that pair's texts
-# with the run's text highlighted, and the run list follows it. `s`
-# then jumps to the run's own slice row: the text's page opens with the
-# slices listed under the text row (round 12).
+# Enter = *Go to Text* (plan `texts-tab`): the page of the run's text
+# opens on the Texts tab — the corpus tree in its sidebar, the meta
+# card above the preview — while the stats menu waits below a marker,
+# `Esc`'s way back. `s` cycles the slice map over the preview: the
+# script's node rows gain a marking rule each.
 Enter
-Sleep 0.3s
-Type "s"
-Sleep 0.4s
-Screenshot "target/screenshots/14-page.png"
-
-# `v` reads the selected slice row — the text with the practiced range
-# in reading ink, filling the whole screen above the navbar (the row
-# menu's *View Slice* is its Alt-chord twin).
-Type "v"
 Sleep 0.5s
-Screenshot "target/screenshots/14-slice.png"
+Screenshot "target/screenshots/14-page.png"
+Type "s"
+Sleep 0.5s
+Screenshot "target/screenshots/14-map.png"
 
-# Esc pops one layer each — the view, the page — then one step back
-# per press: level to the kinds' list under Bash, to the kinds, and out
-# of the tab to the single `all runs` entry (round 11 — Alt+← never
-# switches tabs, and neither do these Escs); two more Escs then leave
-# the tab and the app asks nothing more; `q` quits from config.
-Escape
-Sleep 0.3s
-Escape
-Sleep 0.3s
+# One Esc closes the crosslink as a unit (the owner's review): page and
+# marker go together, back onto the stats menu it crossed from. Esc
+# retires the menu. One more steps the root out of the row scope into
+# the single `all runs` entry (round 11), the screenshot; two more
+# leave the tab for practice and release to config, where `q` quits.
 Escape
 Sleep 0.3s
 Escape

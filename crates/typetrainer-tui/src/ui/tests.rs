@@ -10,8 +10,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 
 use super::*;
-use crate::app::tests::{corpus_with, replay_of, scope_of, stored_attempt};
-use crate::app::{App, Overlay, Screen, SidebarTab};
+use crate::app::tests::{
+    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
+};
+use crate::app::{App, Layer, Overlay, Screen, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -588,10 +590,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 39 rows: the whole manual panel (35 since the runs-table line
-    // joined it, round 4) plus the tab bar and footer must fit for the
-    // bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 39)).join("\n");
+    // 43 rows: the whole manual panel (39 content lines since the texts
+    // tab joined it, plan `texts-tab`) plus the tab bar and footer must
+    // fit for the bottom lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 43)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -1370,7 +1372,7 @@ fn the_text_column_fills_the_rest_of_the_row() {
     ));
     let screen = lines(&buffer(&app, 140, 26)).join("\n");
     assert!(
-        screen.contains("night-castle-a…"),
+        screen.contains("night-castl…"),
         "a long title reaches deep into the row before the ellipsis:\n{screen}"
     );
     // Byte offsets would lie (`…` is multibyte): compare columns
@@ -1664,13 +1666,15 @@ fn the_footer_names_only_the_hotkeys_that_work_now() {
         !screen.contains("[v]"),
         "a language row cannot be read, so no v:\n{screen}"
     );
-    // The slice row the jump lands on earns `v`.
+    // `s` crosses to the texts page of the run's slice (plan
+    // `texts-tab`) — and the page's own keys show there.
     let mut app = stats_app();
     app.on_key(KeyCode::Char('s').into());
+    assert_eq!(app.screen, Screen::Texts);
     let screen = render(&app);
     assert!(
-        screen.contains("[v] view slice"),
-        "the selected slice is readable:\n{screen}"
+        screen.contains("[alt-↑/↓] slices") && screen.contains("[esc] close"),
+        "the page teaches its keys:\n{screen}"
     );
     // No runs, no run keys.
     let mut bare = app_on("aa bb");
@@ -2010,9 +2014,9 @@ fn dim_region_dresses_painted_cells_in_the_quietest_ink() {
 #[test]
 fn the_text_page_is_its_own_page_and_shows_the_metadata() {
     let mut app = stats_app();
-    app.stats_selected = 2; // the newest books/en/t run — installed
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text: the sidebar points at it
+    for _ in 0..3 {
+        app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
+    }
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let buf = buffer(&app, 100, 20);
@@ -2160,9 +2164,9 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
 #[test]
 fn the_text_viewer_shows_the_text_with_the_slice_named() {
     let mut app = stats_app();
-    app.stats_selected = 2; // the newest books/en/t run — installed, multi-paragraph
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text
+    for _ in 0..3 {
+        app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
+    }
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let screen = render(&app);
@@ -2181,8 +2185,9 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
         );
     }
     // The viewer answers `v` too — the menu's *View Text* as a plain
-    // key (round 12) — and `s` jumps to the run's slice row, whose own
-    // `v` reads the slice.
+    // key (round 12) — and `s` now crosses to the Texts tab with the
+    // run's slice (plan `texts-tab`): the page opens, its location
+    // names the range the run typed.
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('v').into()); // the row's View Text
     let screen = render(&app);
@@ -2191,12 +2196,12 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
         "`v` reads the selected row:\n{screen}"
     );
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('s').into()); // the run's slice row
-    app.on_key(KeyCode::Char('v').into()); // its View Slice
+    app.on_key(KeyCode::Char('s').into()); // the run's slice, across tabs
+    assert_eq!(app.screen, Screen::Texts, "s jumps to the texts tab");
     let screen = render(&app);
     assert!(
-        screen.contains(" text · t · slice 0-11 "),
-        "the slice ride-along:\n{screen}"
+        screen.contains("preview · t"),
+        "the page opens on the run's text:\n{screen}"
     );
     assert!(screen.contains("aa bb"), "{screen}");
 }
@@ -2204,8 +2209,10 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
 #[test]
 fn the_viewer_says_when_the_text_has_vanished() {
     let mut app = stats_app(); // the newest run is songs/en/u, not installed
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text: the sidebar points at `u`
+    app.on_key(alt_key(KeyCode::Right)); // english
+    app.on_key(alt_key(KeyCode::Down)); // its `songs` kind
+    app.on_key(alt_key(KeyCode::Right)); // the kind's texts
+    app.on_key(alt_key(KeyCode::Right)); // open the vanished `u`
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let screen = render(&app);
@@ -2214,4 +2221,479 @@ fn the_viewer_says_when_the_text_has_vanished() {
         screen.contains("not in the corpus any more"),
         "a vanished text says so:\n{screen}"
     );
+}
+
+#[test]
+fn a_named_page_paints_tree_names_and_measures_the_graze_as_a_dash() {
+    // Plan `named-slices`: a text page over a slice tree lists its nodes
+    // by name (not raw ranges), the runs table shows each overlapping
+    // run's in-slice part, and a run that grazed the slice with no
+    // in-slice keystroke renders an em-dash rather than a zero.
+    let app = head_tail_app(); // "hello world", page open on `Head`
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(
+        screen.contains("▸ Head"),
+        "the focused sidebar row wears the node's name:\n{screen}"
+    );
+    assert!(screen.contains("Tail"), "and its sibling:\n{screen}");
+    // `Head` is five correct keys over 2 s = 30.0 wpm at 100 %.
+    assert!(
+        screen.contains("30.0") && screen.contains("100.0%"),
+        "the in-slice part of the whole-text run:\n{screen}"
+    );
+    assert!(
+        screen.contains("Head – Tail"),
+        "the slice column names the run by its join:\n{screen}"
+    );
+    assert!(
+        !screen.contains("0-11"),
+        "a named range never shows as raw numbers here:\n{screen}"
+    );
+    assert!(
+        screen.contains('—'),
+        "the graze row measures nothing in `Head` — a dash:\n{screen}"
+    );
+}
+
+#[test]
+fn the_tree_page_indents_its_levels() {
+    // A child node reads two columns right of its parent (plan
+    // `named-slices`).
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    let mut on_p2 = stored_attempt("books/en/one", 1_000, 30.0, Vec::new());
+    on_p2.start = 7;
+    on_p2.len = 5;
+    app.attempts.push(on_p2);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    let rows = lines(&buffer(&app, 100, 26));
+    let column = |name: &str| {
+        rows.iter()
+            .find_map(|line| {
+                let sidebar: String = line.chars().take(40).collect();
+                sidebar.find(name)
+            })
+            .unwrap_or_else(|| panic!("`{name}` is not listed:\n{}", rows.join("\n")))
+    };
+    assert_eq!(
+        column("P1"),
+        column("C1") + 2,
+        "a child sits two columns in from its parent"
+    );
+    assert_eq!(column("P2"), column("C1") + 2, "both children alike");
+}
+
+#[test]
+fn a_named_slice_rides_the_run_titles() {
+    // Plan `named-slices` (M5): a run started on a named node shows
+    // `{title} · {node}` in the practice header and on the end screen,
+    // and the raw char span retires there.
+    use typetrainer_core::trial::{Slice, TrialMode, build_slice};
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    let entry = app.corpus.find("books/en/one").expect("fixture text");
+    app.trial = build_slice(
+        entry,
+        TrialMode::Whole,
+        Slice {
+            start: 7,
+            len: 5,
+            words: 2,
+        },
+    );
+    app.restart_trial();
+    let header = lines(&buffer(&app, 100, 26)).join("\n");
+    assert!(
+        header.contains("one · P2"),
+        "the practice header names the node:\n{header}"
+    );
+    assert!(
+        !header.contains("·7–12"),
+        "the raw span hides behind the name:\n{header}"
+    );
+    type_all(&mut app, "cc dd");
+    app.take_finished_attempt(2_000);
+    let screen = render(&app);
+    assert!(
+        screen.contains("one · P2"),
+        "the end screen carries the name too:\n{screen}"
+    );
+}
+
+#[test]
+fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
+    // Plan `named-slices` M6: a node carries a `short`; the runs
+    // table's narrow slice column prints it (`H`, `H – T` for a join),
+    // while every surface with room keeps spelling the full name out.
+    let mut app = named_app(
+        "hello world",
+        r#""slices":[{"name":"Head","short":"H","start":0,"len":5},
+                   {"name":"Tail","short":"T","start":6,"len":5}]"#,
+    );
+    let mut on_head = stored_attempt("books/en/one", 1_000, 30.0, Vec::new());
+    on_head.start = 0;
+    on_head.len = 5;
+    let mut straddle = stored_attempt("books/en/one", 2_000, 20.0, Vec::new());
+    straddle.start = 0;
+    straddle.len = 11;
+    app.attempts.push(on_head);
+    app.attempts.push(straddle);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    let screen = lines(&buffer(&app, 140, 26)).join("\n");
+    assert!(
+        screen.contains("H – T"),
+        "the straddling run prints its join of shorts:\n{screen}"
+    );
+    assert!(
+        screen.contains("Head") && screen.contains("Tail"),
+        "the sidebar tree rows still spell the names out:\n{screen}"
+    );
+    assert!(
+        !screen.contains("Head – Tail"),
+        "the long join reads in the sidebar, never in the column:\n{screen}"
+    );
+}
+#[test]
+fn the_viewer_cycles_the_map_through_four_states() {
+    // Plan `named-slices` M8: `s` walks the viewer off → markings →
+    // colours → both → off — rules, hues, both, neither — and every
+    // state is still just a reader, never a navigation.
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into()); // View Text — the plain reader
+    let th = app.theme;
+    let aa = th.slice_ink(&[0]);
+    let cc = th.slice_ink(&[1]);
+    assert!(
+        !lines(&buffer(&app, 100, 20)).join("\n").contains("── P1"),
+        "the reader opens as plain as it ever was"
+    );
+    app.on_key(KeyCode::Char('s').into()); // markings
+    let buf = buffer(&app, 100, 20);
+    let marked = lines(&buf).join("\n");
+    assert!(
+        marked.contains("── P1 ") && marked.contains("── P2 "),
+        "markings show the rules:\n{marked}"
+    );
+    assert_eq!(ink_of(&buf, "a"), Color::Reset, "markings paint nothing");
+    app.on_key(KeyCode::Char('s').into()); // colours
+    let buf = buffer(&app, 100, 20);
+    let hued = lines(&buf).join("\n");
+    assert!(!hued.contains("── P1"), "colours show no rules:\n{hued}");
+    assert_eq!(
+        ink_of(&buf, "a"),
+        aa,
+        "the first node wears the ring's first hue"
+    );
+    assert_eq!(ink_of(&buf, "d"), cc, "its sibling the next");
+    app.on_key(KeyCode::Char('s').into()); // both
+    let buf = buffer(&app, 100, 20);
+    let full = lines(&buf).join("\n");
+    assert!(
+        full.contains("── P1 ") && ink_of(&buf, "a") == aa,
+        "both at once:\n{full}"
+    );
+    app.on_key(KeyCode::Char('s').into()); // off again
+    let buf = buffer(&app, 100, 20);
+    assert!(
+        !lines(&buf).join("\n").contains("── P1") && ink_of(&buf, "a") == Color::Reset,
+        "the cycle comes home to plain"
+    );
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { .. })),
+        "every state stays a reader key"
+    );
+}
+
+#[test]
+fn a_viewed_slice_opens_in_both_wearing_hue_and_bold() {
+    // View Slice opens on *both*: the whole tree's rules mark the text,
+    // the viewed node's rule wears the accent — and its chars read
+    // bold in their own hue while the sibling next door reads in the
+    // next one, unbold (M8).
+    let mut app = head_tail_app(); // open on the `Head` row
+    app.on_key(KeyCode::Char('v').into()); // View Slice
+    let buf = buffer(&app, 100, 20);
+    let screen = lines(&buf).join("\n");
+    assert!(
+        screen.contains("── Head ") && screen.contains("── Tail "),
+        "the map greets a slice view without a keypress:\n{screen}"
+    );
+    let th = app.theme;
+    let accent = th.accent().fg.expect("a concrete accent ink");
+    let (mut accented, mut head_hued, mut head_bold, mut tail_hued, mut tail_bold) =
+        (false, false, false, false, false);
+    for y in 0..buf.area().height {
+        for x in 0..buf.area().width {
+            let cell = &buf[(x, y)];
+            accented |= cell.symbol() == "─" && cell.fg == accent;
+            if cell.symbol() == "h" && cell.fg == th.slice_ink(&[0]) {
+                head_hued = true;
+                head_bold |= cell.modifier.contains(Modifier::BOLD);
+            }
+            if cell.symbol() == "w" && cell.fg == th.slice_ink(&[1]) {
+                tail_hued = true;
+                tail_bold |= cell.modifier.contains(Modifier::BOLD);
+            }
+        }
+    }
+    assert!(accented, "the viewed node's rule is the accent:\n{screen}");
+    assert!(
+        head_hued && head_bold,
+        "the viewed slice reads bold in its hue:\n{screen}"
+    );
+    assert!(
+        tail_hued && !tail_bold,
+        "the sibling keeps its own hue, unbold:\n{screen}"
+    );
+}
+
+#[test]
+fn nested_nodes_overpaint_their_parent_deeper() {
+    // The recursion the palette promises (M8): a child repaints its
+    // parent's span as a variant of the parent's own hue, so the tree
+    // reads from the colours alone.
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into());
+    app.on_key(KeyCode::Char('s').into()); // markings
+    app.on_key(KeyCode::Char('s').into()); // colours
+    let th = app.theme;
+    let buf = buffer(&app, 100, 20);
+    assert_ne!(
+        ink_of(&buf, "a"),
+        th.slice_ink(&[0]),
+        "`P1` overpaints the `C1` span it lives in"
+    );
+    assert_eq!(
+        ink_of(&buf, "a"),
+        th.slice_ink(&[0, 0]),
+        "`P1` splits darker"
+    );
+    assert_eq!(
+        ink_of(&buf, "d"),
+        th.slice_ink(&[0, 1]),
+        "`P2` splits lighter"
+    );
+}
+
+#[test]
+fn a_treeless_text_ignores_the_slice_key() {
+    let mut app = app_on("hello world"); // no `slices` at all
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/t".to_owned(),
+        entry: 0,
+    });
+    app.on_key(KeyCode::Char('v').into());
+    let before = lines(&buffer(&app, 100, 20)).join("\n");
+    app.on_key(KeyCode::Char('s').into());
+    app.on_key(KeyCode::Char('s').into());
+    let after = lines(&buffer(&app, 100, 20)).join("\n");
+    assert_eq!(before, after, "no tree means `s` is inert");
+    assert!(
+        !after.contains("marks") && !after.contains("colours"),
+        "no tree, and no footer promise of a map:\n{after}"
+    );
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Viewer { .. })),
+        "`s` on a tree-less text reads right through"
+    );
+}
+
+/// The ink of the first cell showing `symbol`, top row first — below
+/// row 0, which the breadcrumb owns over a layer and whose muted
+/// letters (`Statistics`…) would answer first. Inside the viewer the
+/// text always precedes its footer, whose letters wear other inks.
+fn ink_of(buf: &Buffer, symbol: &str) -> Color {
+    (1..buf.area().height)
+        .flat_map(|y| (0..buf.area().width).map(move |x| &buf[(x, y)]))
+        .find(|cell| cell.symbol() == symbol)
+        .expect("symbol on screen")
+        .fg
+}
+
+/// The Texts tab (plan `texts-tab` M1): the tree, the location line and
+/// the preview — a multi-paragraph tree fixture, scrolled to the bottom
+/// at the end (the render fixture rule: single-line content once hid a
+/// range panic).
+#[test]
+fn texts_tab_renders_tree_location_and_preview() {
+    let tail = r#""author":"Ada Lovelace","year":1843,"tags":["fixture"],"#;
+    let corpus =
+        crate::app::tests::corpus_meta("t", "aa bb\n\ncc dd", &format!("{tail}{TWO_SLICES}"));
+    let mut app = App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(7),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    let screen = render(&app);
+    assert!(screen.contains(" texts "), "the tab bar carries the tab");
+    assert!(
+        screen.contains("Built in"),
+        "the explorer opens at the corpus"
+    );
+    assert!(
+        screen.contains("[alt-↑/↓] browse"),
+        "the footer teaches the chords: {screen}"
+    );
+    for _ in 0..3 {
+        app.on_key(KeyEvent::from(KeyCode::Enter)); // Built in ▸ books ▸ en
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("Texts > Built in > Books > English"),
+        "the location line walks the tree: {screen}"
+    );
+    app.on_key(KeyEvent::from(KeyCode::Enter)); // open the text
+    let screen = render(&app);
+    assert!(screen.contains("preview · t"), "the body previews the text");
+    assert!(
+        screen.contains("P1") && screen.contains("P2"),
+        "the tree lists"
+    );
+    assert!(
+        screen.contains("Ada Lovelace · 1843"),
+        "the meta card names the author: {screen}"
+    );
+    assert!(
+        screen.contains("Books · English · cc0-1.0"),
+        "meta carries kind, language and licence"
+    );
+    assert!(screen.contains("#fixture"), "meta carries the tags");
+    // Focus the second node and switch the slice map on (`s`): markers
+    // appear over the text, and the location names the slice.
+    app.on_key(alt_key(KeyCode::Down));
+    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    let screen = render(&app);
+    assert!(
+        screen.contains("── P1") || screen.contains("── P2"),
+        "{screen}"
+    );
+    assert!(screen.contains("> P1"), "the location names the slice");
+    // Scroll past the end: the render clamps instead of panicking.
+    app.on_key(KeyEvent::from(KeyCode::End));
+    let small = buffer(&app, 60, 12);
+    assert!(
+        small.content().iter().any(|c| c.symbol() == "c"),
+        "the scrolled tail still renders on a tiny screen"
+    );
+}
+
+/// The explorer previews the text its cursor rests on (owner's
+/// `texts-tab` review): the meta card and the reading pane show it
+/// without `Enter` — and the footer teaches the scroll it gained.
+#[test]
+fn the_texts_explorer_previews_the_selected_text() {
+    let corpus = crate::app::tests::corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        rand::SeedableRng::seed_from_u64(8),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    for _ in 0..3 {
+        app.on_key(KeyEvent::from(KeyCode::Enter)); // Built in ▸ books ▸ en
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("preview · t"),
+        "the selection alone opens the preview: {screen}"
+    );
+    assert!(
+        screen.contains("aa bb"),
+        "the peek reads the text: {screen}"
+    );
+    assert!(
+        screen.contains("[↑/↓] scroll"),
+        "the footer teaches the scroll over a peek: {screen}"
+    );
+    assert!(
+        !screen.contains("the corpus — alt+↑/↓"),
+        "the way-in note only owns the column without a selection: {screen}"
+    );
+    assert!(
+        screen.contains("[s] marks"),
+        "the footer teaches the slice map over a peek: {screen}"
+    );
+    // The slice map works over the selection too (review round 2):
+    // `s` rides the marker rules over the peek, and the next footer
+    // word names the state after that.
+    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    let screen = render(&app);
+    assert!(
+        screen.contains("── P1") && screen.contains("── P2"),
+        "the selected text maps its slices without entering: {screen}"
+    );
+    assert!(
+        screen.contains("[s] colours"),
+        "the footer follows the cycle: {screen}"
+    );
+    // A directory row gives the note back.
+    app.on_key(alt_key(KeyCode::Left));
+    let screen = render(&app);
+    assert!(
+        screen.contains("the corpus — alt+↑/↓"),
+        "the language row has nothing to preview: {screen}"
+    );
+}
+
+/// The Texts tab's cheap mouse (plan `texts-tab`): the tree opens the
+/// row clicked, the crumb strip steps back to the crumb clicked.
+#[test]
+fn texts_clicks_open_rows_and_crumbs_step_back() {
+    let mut app = app_on("aa bb");
+    app.screen = Screen::Texts;
+    let area = ratatui::layout::Rect::new(0, 0, 100, 24);
+    let tree = texts_layout(shell_rows(area)[1]).tree;
+    assert_eq!(
+        texts_hit(&app, area, (tree.x + 2, tree.y + 1)),
+        Hit::TextsRow(0),
+        "the first tree row answers"
+    );
+    app.on_hit(Hit::TextsRow(0));
+    assert_eq!(app.texts_level(), 1, "a click opens Built in");
+    app.on_hit(Hit::TextsRow(0)); // Books
+    assert_eq!(app.texts_level(), 2);
+    // The crumb strip's second crumb (`Built in`) steps back to level 1.
+    let strip = texts_layout(shell_rows(area)[1]).crumbs;
+    let shown = visible_crumbs(&app, usize::from(strip.width));
+    assert_eq!(
+        shown,
+        vec![0, 1, 2],
+        "the path Texts > Built in > Books shows"
+    );
+    let col = 3 + "Texts".len() + 3; // leading " » ", crumb 0, one " │ "
+    assert_eq!(
+        texts_hit(&app, area, (strip.x + col as u16, strip.y)),
+        Hit::TextsCrumb(1),
+        "the middle crumb answers under its label"
+    );
+    app.on_hit(Hit::TextsCrumb(1));
+    assert_eq!(app.texts_level(), 1, "the click steps back to Built in");
 }

@@ -6,5 +6,14 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop"]
+  "tags": ["song", "hip-hop"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":13},
+    {"name":"Verse 2","short":"V2","start":15,"len":1070,"slices":[{"name":"Part 1","short":"P1","start":15,"len":223},{"name":"Part 2","short":"P2","start":239,"len":119},{"name":"Part 3","short":"P3","start":359,"len":228},{"name":"Part 4","short":"P4","start":588,"len":273},{"name":"Part 5","short":"P5","start":862,"len":223}]},
+    {"name":"Chorus","short":"C","start":1087,"len":333},
+    {"name":"Verse 3","short":"V3","start":1422,"len":799,"slices":[{"name":"Part 1","short":"P1","start":1422,"len":180},{"name":"Part 2","short":"P2","start":1603,"len":113},{"name":"Part 3","short":"P3","start":1717,"len":170},{"name":"Part 4","short":"P4","start":1888,"len":199},{"name":"Part 5","short":"P5","start":2088,"len":133}]},
+    {"name":"Chorus","short":"C","start":2223,"len":333},
+    {"name":"Verse 4","short":"V4","start":2558,"len":965,"slices":[{"name":"Part 1","short":"P1","start":2558,"len":241},{"name":"Part 2","short":"P2","start":2800,"len":161},{"name":"Part 3","short":"P3","start":2962,"len":143},{"name":"Part 4","short":"P4","start":3106,"len":176},{"name":"Part 5","short":"P5","start":3283,"len":240}]},
+    {"name":"Verse 5","short":"V5","start":3525,"len":8}
+  ]
 }

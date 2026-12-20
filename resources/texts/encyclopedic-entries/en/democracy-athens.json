@@ -6,5 +6,13 @@
   "license": "cc0-1.0",
   "language": "en",
   "category": "encyclopedic-entries",
-  "tags": ["athens", "government", "antiquity"]
+  "tags": ["athens", "government", "antiquity"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":346},
+    {"name":"Paragraph 2","short":"P2","start":348,"len":501,"slices":[{"name":"Part 1","short":"P1","start":348,"len":160},{"name":"Part 2","short":"P2","start":509,"len":340}]},
+    {"name":"Paragraph 3","short":"P3","start":851,"len":608,"slices":[{"name":"Part 1","short":"P1","start":851,"len":216},{"name":"Part 2","short":"P2","start":1068,"len":186},{"name":"Part 3","short":"P3","start":1255,"len":204}]},
+    {"name":"Paragraph 4","short":"P4","start":1461,"len":742,"slices":[{"name":"Part 1","short":"P1","start":1461,"len":224},{"name":"Part 2","short":"P2","start":1686,"len":200},{"name":"Part 3","short":"P3","start":1887,"len":316}]},
+    {"name":"Paragraph 5","short":"P5","start":2205,"len":368},
+    {"name":"Paragraph 6","short":"P6","start":2575,"len":266}
+  ]
 }

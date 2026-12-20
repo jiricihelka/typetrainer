@@ -6,5 +6,11 @@
   "license": "cc-by-sa-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "folk-punk"]
+  "tags": ["song", "folk-punk"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":508,"slices":[{"name":"Part 1","short":"P1","start":0,"len":214},{"name":"Part 2","short":"P2","start":215,"len":179},{"name":"Part 3","short":"P3","start":395,"len":113}]},
+    {"name":"Verse 2","short":"V2","start":510,"len":348,"slices":[{"name":"Part 1","short":"P1","start":510,"len":214},{"name":"Part 2","short":"P2","start":725,"len":133}]},
+    {"name":"Verse 3","short":"V3","start":860,"len":440,"slices":[{"name":"Part 1","short":"P1","start":860,"len":230},{"name":"Part 2","short":"P2","start":1091,"len":209}]},
+    {"name":"Verse 4","short":"V4","start":1302,"len":189}
+  ]
 }

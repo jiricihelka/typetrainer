@@ -7,5 +7,15 @@
   "license": "cc-by-4.0",
   "language": "en",
   "category": "songs",
-  "tags": ["song", "hip-hop", "conscious", "explicit"]
+  "tags": ["song", "hip-hop", "conscious", "explicit"],
+  "slices": [
+    {"name":"Verse 1","short":"V1","start":0,"len":24},
+    {"name":"Chorus","short":"C","start":26,"len":80},
+    {"name":"Verse 2","short":"V2","start":108,"len":525,"slices":[{"name":"Part 1","short":"P1","start":108,"len":198},{"name":"Part 2","short":"P2","start":307,"len":203},{"name":"Part 3","short":"P3","start":511,"len":122}]},
+    {"name":"Chorus","short":"C","start":635,"len":80},
+    {"name":"Verse 3","short":"V3","start":717,"len":552,"slices":[{"name":"Part 1","short":"P1","start":717,"len":213},{"name":"Part 2","short":"P2","start":931,"len":213},{"name":"Part 3","short":"P3","start":1145,"len":124}]},
+    {"name":"Chorus","short":"C","start":1271,"len":80},
+    {"name":"Verse 4","short":"V4","start":1353,"len":264},
+    {"name":"Chorus","short":"C","start":1619,"len":79}
+  ]
 }

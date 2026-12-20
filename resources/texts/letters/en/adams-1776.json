@@ -7,5 +7,10 @@
   "license": "public-domain",
   "language": "en",
   "category": "letters",
-  "tags": ["letter", "revolution", "early republic"]
+  "tags": ["letter", "revolution", "early republic"],
+  "slices": [
+    {"name":"Paragraph 1","short":"P1","start":0,"len":26},
+    {"name":"Paragraph 2","short":"P2","start":28,"len":558,"slices":[{"name":"Part 1","short":"P1","start":28,"len":252},{"name":"Part 2","short":"P2","start":281,"len":113},{"name":"Part 3","short":"P3","start":395,"len":191}]},
+    {"name":"Paragraph 3","short":"P3","start":588,"len":600,"slices":[{"name":"Part 1","short":"P1","start":588,"len":231},{"name":"Part 2","short":"P2","start":820,"len":121},{"name":"Part 3","short":"P3","start":942,"len":246}]}
+  ]
 }
