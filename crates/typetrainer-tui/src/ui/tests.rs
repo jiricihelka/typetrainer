@@ -590,10 +590,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 39 rows: the whole manual panel (35 since the runs-table line
-    // joined it, round 4) plus the tab bar and footer must fit for the
-    // bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 39)).join("\n");
+    // 43 rows: the whole manual panel (39 content lines since the texts
+    // tab joined it, plan `texts-tab`) plus the tab bar and footer must
+    // fit for the bottom lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 43)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"

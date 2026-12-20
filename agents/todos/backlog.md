@@ -103,6 +103,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   ship authored trees — M1–M9 done on the branch (M9 = aggressive
   re-slice pass: >50-word leaves split into ≥20-word parts), awaiting
   owner review + merge; plan: `plans/named-slices.md`
+- [ ] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
+  the Texts explorer tab: corpus tree sidebar, text page with meta card +
+  slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
+  Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 done (tape
+  `17-texts`, help-screen section, tapes 13/14/16 re-aimed at the new
+  crosslinks, full gate), awaiting owner review + merge with named-slices;
+  plan: `plans/texts-tab.md`
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

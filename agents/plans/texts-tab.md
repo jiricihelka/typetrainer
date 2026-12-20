@@ -23,7 +23,7 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 | 1 | Screen + tab bar + explorer sidebar (corpus ▸ Built in ▸ dir tree, alt-arrows) + top location bar + crumb strip | done |
 | 2 | Text page: metadata panel + preview (arrows scroll, `s` slice map, slice rows in the sidebar) | done |
 | 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | done |
-| 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | planned |
+| 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | done |
 
 ## Context
 
@@ -130,13 +130,13 @@ existing crates.
       → stats stack), foreign-top-layer-as-root rule in both tabs.
       Test: full round trip stats run-menu → texts → Esc → Esc → stats
       with its layers on top; `Link` replacement not stacking.
-- [ ] M4: help-screen texts section + footer hints, tape
+- [x] M4: help-screen texts section + footer hints, tape
       `17-texts.tape` (open tab, walk tree, open text, map cycle,
       Go-to crosslink) + re-render + review PNGs, audit
       `04b-sources.tape` (the only Tab-pressing tape) and re-render if
       the tab order change shows, gate: `fmt --check`, `clippy -D
       warnings`, `cargo test --workspace`, `nix flake check`.
-- [ ] Verify each milestone with `nix develop -c cargo test -p
+- [x] Verify each milestone with `nix develop -c cargo test -p
       typetrainer-tui` + targeted TestBackend tests; tapes via
       `XDG_DATA_HOME=... vhs --quiet tools/tapes/17-texts.tape`.
 

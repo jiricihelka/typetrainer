@@ -543,9 +543,9 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 36 rows: 34 content lines since the sidebar-tab keys joined the
-    // manual (round 5), plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 36, area));
+    // 41 rows: 39 content lines since the texts tab joined the manual
+    // (plan `texts-tab`), plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 41, area));
 }
 
 fn stats_panel(app: &App) -> Paragraph<'static> {
@@ -2891,7 +2891,12 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("enter — menu · alt — sidebar"),
         note("viewer: s — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
-        head("texts"),
+        head("texts tab"),
+        note("the corpus as a directory tree · enter opens a text"),
+        note("alt — tree · plain arrows scroll the preview · s slice map"),
+        note("stats' go to text / go to slice land here · esc walks back"),
+        Line::from(""),
+        head("adding texts"),
         note("n picks a fresh slice; f tunes what it reaches for"),
         note("--texts <dir> / $TYPETRAINER_TEXTS add your own .txt files"),
     ];

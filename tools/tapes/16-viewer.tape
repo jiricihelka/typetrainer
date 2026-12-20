@@ -1,16 +1,20 @@
-# typetrainer — the slice map in the text viewer (plan `named-slices` M7/M8).
+# typetrainer — the slice map on the Texts page (plan `named-slices`
+# M7/M8, re-homed onto the Texts tab by plan `texts-tab`).
 #
 # One stored run of `Fat Dracula · Verse 1` (seed 57 lands the dart on
-# that node, exactly as in tape 15) walks the viewer story: *Go to Text*
-# points the sidebar at the text, *View Text* opens the plain reader,
-# and `s` cycles the four map states — markings (a marker rule per
-# node), colours (the recursive palette: a hue per sibling, darker per
-# nesting level), and both. Then `s` *to slice* and `v`: *View Slice*
-# opens already on *both*, the viewed node accented on the rules and
-# bold in its hue — the slice seen inside its text.
+# that node, exactly as in tape 15) walks the page story: `t` *to
+# text* crosses from the stats list to the text's own page — meta card,
+# node rows in the sidebar, plain preview — and `s` cycles the four
+# map states over the preview: markings (a marker rule per node),
+# colours (the recursive palette: a hue per sibling, darker per nesting
+# level), and both. Then `s` *to slice* re-aims the same page at the
+# run's node: its row lights in the sidebar and the preview scrolls to
+# its first line. (The stats *View Text*/*View Slice* reader and the
+# row menus need Alt chords VHS cannot send — `TestBackend` tests
+# cover them.)
 #
 # The last session is a timed run at the head of *Dorian Gray*, whose
-# `Part 1`/`Part 2` nodes nest inside `Paragraph 2`: its reader in
+# `Part 1`/`Part 2` nodes nest inside `Paragraph 2`: its page in
 # *colours* is where the recursion shows on screen (`16-nested`).
 Set Width 1250
 Set Height 620
@@ -64,46 +68,41 @@ Sleep 0.3s
 Type "s"
 Sleep 0.8s
 
-# Enter — the run's menu; Enter — *Go to Text*: the sidebar of the tab
-# in view fills its chain and stops on the Fat Dracula row.
-Enter
-Sleep 0.4s
-Enter
-Sleep 0.4s
-
-# `v` — the plain reader for the selected sidebar row (the row's own
-# menu would need an Alt chord, which no tape can send): the whole
-# text, wrapped, plain.
-Type "v"
-Sleep 0.6s
+# `t` — *to text*: the run's page opens on the Texts tab, the meta
+# card above the plain preview, the song's verse rows under the text
+# row in the sidebar.
+Type "t"
+Sleep 0.5s
 Screenshot "target/screenshots/16-plain.png"
 
 # `s` — markings: a `──── Verse 1 ────` rule before every node of the
-# song, the reader's own ink untouched.
+# song, the preview's own ink untouched.
 Type "s"
-Sleep 0.6s
+Sleep 0.5s
 Screenshot "target/screenshots/16-marks.png"
 
 # `s` — colours: no rules, just the recursive palette, every node in
 # its sibling hue.
 Type "s"
-Sleep 0.6s
+Sleep 0.5s
 Screenshot "target/screenshots/16-colors.png"
 
 # `s` — both at once; the next `s` would return to plain.
 Type "s"
-Sleep 0.6s
+Sleep 0.5s
 Screenshot "target/screenshots/16-map.png"
 
-# Esc back onto the text page; `s` *to slice* focuses the run's own
-# node row; `v` opens *View Slice* — which opens already on *both*,
-# the viewed node's rule accented and its text bold in its hue.
-Escape
+# `Tab` walks over to the stats list the jump came from (the pair
+# shares one stack, plan `texts-tab`), and `s` *to slice* re-aims the
+# page at the run's own node: its row lights in the sidebar and the
+# preview scrolls to its first line; one `s` gives the rules back, so
+# the node is seen inside its text, named by the bar above the lists.
+Tab
 Sleep 0.3s
 Type "s"
-Sleep 0.4s
-Type "v"
-Sleep 0.6s
+Sleep 0.5s
+Type "s"
+Sleep 0.5s
 Screenshot "target/screenshots/16-slice.png"
 
 Escape
@@ -131,15 +130,12 @@ Escape
 Sleep 0.3s
 Type "s"
 Sleep 0.8s
-Enter
-Sleep 0.4s
-Enter
-Sleep 0.4s
-# `v` the reader, `s` `s` to *colours*: the unattributed head before
-# `Paragraph 1` stays plain, and the `Part` children of `Paragraph 2`
-# read as lighter and darker variants of their parent's single hue.
-Type "v"
-Sleep 0.6s
+# `t` crosses to Dorian's page, `s` `s` to *colours*: every top node in
+# its own hue — and the sidebar's tree is where the recursion lives at
+# this terminal size: the `Part` children sit *inside* `Paragraph 2`,
+# one indent deeper.
+Type "t"
+Sleep 0.5s
 Type "s"
 Sleep 0.4s
 Type "s"
