@@ -1666,13 +1666,15 @@ fn the_footer_names_only_the_hotkeys_that_work_now() {
         !screen.contains("[v]"),
         "a language row cannot be read, so no v:\n{screen}"
     );
-    // The slice row the jump lands on earns `v`.
+    // `s` crosses to the texts page of the run's slice (plan
+    // `texts-tab`) — and the page's own keys show there.
     let mut app = stats_app();
     app.on_key(KeyCode::Char('s').into());
+    assert_eq!(app.screen, Screen::Texts);
     let screen = render(&app);
     assert!(
-        screen.contains("[v] view slice"),
-        "the selected slice is readable:\n{screen}"
+        screen.contains("[alt-↑/↓] slices") && screen.contains("[esc] close"),
+        "the page teaches its keys:\n{screen}"
     );
     // No runs, no run keys.
     let mut bare = app_on("aa bb");
@@ -2012,9 +2014,9 @@ fn dim_region_dresses_painted_cells_in_the_quietest_ink() {
 #[test]
 fn the_text_page_is_its_own_page_and_shows_the_metadata() {
     let mut app = stats_app();
-    app.stats_selected = 2; // the newest books/en/t run — installed
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text: the sidebar points at it
+    for _ in 0..3 {
+        app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
+    }
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let buf = buffer(&app, 100, 20);
@@ -2162,9 +2164,9 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
 #[test]
 fn the_text_viewer_shows_the_text_with_the_slice_named() {
     let mut app = stats_app();
-    app.stats_selected = 2; // the newest books/en/t run — installed, multi-paragraph
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text
+    for _ in 0..3 {
+        app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
+    }
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let screen = render(&app);
@@ -2183,8 +2185,9 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
         );
     }
     // The viewer answers `v` too — the menu's *View Text* as a plain
-    // key (round 12) — and `s` jumps to the run's slice row, whose own
-    // `v` reads the slice.
+    // key (round 12) — and `s` now crosses to the Texts tab with the
+    // run's slice (plan `texts-tab`): the page opens, its location
+    // names the range the run typed.
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('v').into()); // the row's View Text
     let screen = render(&app);
@@ -2193,12 +2196,12 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
         "`v` reads the selected row:\n{screen}"
     );
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('s').into()); // the run's slice row
-    app.on_key(KeyCode::Char('v').into()); // its View Slice
+    app.on_key(KeyCode::Char('s').into()); // the run's slice, across tabs
+    assert_eq!(app.screen, Screen::Texts, "s jumps to the texts tab");
     let screen = render(&app);
     assert!(
-        screen.contains(" text · t · slice 0-11 "),
-        "the slice ride-along:\n{screen}"
+        screen.contains("preview · t"),
+        "the page opens on the run's text:\n{screen}"
     );
     assert!(screen.contains("aa bb"), "{screen}");
 }
@@ -2206,8 +2209,10 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
 #[test]
 fn the_viewer_says_when_the_text_has_vanished() {
     let mut app = stats_app(); // the newest run is songs/en/u, not installed
-    app.on_key(KeyCode::Enter.into()); // the run menu
-    app.on_key(KeyCode::Enter.into()); // Go to Text: the sidebar points at `u`
+    app.on_key(alt_key(KeyCode::Right)); // english
+    app.on_key(alt_key(KeyCode::Down)); // its `songs` kind
+    app.on_key(alt_key(KeyCode::Right)); // the kind's texts
+    app.on_key(alt_key(KeyCode::Right)); // open the vanished `u`
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
     app.on_key(KeyCode::Enter.into()); // View Text
     let screen = render(&app);
@@ -2593,4 +2598,39 @@ fn texts_tab_renders_tree_location_and_preview() {
         small.content().iter().any(|c| c.symbol() == "c"),
         "the scrolled tail still renders on a tiny screen"
     );
+}
+
+/// The Texts tab's cheap mouse (plan `texts-tab`): the tree opens the
+/// row clicked, the crumb strip steps back to the crumb clicked.
+#[test]
+fn texts_clicks_open_rows_and_crumbs_step_back() {
+    let mut app = app_on("aa bb");
+    app.screen = Screen::Texts;
+    let area = ratatui::layout::Rect::new(0, 0, 100, 24);
+    let tree = texts_layout(shell_rows(area)[1]).tree;
+    assert_eq!(
+        texts_hit(&app, area, (tree.x + 2, tree.y + 1)),
+        Hit::TextsRow(0),
+        "the first tree row answers"
+    );
+    app.on_hit(Hit::TextsRow(0));
+    assert_eq!(app.texts_level(), 1, "a click opens Built in");
+    app.on_hit(Hit::TextsRow(0)); // Books
+    assert_eq!(app.texts_level(), 2);
+    // The crumb strip's second crumb (`Built in`) steps back to level 1.
+    let strip = texts_layout(shell_rows(area)[1]).crumbs;
+    let shown = visible_crumbs(&app, usize::from(strip.width));
+    assert_eq!(
+        shown,
+        vec![0, 1, 2],
+        "the path Texts > Built in > Books shows"
+    );
+    let col = 3 + "Texts".len() + 3; // leading " » ", crumb 0, one " │ "
+    assert_eq!(
+        texts_hit(&app, area, (strip.x + col as u16, strip.y)),
+        Hit::TextsCrumb(1),
+        "the middle crumb answers under its label"
+    );
+    app.on_hit(Hit::TextsCrumb(1));
+    assert_eq!(app.texts_level(), 1, "the click steps back to Built in");
 }

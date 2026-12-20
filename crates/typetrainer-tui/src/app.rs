@@ -128,9 +128,10 @@ fn chart_window(oldest: i64, until: i64) -> (i64, i64) {
     (until - padded, until)
 }
 
-/// What a mouse press on the Stats tab was aimed at, already resolved to a
-/// row of the app's own lists by [`crate::ui::stats_hit`]: the geometry
-/// lives with the renderer, the meaning lives here.
+/// What a mouse press on the Stats or Texts tab was aimed at, already
+/// resolved to a row of the app's own lists by [`crate::ui::stats_hit`]
+/// and [`crate::ui::texts_hit`]: the geometry lives with the renderer,
+/// the meaning lives here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     /// The sidebar column's row `n` of whichever tab or text page is in
@@ -141,6 +142,12 @@ pub enum Hit {
     Run(usize),
     /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
     Crumb(usize),
+    /// The Texts tree's row `n` of the window it is showing (plan
+    /// `texts-tab`): opens like `Enter` does.
+    TextsRow(usize),
+    /// The Texts tab's escape strip crumb `n` — crumb `0` is `Texts`
+    /// itself.
+    TextsCrumb(usize),
     /// One of the sidebar's tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
@@ -273,6 +280,15 @@ pub enum Layer {
         map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
+    },
+    /// A crosslink marker (plan `texts-tab`): the *Go to Text* / *Go to
+    /// slice* actions push it above the source tab's own layers, so the
+    /// stack below stays intact and the destination tab's `Esc` walks
+    /// back through it. While it is the top layer the destination tab
+    /// shows its root; popping it returns to `from`.
+    Link {
+        /// The tab the marker leads back to.
+        from: Screen,
     },
     /// One text's page on the Texts tab (plan `texts-tab`): the sidebar
     /// lists the text and its whole named slice tree, the body its
@@ -1846,10 +1862,11 @@ impl App {
     /// Run the highlighted menu item. Each action of a run menu **pushes
     /// a layer above the menu**, so `Esc` from any of them lands back on
     /// the menu (owner: "esc should pop one layer of the stack and
-    /// return you to the previous option"); *Go to Text* instead clears
-    /// the stack and moves the sidebar (round 10: "The Go to Text option
-    /// will focus the text (in the same left bar mode)"). A selector
-    /// menu pops itself first and then does what the row's keys do.
+    /// return you to the previous option"); *Go to Text* crosses to the
+    /// Texts tab above a `Link` marker, leaving the menu in place for
+    /// `Esc` to return to (plan `texts-tab` — it used to clear the
+    /// stack and move the stats sidebar). A selector menu pops itself
+    /// first and then does what the row's keys do.
     fn run_menu_item(&mut self) {
         let Some(&Layer::Menu { item, ref target }) = self.nav.last() else {
             return;
@@ -1864,10 +1881,7 @@ impl App {
                     return;
                 };
                 match item {
-                    0 => {
-                        self.nav.clear();
-                        self.focus_text(&attempt.text_id);
-                    }
+                    0 => self.goto_texts_text(&attempt.text_id, None),
                     1 => {
                         let replay = Replay::new(&attempt, self.slice_text(&attempt));
                         self.nav.push(Layer::Replay(replay));
@@ -1904,64 +1918,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// *Go to Text*: focus the run's text in the sidebar list **the
-    /// tab currently open** (round 10, owner) — that tab's chain filled
-    /// from the id, the text's own row highlighted, no page opened. The
-    /// run list scopes to the text itself.
-    fn focus_text(&mut self, id: &str) {
-        let kind = series::category_of(id).to_owned();
-        let lang = series::language_of(id).to_owned();
-        let position = |at: Option<usize>| at.unwrap_or(0);
-        let kind_row = position(
-            series::kinds(&self.attempts, self.sort)
-                .iter()
-                .position(|(k, _)| *k == kind),
-        );
-        let lang_row = position(
-            series::languages(&self.attempts, self.sort)
-                .iter()
-                .position(|(l, _)| *l == lang),
-        );
-        match self.sidebar_tab {
-            SidebarTab::Type => {
-                let lang_in_kind = position(
-                    series::languages_in(&self.attempts, &kind, self.sort)
-                        .iter()
-                        .position(|(l, _)| *l == lang),
-                );
-                let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
-                        .iter()
-                        .position(|(t, _)| t == id),
-                );
-                self.stats_type = ChainNav {
-                    kind: Some(kind),
-                    lang: Some(lang),
-                    sel: [kind_row, lang_in_kind, text_row],
-                };
-            }
-            SidebarTab::Lang => {
-                let kind_in_lang = position(
-                    series::kinds_in(&self.attempts, &lang, self.sort)
-                        .iter()
-                        .position(|(k, _)| *k == kind),
-                );
-                let text_row = position(
-                    series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort)
-                        .iter()
-                        .position(|(t, _)| t == id),
-                );
-                self.stats_lang = ChainNav {
-                    kind: Some(kind),
-                    lang: Some(lang),
-                    sel: [lang_row, kind_in_lang, text_row],
-                };
-            }
-        }
-        self.stats_scope = StatsScope::Row;
-        self.stats_selected = 0;
     }
 
     /// Open (Enter / `o` / `Alt+→` / click / the row menu's *Open*)
@@ -2125,13 +2081,15 @@ impl App {
                 let Some(attempt) = self.selected_run() else {
                     return true;
                 };
-                // A jump clears the stack, exactly like *Go to Text*.
-                self.nav.clear();
-                if c == 't' {
-                    self.focus_text(&attempt.text_id);
+                // The jumps cross to the Texts tab (plan `texts-tab`):
+                // the stats stack stays below the marker, so `Esc`
+                // returns along the way the jump came.
+                let slice = if c == 't' {
+                    None
                 } else {
-                    self.focus_slice(&attempt);
-                }
+                    Some((attempt.start, attempt.len))
+                };
+                self.goto_texts_text(&attempt.text_id, slice);
             }
             _ => return false,
         }
@@ -2231,30 +2189,6 @@ impl App {
         self.nav.push(Layer::Replay(replay));
     }
 
-    /// `s`: the sidebar on the run's own slice — *Go to Text* (the
-    /// chain filled from the id), then its page opened with the run's
-    /// slice row highlighted.
-    fn focus_slice(&mut self, attempt: &Attempt) {
-        self.focus_text(&attempt.text_id);
-        let id = attempt.text_id.clone();
-        self.nav.push(Layer::Text {
-            id: id.clone(),
-            entry: 0,
-        });
-        // Row 0 is the text itself; the tree rows follow (on a tree-less
-        // page, the practiced slices). A run whose range names no node
-        // lands on the text row.
-        let at = self
-            .page_rows(&id)
-            .iter()
-            .position(|(row, _)| *row == SelectorRow::Slice(attempt.start, attempt.len));
-        if let Some(at) = at
-            && let Some(Layer::Text { entry, .. }) = self.nav.last_mut()
-        {
-            *entry = at + 1;
-        }
-    }
-
     /// Pop the text page and anything floating above it.
     fn close_text_page(&mut self) {
         if let Some(at) = self
@@ -2285,6 +2219,17 @@ impl App {
     /// opens its menu. While the menu floats, every click either picks an
     /// item or pops it.
     pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen == Screen::Texts {
+            // Texts tab (plan `texts-tab`): the tree opens rows with a
+            // click the way `Enter` does, and the escape strip steps the
+            // explorer back to the crumb that was clicked.
+            match hit {
+                Hit::TextsRow(row) => self.texts_open_row(row),
+                Hit::TextsCrumb(i) => self.texts_goto_crumb(i),
+                _ => {}
+            }
+            return;
+        }
         if self.screen != Screen::Stats {
             return;
         }
@@ -2336,6 +2281,16 @@ impl App {
     /// item. Over a replay there is nothing to scroll: its text follows
     /// the cursor by itself.
     pub fn on_scroll(&mut self, up: bool) {
+        if self.screen == Screen::Texts {
+            // The wheel follows the pointer here too (plan `texts-tab`):
+            // over a page it scrolls the preview, the viewer's three.
+            if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
+                let step = if up { -3 } else { 3 };
+                let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
+                *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
+            }
+            return;
+        }
         if self.screen != Screen::Stats {
             return;
         }
@@ -2391,10 +2346,12 @@ impl App {
             // A Texts layer on top (crosslink stack, `Tab` walked over)
             // is the Stats root: the other tab's business (plan
             // `texts-tab`).
-            Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None if alt => {
+            Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None
+                if alt =>
+            {
                 self.on_sidebar_alt(key.code);
             }
-            Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
+            Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
                 self.on_sidebar_key(key.code);
             }
         }

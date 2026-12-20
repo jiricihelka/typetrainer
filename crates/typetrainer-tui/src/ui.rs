@@ -175,7 +175,7 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
         }
         // A Texts layer on top belongs to the other tab — Stats shows
         // its root lists under it (plan `texts-tab`).
-        Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
+        Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
             // Round 12 (owner: "In the bottom bar show always only
             // hotkeys that work with the current selection"): the
             // selection keys appear only where they act — `v` over a
@@ -1667,7 +1667,7 @@ pub(crate) fn stats_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
         Some(Layer::Replay(_) | Layer::Viewer { .. }) => Hit::Nothing,
         // Foreign (Texts) layers read as the Stats root (plan
         // `texts-tab`): the lists below answer.
-        Some(Layer::Text { .. } | Layer::TextsPage { .. }) | None => {
+        Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
             // The panel's top border carries the tabs: a press on its
             // first columns belongs to the tab whose cell it lands on,
             // one anywhere else on the line answers to nothing.
@@ -1740,6 +1740,50 @@ pub(crate) fn stats_wheel(app: &mut App, area: Rect, at: (u16, u16), up: bool) {
         app.move_selector_row(1, !up);
     } else {
         app.on_scroll(up);
+    }
+}
+
+/// A press on the Texts tab (plan `texts-tab`): the escape strip pops
+/// the explorer to the crumb clicked and a press on the tree opens its
+/// row like `Enter` — the same cheap pair the Stats tab answers with,
+/// off [`texts_layout`]'s own geometry. Anywhere else answers nothing.
+pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    if app.screen != Screen::Texts {
+        return Hit::Nothing;
+    }
+    let rects = texts_layout(shell_rows(area)[1]);
+    let strip = rects.crumbs;
+    if strip.width > 0
+        && at.1 == strip.y
+        && usize::from(at.0).wrapping_sub(usize::from(strip.x)) < usize::from(strip.width)
+    {
+        let shown = visible_crumbs(app, usize::from(strip.width));
+        return crumb_at(app, &shown, usize::from(at.0 - strip.x))
+            .map_or(Hit::Nothing, Hit::TextsCrumb);
+    }
+    if let Some(row) = row_in(rects.tree, at) {
+        // The tree's rows are its window, so the hit adds the window's
+        // offset the same way the renderer does.
+        let (first, count) = list_window(
+            app.texts_rows().len(),
+            rects.tree.height.saturating_sub(2),
+            app.texts_selected(),
+        );
+        if row < count {
+            return Hit::TextsRow(first + row);
+        }
+    }
+    Hit::Nothing
+}
+
+/// Route a mouse press to the tab in view (plan `texts-tab`): the two
+/// shell tabs each read their own geometry, everything else takes no
+/// clicks. The event loop calls this one entry.
+pub fn hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    match app.screen {
+        Screen::Stats => stats_hit(app, area, at),
+        Screen::Texts => texts_hit(app, area, at),
+        _ => Hit::Nothing,
     }
 }
 

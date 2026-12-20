@@ -22,7 +22,7 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 | --- | --- | --- |
 | 1 | Screen + tab bar + explorer sidebar (corpus ▸ Built in ▸ dir tree, alt-arrows) + top location bar + crumb strip | done |
 | 2 | Text page: metadata panel + preview (arrows scroll, `s` slice map, slice rows in the sidebar) | done |
-| 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | planned |
+| 3 | Crosslinks: *Go to Text* / *Go to slice* re-aimed; shared escape stack (`Layer::Link`) | done |
 | 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | planned |
 
 ## Context
@@ -125,7 +125,7 @@ existing crates.
       + scroll, `on_texts_key` dispatch (alt chords → sidebar, plain
       arrows → scroll, `s`, Enter focuses slice). Test: multi-paragraph
       scrolled fixture renders, slice focus scrolls to node, `s` cycle.
-- [ ] M3: `Layer::Link`, `goto_texts_text`, rewire run menu item 0 +
+- [x] M3: `Layer::Link`, `goto_texts_text`, rewire run menu item 0 +
       `t`/`s` hotkeys, Esc-across-tabs semantics (page → explorer root
       → stats stack), foreign-top-layer-as-root rule in both tabs.
       Test: full round trip stats run-menu → texts → Esc → Esc → stats

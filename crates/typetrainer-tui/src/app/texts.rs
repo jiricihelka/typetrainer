@@ -8,7 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::SliceNode;
 use typetrainer_core::trial;
 
-use super::{App, Layer, SliceMap, node_depth};
+use super::{App, Layer, Screen, SliceMap, node_depth};
 use crate::ui::short::{kind_name, lang_name};
 
 /// The id of the built-in corpus — the explorer's only source row for
@@ -63,6 +63,77 @@ pub enum TextsRow {
 }
 
 impl App {
+    /// *Go to Text* / *Go to slice* (plan `texts-tab`): jump from Stats
+    /// to this tab's page of the text, focusing the run's slice when
+    /// one is given. Stats' own layers stay untouched below a [`Layer::Link`]
+    /// marker, so `Esc` walks back to the menu the jump came from. Any
+    /// earlier crosslink pair (marker and page) is popped first: one
+    /// *Go to* never stacks on the back of another.
+    pub(crate) fn goto_texts_text(&mut self, id: &str, slice: Option<(usize, usize)>) {
+        let from = self.screen;
+        while matches!(
+            self.nav.last(),
+            Some(Layer::TextsPage { .. } | Layer::Link { .. })
+        ) {
+            self.nav.pop();
+        }
+        self.nav.push(Layer::Link { from });
+        self.texts_place(id);
+        // Row 0 is the text, the tree rows follow: a range that names
+        // no node lands there (the stats rule).
+        let entry = slice
+            .and_then(|(start, len)| {
+                self.texts_page_rows(id)
+                    .iter()
+                    .position(|(row, _)| *row == TextsRow::Slice(start, len))
+            })
+            .unwrap_or(0);
+        self.nav.push(Layer::TextsPage {
+            id: id.to_owned(),
+            entry,
+            scroll: 0,
+            map: SliceMap::Off,
+        });
+        self.session.pause();
+        self.screen = Screen::Texts;
+        // The slice the run typed should head the preview it crossed
+        // over to read.
+        if let Some((start, _)) = slice {
+            self.texts_focus(start);
+        }
+    }
+
+    /// Steer the explorer to a text's place in the corpus: descend to
+    /// its category and language directories and stand each level's
+    /// cursor on it — the *Go to* version of walking the tree by hand.
+    /// A text the corpus lost leaves the explorer at its root.
+    fn texts_place(&mut self, id: &str) {
+        self.explore = ExplorerNav::default();
+        let Some(found) = self.corpus.find(id) else {
+            return;
+        };
+        let category = found.meta.category.clone();
+        let lang = found.meta.language.clone();
+        let categories = self.corpus_categories();
+        let langs = self.corpus_langs(&category);
+        // The same alphabetical-by-title order the text level lists.
+        let mut titles: Vec<(&str, &str)> = self
+            .corpus
+            .entries()
+            .iter()
+            .filter(|e| e.meta.category == category && e.meta.language == lang)
+            .map(|e| (e.meta.title.as_str(), e.meta.id.as_str()))
+            .collect();
+        titles.sort_unstable();
+        let e = &mut self.explore;
+        e.source = Some(SOURCE_BUILT_IN.to_owned());
+        e.sel[1] = categories.iter().position(|c| *c == category).unwrap_or(0);
+        e.category = Some(category);
+        e.sel[2] = langs.iter().position(|l| *l == lang).unwrap_or(0);
+        e.lang = Some(lang);
+        e.sel[3] = titles.iter().position(|(_, at)| *at == id).unwrap_or(0);
+    }
+
     /// The open text page of the Texts tab, with its focused row — the
     /// mirror of [`App::stats_page`] on the shared stack.
     #[must_use]
@@ -347,9 +418,24 @@ impl App {
             return;
         }
         let on_page = matches!(self.nav.last(), Some(Layer::TextsPage { .. }));
+        let marker = match self.nav.last() {
+            Some(Layer::Link { from }) => Some(*from),
+            _ => None,
+        };
         match key.code {
             KeyCode::Esc => {
-                if !self.texts_back() {
+                if on_page {
+                    self.texts_back();
+                } else if let Some(from) = marker {
+                    // A crosslink escapes as a unit (plan `texts-tab`):
+                    // once its page is closed, the marker at this tab's
+                    // root is the way out — the tab *Go to* came from,
+                    // its own stack still on top of it. `Alt+←` remains
+                    // the one-directory-at-a-time walk.
+                    self.nav.pop();
+                    self.session.pause();
+                    self.screen = from;
+                } else if !self.texts_back() {
                     self.goto_practice();
                 }
             }
@@ -454,6 +540,21 @@ impl App {
             parts.push(label);
         }
         parts
+    }
+
+    /// A Texts crumb click (plan `texts-tab`): step back until the
+    /// clicked crumb is the deepest one — crumb `k` has exactly `k`
+    /// descended parts, `Texts` itself none. The walk is the `Esc`
+    /// walk, one step at a time, so every level in between stays
+    /// consistent; the crosslink marker under the root is not this
+    /// tab's way out and stays put.
+    pub(crate) fn texts_goto_crumb(&mut self, i: usize) {
+        let steps = self.texts_crumbs().len().saturating_sub(i + 1);
+        for _ in 0..steps {
+            if !self.texts_back() {
+                break;
+            }
+        }
     }
 
     /// The corpus's category directories, alphabetical — the tree the

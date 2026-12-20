@@ -348,7 +348,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
                     ) =>
                 {
                     if matches!(mouse.kind, MouseEventKind::Down(_)) {
-                        app.on_hit(ui::stats_hit(app, area, (mouse.column, mouse.row)));
+                        app.on_hit(ui::hit(app, area, (mouse.column, mouse.row)));
                     } else {
                         let up = matches!(mouse.kind, MouseEventKind::ScrollUp);
                         // The wheel follows the pointer: over the Stats

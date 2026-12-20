@@ -1762,21 +1762,29 @@ fn the_selection_hotkeys_read_replay_jump_and_slice() {
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "esc pops the replay back");
     press(&mut app, KeyCode::Char('t'));
-    assert!(app.nav.is_empty(), "a jump opens no page");
+    assert_eq!(app.screen, Screen::Texts, "t crosses to the texts tab");
     assert_eq!(
-        scope_of(&app),
-        "love",
-        "t puts the selected run's text on the list"
+        app.texts_page().map(|(id, _)| id.as_str()),
+        Some("songs/en/love"),
+        "t opens the selected run's text"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.screen,
+        Screen::Texts,
+        "esc closes the page, the explorer stays"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Stats, "esc follows the marker back");
+    assert!(
+        app.nav.is_empty(),
+        "the stats stack under the jump is as it was"
     );
     press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.screen, Screen::Texts, "s jumps to texts too");
     assert!(
-        matches!(app.top_layer(), Some(Layer::Text { entry, .. }) if *entry == 1),
-        "s opens the page with the run's slice row chosen"
-    );
-    press(&mut app, KeyCode::Char('v'));
-    assert!(
-        matches!(app.top_layer(), Some(Layer::Viewer { slice: Some(_), .. })),
-        "v reads the selected slice"
+        matches!(app.top_layer(), Some(Layer::TextsPage { entry, .. }) if *entry == 0),
+        "the run's range names no node of a tree-less text, so the page rests on row 0"
     );
 }
 
@@ -2292,10 +2300,11 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
 }
 
 #[test]
-fn the_run_menu_replays_and_go_to_text_moves_the_sidebar() {
-    // Round 10 (owner: the run menu has "just options - Go to Text and
-    // Replay", and "The Go to Text option will focus the text (in the
-    // same left bar mode)").
+fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
+    // Round 10 gave the run menu "just options - Go to Text and
+    // Replay"; plan `texts-tab` re-aimed *Go to Text* at the Texts tab,
+    // leaving the stats stack — the menu itself included — below the
+    // marker so `Esc` returns along the jump.
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
@@ -2308,21 +2317,42 @@ fn the_run_menu_replays_and_go_to_text_moves_the_sidebar() {
             item: 0
         })
     ));
-    // Item 0: Go to Text. No page opens — the chain of the tab in view
-    // (by lang here) fills from the run's id and highlights the text's
-    // own row.
+    // Item 0: Go to Text. The page opens on the Texts tab above the
+    // marker, the menu waits below it.
     press(&mut app, KeyCode::Enter);
-    assert!(app.nav.is_empty(), "the menu is gone, no page pushed");
+    assert_eq!(app.screen, Screen::Texts, "the jump crosses tabs");
     assert_eq!(
-        app.sidebar_tab,
-        SidebarTab::Lang,
-        "it stays on the open tab"
+        app.texts_page().map(|(id, _)| id.as_str()),
+        Some("books/en/one"),
+        "the run's text is open"
     );
-    assert_eq!(scope_of(&app), "one", "the text's row is highlighted");
-    assert_eq!(app.lang_level(), 2, "the chain descends to the text");
-    assert_eq!(app.crumbs(), ["Statistics", "English", "Books"]);
+    assert!(
+        matches!(
+            app.nav.as_slice(),
+            [
+                _,
+                Layer::Link {
+                    from: Screen::Stats
+                },
+                Layer::TextsPage { .. }
+            ]
+        ),
+        "marker between the menu and the page: {:?}",
+        app.nav
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.screen,
+        Screen::Texts,
+        "the first esc closes the page, the marker is next"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Stats, "the second follows it back");
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "stats reappears at the menu the jump came from"
+    );
     // Item 1: Replay, pushed above the list it came from.
-    press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert!(
@@ -2349,10 +2379,12 @@ fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    // The reader is reached through the row menu now: *Go to Text*
-    // first, then `Alt+Enter` floats the text row's *View Text*.
-    press(&mut app, KeyCode::Enter); // the run menu
-    press(&mut app, KeyCode::Enter); // Go to Text
+    // The reader is reached through the row menu: walk the chain to the
+    // text's page (plan `texts-tab` took *Go to Text* away from this
+    // job), then `Alt+Enter` floats the text row's *View Text*.
+    press_alt(&mut app, KeyCode::Right); // into `en`
+    press_alt(&mut app, KeyCode::Right); // into `books`
+    press_alt(&mut app, KeyCode::Right); // the text's page
     press_alt(&mut app, KeyCode::Enter); // the row menu
     press(&mut app, KeyCode::Enter); // View Text
     let scroll = |app: &App| match app.top_layer() {
@@ -2386,8 +2418,8 @@ fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
     );
     press(&mut app, KeyCode::Esc);
     assert!(
-        app.nav.is_empty(),
-        "esc pops the reader straight back to the lists — the menu retired itself"
+        matches!(app.top_layer(), Some(Layer::Text { .. })),
+        "esc pops the reader back to the page it opened from — the menu retired itself"
     );
 }
 
@@ -2564,4 +2596,84 @@ fn texts_page_lists_the_tree_and_enter_scrolls_to_the_slice() {
         "enter scrolls P2's first line to the top: {:?}",
         app.nav.last()
     );
+}
+
+#[test]
+fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
+    // M3 (plan `texts-tab`): *Go to Text* over a named tree lands on
+    // the node's own row with its line scrolled up; the marker pops as
+    // one step back; a second *Go to* replaces the pair instead of
+    // stacking a second marker.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(3),
+    )
+    .expect("fixture");
+    app.attempts
+        .push(stored_attempt("books/en/t", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    // Retarget the run onto node P2 (chars 7..12) so *Go to slice* has
+    // a node to land on.
+    if let Some(last) = app.attempts.last_mut() {
+        last.start = 7;
+        last.len = 5;
+    }
+    press(&mut app, KeyCode::Char('s')); // Go to slice
+    assert_eq!(app.screen, Screen::Texts);
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage {
+                entry: 2,
+                scroll: 2,
+                map: SliceMap::Off,
+                ..
+            })
+        ),
+        "P2's row is focused and its first line scrolled up: {:?}",
+        app.nav.last()
+    );
+    assert_eq!(
+        app.location().last().map(String::as_str),
+        Some("P2"),
+        "the location names the slice"
+    );
+    // Tab into stats (the shared stack travels), and cross over again:
+    // the old pair is replaced, never stacked behind the new one.
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Stats, "tab keeps the pair on the stack");
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(
+        app.nav
+            .iter()
+            .filter(|layer| matches!(layer, Layer::Link { .. }))
+            .count(),
+        1,
+        "one marker under the page: {:?}",
+        app.nav
+    );
+    assert_eq!(
+        app.nav.len(),
+        2,
+        "the replaced pair did not grow the stack: {:?}",
+        app.nav
+    );
+    // Esc closes the page; Esc again pops the marker to stats — its
+    // stack (empty here) exactly as left.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Texts, "esc closes the page first");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Stats, "the marker carries the way back");
+    assert!(app.nav.is_empty(), "stats reopens at its lists");
+    // The explorer stayed where the crosslink placed it: the text's own
+    // directory, its row highlighted.
+    assert_eq!(app.texts_level(), 3);
+    assert_eq!(app.texts_selected(), 0);
 }
