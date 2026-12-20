@@ -41,24 +41,23 @@ pub struct ExplorerNav {
     /// explorer (not a page) lists the texts themselves.
     pub sel: [usize; 4],
     /// The explorer previews the text its cursor rests on (owner,
-    /// `texts-tab` review): which text, how far its preview is
-    /// scrolled by hand, and which slice map rides over it — a row the
-    /// cursor moved on from previews from its top again, map off.
+    /// `texts-tab` review): which text and how far its preview is
+    /// scrolled by hand — a row the cursor moved on from previews from
+    /// its top again. The slice map is the tab's [`App::texts_map`].
     pub preview: Option<Peek>,
 }
 
 /// The explorer's live preview of the text under its cursor (owner,
-/// `texts-tab` review round 2): the scroll and slice map the peek
-/// reader set by hand, the same pair a [`Layer::TextsPage`] carries —
-/// `s` cycles the map over a merely selected text too.
+/// `texts-tab` review round 2): the scroll the peek reader set by
+/// hand. The slice map is not per-entry state — `s` sets the tab-wide
+/// [`App::texts_map`] (review round 3), so it stays the same as the
+/// cursor, pages and crosslinks switch entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peek {
     /// The previewed text's corpus id.
     pub id: String,
     /// The first visible line of its wrapped preview.
     pub scroll: u16,
-    /// Which slice map rides over it; `s` cycles it.
-    pub map: SliceMap,
 }
 
 /// One Texts sidebar row: a step into the corpus directory tree, or a
@@ -111,7 +110,6 @@ impl App {
             id: id.to_owned(),
             entry,
             scroll: 0,
-            map: SliceMap::Off,
         });
         self.session.pause();
         self.screen = Screen::Texts;
@@ -162,35 +160,30 @@ impl App {
     }
 
     /// What the right column previews: the open page shows its text
-    /// with the focused row, the slice map and the scroll — and since
-    /// the owner's review (plan `texts-tab`) the explorer previews
-    /// whatever **text its cursor rests on**, with the peek's own
-    /// scroll and slice map (review round 2: *the slice preview should
-    /// also work on selection*), so a selection needs no `Enter` to be
-    /// readable. `None` on a directory row, where the placeholder note
+    /// with the focused row and the scroll — and since the owner's
+    /// review (plan `texts-tab`) the explorer previews whatever **text
+    /// its cursor rests on**, with the peek's own scroll (review round
+    /// 2: *the slice preview should also work on selection*), so a
+    /// selection needs no `Enter` to be readable. Both halves ride the
+    /// tab's [`App::texts_map`] (review round 3): one map, kept across
+    /// entries. `None` on a directory row, where the placeholder note
     /// shows instead.
     #[must_use]
     pub fn texts_preview(&self) -> Option<(String, usize, u16, SliceMap)> {
-        if let Some(Layer::TextsPage {
-            id,
-            entry,
-            scroll,
-            map,
-        }) = self.nav.last()
-        {
-            return Some((id.clone(), *entry, *scroll, *map));
+        if let Some(Layer::TextsPage { id, entry, scroll }) = self.nav.last() {
+            return Some((id.clone(), *entry, *scroll, self.texts_map));
         }
         let id = match self.texts_rows().get(self.texts_selected()) {
             Some((TextsRow::Text(id), _)) => id.clone(),
             _ => return None,
         };
-        let peek = self.explore.preview.as_ref().filter(|peek| peek.id == id);
-        Some((
-            id,
-            0,
-            peek.as_ref().map_or(0, |peek| peek.scroll),
-            peek.as_ref().map_or(SliceMap::Off, |peek| peek.map),
-        ))
+        let scroll = self
+            .explore
+            .preview
+            .as_ref()
+            .filter(|peek| peek.id == id)
+            .map_or(0, |peek| peek.scroll);
+        Some((id, 0, scroll, self.texts_map))
     }
 
     /// How deep the explorer has descended: `0` lists the sources, `1`
@@ -373,19 +366,10 @@ impl App {
             }
             TextsRow::Text(id) => {
                 if self.texts_page().is_none() {
-                    // The map the peek was read with rides into the
-                    // page with the reader (review round 2).
-                    let map = self
-                        .explore
-                        .preview
-                        .as_ref()
-                        .filter(|peek| peek.id == id)
-                        .map_or(SliceMap::Off, |peek| peek.map);
                     self.nav.push(Layer::TextsPage {
                         id,
                         entry: 0,
                         scroll: 0,
-                        map,
                     });
                 }
             }
@@ -429,11 +413,7 @@ impl App {
         if let Some(Layer::TextsPage { scroll, .. }) = self.nav.last_mut() {
             *scroll = target;
         } else {
-            self.explore.preview = Some(Peek {
-                id,
-                scroll: target,
-                map,
-            });
+            self.explore.preview = Some(Peek { id, scroll: target });
         }
     }
 
@@ -553,36 +533,22 @@ impl App {
     /// The preview reader, live wherever a preview shows — an open page
     /// or the explorer's selected text: `↑/↓` and `PgUp/PgDn` scroll
     /// (the renderer clamps to the wrapped text), `Home/End` jump, `s`
-    /// cycles the slice map over it — on either half, per the owner's
-    /// review round 2 — and re-focuses the selected row under the rows
-    /// the map adds or takes away.
+    /// cycles the tab's slice map — one mode kept across entries
+    /// (review round 3) — and re-focuses the selected row under the
+    /// rows the map adds or takes away.
     fn on_preview_key(&mut self, code: KeyCode) {
         if code == KeyCode::Char('s') {
-            let page = match self.nav.last() {
+            // One map for the whole tab: the cycle rides to the next
+            // entry, page or peek alike — and only a text with slices
+            // has anything to show.
+            let id = match self.nav.last() {
                 Some(Layer::TextsPage { id, .. }) => Some(id.clone()),
-                _ => None,
+                _ => self.texts_preview().map(|(id, ..)| id),
             };
-            if let Some(id) = page {
-                if self.tree_of(&id).is_some()
-                    && let Some(Layer::TextsPage { map, .. }) = self.nav.last_mut()
-                {
-                    *map = map.next();
-                }
-                self.texts_follow();
-                return;
-            }
-            let Some((id, ..)) = self.texts_preview() else {
-                return;
-            };
-            if self.tree_of(&id).is_some() {
-                let peek = self.explore.preview.as_ref().filter(|peek| peek.id == id);
-                let next = peek.map_or(SliceMap::Off, |peek| peek.map).next();
-                let scroll = peek.map_or(0, |peek| peek.scroll);
-                self.explore.preview = Some(Peek {
-                    id,
-                    scroll,
-                    map: next,
-                });
+            if let Some(id) = id
+                && self.tree_of(&id).is_some()
+            {
+                self.texts_map = self.texts_map.next();
                 self.texts_follow();
             }
             return;
@@ -596,15 +562,14 @@ impl App {
         let Some((id, ..)) = self.texts_preview() else {
             return;
         };
-        let peek = self.explore.preview.as_ref().filter(|peek| peek.id == id);
-        let current = peek.map_or(0, |peek| peek.scroll);
-        let map = peek.map_or(SliceMap::Off, |peek| peek.map);
+        let current = self
+            .explore
+            .preview
+            .as_ref()
+            .filter(|peek| peek.id == id)
+            .map_or(0, |peek| peek.scroll);
         if let Some(next) = preview_scroll_for(code, current) {
-            self.explore.preview = Some(Peek {
-                id,
-                scroll: next,
-                map,
-            });
+            self.explore.preview = Some(Peek { id, scroll: next });
         }
     }
 

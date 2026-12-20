@@ -108,8 +108,9 @@ Format: `- [ ] item` — check off when done, add date when finished.
   slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
   Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 + the owner's
   review rounds done (selection previews without entering, slice map
-  included on the peek, preview autoscrolls to the highlighted slice,
-  crosslink escapes in one press; tape `17-texts`, help-screen
+  on the peek and tab-wide — one `s` mode kept across entries, preview
+  autoscrolls to the highlighted slice, crosslink escapes in one press;
+  tape `17-texts`, help-screen
   section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
   gate), awaiting owner review + merge with
   named-slices; plan: `plans/texts-tab.md`

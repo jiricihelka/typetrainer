@@ -292,7 +292,8 @@ pub enum Layer {
     },
     /// One text's page on the Texts tab (plan `texts-tab`): the sidebar
     /// lists the text and its whole named slice tree, the body its
-    /// metadata and a scrollable preview.
+    /// metadata and a scrollable preview. The slice map riding over it
+    /// is the tab's [`App::texts_map`], not page state.
     TextsPage {
         /// The corpus id.
         id: String,
@@ -301,8 +302,6 @@ pub enum Layer {
         entry: usize,
         /// The first visible line of the wrapped preview.
         scroll: u16,
-        /// Which slice map is drawn over the preview; `s` cycles it.
-        map: SliceMap,
     },
 }
 
@@ -743,6 +742,11 @@ pub struct App {
     /// directory and each level's remembered row (plan `texts-tab`) —
     /// the explorer's mirror of [`App::stats_lang`].
     pub explore: ExplorerNav,
+    /// The slice map the Texts tab rides over every preview (owner,
+    /// `texts-tab` review round 3): a *viewing mode*, kept as you
+    /// switch entries — one `s` cycle rides along to the next text,
+    /// page or crosslink. Stats' own viewers keep their per-view map.
+    pub texts_map: SliceMap,
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
     pub stats_scope: StatsScope,
@@ -871,6 +875,7 @@ impl App {
             sort: Order::default(),
             sidebar_tab: SidebarTab::default(),
             explore: ExplorerNav::default(),
+            texts_map: SliceMap::Off,
             stats_selected: 0,
             nav: Vec::new(),
             now: 0,
@@ -2290,15 +2295,17 @@ impl App {
                 let moved = (i32::from(*scroll) + step).clamp(0, i32::from(u16::MAX));
                 *scroll = u16::try_from(moved).unwrap_or(u16::MAX);
             } else if let Some((id, ..)) = self.texts_preview() {
-                let peek = self.explore.preview.as_ref().filter(|peek| peek.id == id);
-                let current = peek.map_or(0, |peek| peek.scroll);
-                let map = peek.map_or(SliceMap::Off, |peek| peek.map);
+                let current = self
+                    .explore
+                    .preview
+                    .as_ref()
+                    .filter(|peek| peek.id == id)
+                    .map_or(0, |peek| peek.scroll);
                 let step = if up { -3 } else { 3 };
                 let moved = (i32::from(current) + step).clamp(0, i32::from(u16::MAX));
                 self.explore.preview = Some(Peek {
                     id,
                     scroll: u16::try_from(moved).unwrap_or(u16::MAX),
-                    map,
                 });
             }
             return;

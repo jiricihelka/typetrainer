@@ -1260,14 +1260,14 @@ fn texts_meta_panel(app: &App, found: &typetrainer_core::corpus::TextEntry) -> P
 /// explorer's selected one (owner, `texts-tab`: "normal arrows will
 /// scroll the text preview").
 fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
-    if let Some(Layer::TextsPage { id, map, .. }) = app.top_layer() {
+    if let Some(Layer::TextsPage { id, .. }) = app.top_layer() {
         hint("↑/↓", "scroll");
         if app
             .corpus
             .find(id)
             .is_some_and(|entry| !entry.meta.slices.is_empty())
         {
-            hint("s", map.next().label());
+            hint("s", app.texts_map.next().label());
         }
         hint("alt-↑/↓", "slices");
         hint("enter", "show slice");

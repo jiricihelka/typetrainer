@@ -2650,9 +2650,9 @@ fn a_selected_text_previews_before_it_is_opened() {
         "the cycle walks marks -> colours -> both -> off"
     );
     press(&mut app, KeyCode::Char('s'));
-    // Entering opens the page, which starts its own scroll at the top
-    // and carries the map the peek was read with; escaping back lands
-    // on the text again, so the peek comes back.
+    // Entering opens the page, which starts its own scroll at the top;
+    // the tab's map is already the one chosen while peeking. Escaping
+    // back lands on the text again, so the peek comes back.
     press(&mut app, KeyCode::Enter);
     assert!(
         matches!(
@@ -2660,11 +2660,10 @@ fn a_selected_text_previews_before_it_is_opened() {
             Some(Layer::TextsPage {
                 entry: 0,
                 scroll: 0,
-                map: SliceMap::Markings,
                 ..
             })
         ),
-        "the page opens on its own row, carrying the chosen map: {:?}",
+        "the page opens on its own row, in the tab's map: {:?}",
         app.nav.last()
     );
     press(&mut app, KeyCode::Esc);
@@ -2678,6 +2677,53 @@ fn a_selected_text_previews_before_it_is_opened() {
     assert!(
         app.texts_preview().is_none(),
         "a directory row previews nothing"
+    );
+}
+
+#[test]
+fn the_slice_map_rides_across_entries() {
+    // Owner (plan `texts-tab` review round 3): the map is a viewing
+    // mode, not entry state — switching entries, pages and crosslinks
+    // keeps whatever `s` last left it at.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RecoConfig::default(),
+        TrialMode::Whole,
+        60,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(9),
+    )
+    .expect("fixture");
+    app.attempts
+        .push(stored_attempt("books/en/t", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(
+        app.texts_preview().map(|(_, _, _, map)| map),
+        Some(SliceMap::Off),
+        "a fresh instance reads plain"
+    );
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(
+        app.texts_preview().map(|(_, _, _, map)| map),
+        Some(SliceMap::Colours),
+        "the page's s sets the tab's mode"
+    );
+    press(&mut app, KeyCode::Esc); // one press, back on stats
+    assert_eq!(app.screen, Screen::Stats);
+    press(&mut app, KeyCode::Char('t')); // a new entry — same mode
+    assert!(
+        matches!(app.nav.last(), Some(Layer::TextsPage { .. })),
+        "the crosslink opened its page: {:?}",
+        app.nav
+    );
+    assert_eq!(
+        app.texts_preview().map(|(_, _, _, map)| map),
+        Some(SliceMap::Colours),
+        "the crosslink opens in the mode kept from the last entry"
     );
 }
 
@@ -2844,7 +2890,6 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
             Some(Layer::TextsPage {
                 entry: 2,
                 scroll: 2,
-                map: SliceMap::Off,
                 ..
             })
         ),

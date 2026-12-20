@@ -94,7 +94,9 @@ Screenshot "target/screenshots/17-both.png"
 # The crosslink: `Tab` to the stats list, and `s` on the stored run
 # *goes to slice* across tabs — the page of Fat Dracula opens with the
 # run's own node row lit and its first line scrolled up, the escape
-# strip holding the marker that leads back to this list.
+# strip holding the marker that leads back to this list. The slice map
+# of the text just read rides over too: it is a viewing mode, kept
+# across entries (the owner's review), so here it opens in `both`.
 Tab
 Sleep 0.3s
 Type "s"

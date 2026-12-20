@@ -26,6 +26,7 @@ slices") — it rewires that feature's crosslinks and reuses its viewers.
 | 4 | Help-screen keys, tape 17 + audit of Tab-using tapes, full gate, docs | done |
 | R | Owner review round: preview follows the explorer cursor, autoscrolls to the highlighted slice, crosslink `Esc` in one press | done |
 | R2 | Same round, follow-up: the slice map works over the selection too (`s` on the peek, state carried into the page) | done |
+| R3 | Same round, follow-up: the slice map is one tab-wide viewing mode — kept when switching between entries (peek, page, crosslink) | done |
 
 ## Context
 
@@ -155,6 +156,12 @@ existing crates.
       and arrows keep the map, and entering carries the chosen state
       into the page; footer gains the `[s] …` hint over a peek; tape
       17 shows `17-peekmap.png` and its map shots shift one cycle.
+- [x] R3 (owner: "the slice map should remain the same when switching
+      between entries"): the map becomes one tab-wide viewing mode —
+      `App::texts_map` replaces the per-page `Layer::TextsPage.map`
+      and the peek's own; `s` anywhere cycles it, every peek, page and
+      crosslink opens in it (stats' viewers keep theirs); tape 17's
+      crosslink now opens in the kept `both`.
 
 ## Notes / open questions
 
@@ -167,10 +174,14 @@ existing crates.
   stats: runs).
 - Mouse hit-testing on the texts sidebar is kept cheap (rows +
   crumbs); a click-to-scroll preview is a follow-up if wanted.
-- Review round R softened two locked calls: decision 4's *Enter focuses
-  a slice* became **follow on every move** (the pane scrolls with the
-  highlight, explorer selection previews plain from its remembered
-  scroll), and decision 2's one-layer-per-`Esc` now holds only for
-  browsing — above a `Link` marker the page and marker pop together,
-  since the explorer under them was *placed* by the jump, never walked
-  to (`Alt+←` remains the directory-at-a-time walk).
+- Review rounds R–R3 softened three locked calls: decision 4's *Enter
+  focuses a slice* became **follow on every move** (the pane scrolls
+  with the highlight, and a selected text previews without entering);
+  decision 2's one-layer-per-`Esc` now holds only for browsing — above
+  a `Link` marker the page and marker pop together, since the explorer
+  under them was *placed* by the jump, never walked to (`Alt+←`
+  remains the directory-at-a-time walk); and decision 2's
+  `Layer::TextsPage { .. map }` is gone — the slice map is a **tab-wide
+  viewing mode** (`App::texts_map`, R2+R3): `s` anywhere cycles it and
+  every peek, page and crosslink opens in it, so it stays the same as
+  the entries switch. Stats' own viewers keep their per-view map.
