@@ -1,7 +1,7 @@
 # Plan: improved-config
 
-Status: M1–M9 implemented — Round 2 (profile rework + picker UX) complete;
-branch awaits review and merge
+Status: M1–M9 implemented (Round 2); Round 3 (owner review 2026-12-21)
+is M10, planned and in progress; branch awaits review and merge
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -30,6 +30,7 @@ navigation pushes a new one.
 | M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles — the TUI rewired mechanically, the single-panel rebuild is M8 | done |
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | done |
 | M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | done |
+| M10 | Round 3: filters dropdown (`enter` expands the chip rows), denser page sidebar, `l` profile manager (select · `r` rename · `d` delete), static body-panel titles | in progress |
 
 ## Context
 
@@ -301,6 +302,47 @@ collapse state, `s`-unbind regressions, window removal; ui — single-
 panel render, tree colours via cell styles, both dialogs. Gate:
 `fmt --check`, clippy `-D warnings`, `cargo test --workspace`,
 `nix flake check`. No new dependencies.
+
+### M10 — round 3 (owner review 2026-12-21): dropdown, denser sidebar,
+profile manager, honest titles
+
+- **Filters dropdown.** The two chip rows collapse behind a single
+  **filters** row (row 6, `Draft::FILTERS`) carrying a summary of the
+  chosen chips (`songs · en`, or `all texts` when both rows are empty)
+  and a `▸/▾` state mark. `enter` toggles `Draft.filters_open` —
+  runtime-only UI state, re-seeded **collapsed** on every visit, never
+  persisted. Open, the *types* (7) and *languages* (8) rows walk below
+  it and `enter` on the header closes them again; collapsed, the cursor
+  wraps from the filters row back to the set row (`Draft::rows()`
+  answers 7 shut / 9 open). The body is thereby two rows shorter until
+  the chips are wanted. Footer: `[enter] open filters` /
+  `[enter] close`; the help window names the hidden rows and their
+  keys.
+- **Denser sidebar.** One line per page — the blank line between
+  Recommender and Text sets is gone.
+- **Profile manager.** `l` opens a vertical selector of the saved
+  profiles (the load dialog grown up): `↑↓` cursor, `enter` loads,
+  `r` renames the marked profile in place (buffer pre-typed, `enter`
+  commits the trimmed name — empty or already-taken names are refused
+  in the footer, `esc` cancels the rename but keeps the dialog), `d`
+  deletes at once with the footer naming what went. Renaming the
+  working profile moves the headline name with it; deleting it turns
+  the headline back to `unsaved`. Closing over an emptied store closes
+  the dialog. `Overlay::ProfileLoad { sel, rename: Option<(usize,
+  String)> }`.
+- **Titles.** The body panel says what the page *is*:
+  ` Recommender options ` on the Recommender, ` Text set manager ` on
+  the sets page — the old `nothing here excludes a text` /
+  `which texts may be offered` conditional title is gone (its thought
+  still lives in the filters row's help line).
+
+Surface: help-manual lines (`l` manages profiles · `enter` opens the
+filters), `doc/recommendation-config.md` + `architecture.md` re-aimed,
+tapes `04b`/`19` open the dropdown before touching chips, all PNGs
+re-rendered and reviewed. Tests: collapsed cursor skips the chip rows,
+toggle, summary text, rename flow incl. collision refusal and working-
+name tracking, delete flow incl. emptied store, both panel titles,
+manager render. Gate: same four commands. No new dependencies.
 
 ## Notes / open questions
 
