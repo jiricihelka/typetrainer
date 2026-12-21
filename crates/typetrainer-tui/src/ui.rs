@@ -2218,18 +2218,19 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let y_max = (points.iter().map(|&(_, w)| w).fold(0.0, f64::max) * 1.1).max(10.0);
     let dim = th.muted();
     // The end screen's shape (practice chart's own recipe): one filled
-    // `Area` over the whole trace — and it stays the one colour all the
-    // way. The replay's only mark is its cursor **column** (owner hot
-    // fix 2026-12-21): block points stacked over the plot's whole height
-    // at the clock, so the colour differs in the one column being played
-    // through and nowhere else along the trace.
-    let mut column = Vec::new();
-    let step = y_max / (f64::from(area.height.max(4)) * 2.0);
-    let mut y = 0.0;
-    while y <= y_max {
-        column.push((now, y));
-        y += step;
-    }
+    // `Area` over the whole trace, and it stays the one colour all the
+    // way. The replay's mark (owner hot fix 2026-12-21) recolours the
+    // graph's own **dots** in the column at the clock: a braille stroke
+    // from the axis up to the trace, merged into the filled dots — the
+    // current column turns to the accent hue where the graph paints,
+    // and nothing is drawn over empty plot.
+    let w_now = points
+        .iter()
+        .rev()
+        .find(|&&(t, _)| t <= now)
+        .or_else(|| points.first())
+        .map_or(0.0, |&(_, w)| w);
+    let column = [(now, 0.0), (now, w_now)];
     let datasets = vec![
         Dataset::default()
             .marker(Marker::Braille)
@@ -2237,11 +2238,9 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
             .fill_to_y(0.0)
             .style(th.chart_speed())
             .data(&points),
-        // `Scatter` draws every point on its own: the stack lands as one
-        // unbroken block column from the axis to the top of the plot.
         Dataset::default()
-            .marker(Marker::Block)
-            .graph_type(GraphType::Scatter)
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
             .style(th.chart_avg().add_modifier(Modifier::BOLD))
             .data(&column),
     ];

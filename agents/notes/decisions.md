@@ -222,11 +222,14 @@ recommender run (`next_text` + `restart_trial`) and strips every
 **before** the end keeps M3's behaviour: its own trial restarts, its origin
 stays, and the `back to practice` marker stays with it.
 
-## 2026-12-21 — The replay graph colours one cursor column, not the played stretch
+## 2026-12-21 — The replay graph marks its clock by recolouring the graph's dots
 
-Owner hot fix on `main`: the run-info speed chart used to light the whole
-played stretch (line + dot) in the accent hue. Ruling: the trace keeps its
-one colour everywhere; the replay's mark is the **column the clock is
-playing through** — a `Scatter` dataset of `Marker::Block` points stacked over
-the plot's whole height at `x = t`, always visible (it is the clock's place,
-paused included). The M2 played-stretch overlay and its dot are gone.
+Owner hot fixes on `main`, in two steps. The run-info speed chart used to
+light the whole **played stretch** (line + dot) in the accent hue: that is
+gone — the trace keeps its one colour everywhere. The replay's mark is the
+**column the clock is playing through**, and it recolours only the graph's
+own dots there: a `Marker::Braille` `Line` of two points, `(t, 0)` to
+`(t, wpm at t)`, so ratatui merges its braille dots into the filled ones
+and no solid rectangle is ever painted over empty plot. Always visible —
+the clock has a place even paused, and the finished page shows it at the
+right edge.

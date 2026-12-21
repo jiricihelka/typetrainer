@@ -153,6 +153,36 @@ fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
     buf[(x, y)].style().fg
 }
 
+/// The replay chart's clock mark (owner hot fix 2026-12-21): the accent's
+/// one and only column, made of the graph's **own dots** — braille symbols
+/// only, never a solid block painted over empty plot. `None` when the
+/// accent spreads over a second column or fills a cell whole; with it the
+/// number of marked cells.
+fn chart_mark(buf: &Buffer, accent: Option<Color>) -> (Option<u16>, usize) {
+    let dotted = |x: u16, y: u16| {
+        fg(buf, x, y) == accent
+            && buf[(x, y)]
+                .symbol()
+                .chars()
+                .next()
+                .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+    };
+    let mut at = None;
+    let (mut cols, mut cells) = (0, 0);
+    for x in 57..140 {
+        let col = (3..20).filter(|&y| dotted(x, y)).count();
+        let solid = (3..20)
+            .filter(|&y| fg(buf, x, y) == accent && !dotted(x, y) && buf[(x, y)].symbol() != " ")
+            .count();
+        if col > 0 && solid == 0 {
+            cols += 1;
+            at = Some(x);
+            cells += col;
+        }
+    }
+    (if cols == 1 { at } else { None }, cells)
+}
+
 /// Whether a cell was painted bold — since round 9 the weight alone
 /// tells the selected row, with the `▸` mark gone.
 fn bold(buf: &Buffer, x: u16, y: u16) -> bool {
@@ -3363,10 +3393,11 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
     );
 
     // The whole trace stands in the one speed colour, and the replay's
-    // mark is a single cursor **column** at the clock (owner hot fix
-    // 2026-12-21): the whole chart column turns to the accent hue while
-    // the trace itself stays quiet. The page opens at the end; `space`
-    // rewinds the column to the start; a tick later it has moved along.
+    // mark recolours only the graph's own **dots** in the column at the
+    // clock (owner hot fix 2026-12-21): braille symbols in the accent
+    // hue, nowhere else along the trace, and never a solid column over
+    // empty plot. The page opens at the end; `space` takes the mark back
+    // to the start; a tick later it has moved along.
     let accent = app.theme.chart_avg().fg;
     let speed = app.theme.chart_speed().fg;
     let trace = |buf: &Buffer| {
@@ -3375,38 +3406,24 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
             .filter(|&(x, y)| fg(buf, x, y) == speed)
             .count()
     };
-    // The cursor: the accent's one and only column, and how full it is.
-    // Accent anywhere else — a second column — reads as no cursor.
-    let cursor = |buf: &Buffer| -> (Option<u16>, usize) {
-        let mut at = None;
-        let mut cols = 0;
-        let mut cells = 0;
-        for x in 57..140u16 {
-            let col = (3..20u16).filter(|&y| fg(buf, x, y) == accent).count();
-            if col > 0 {
-                cols += 1;
-                at = Some(x);
-                cells += col;
-            }
-        }
-        (if cols == 1 { at } else { None }, cells)
-    };
     assert!(
         trace(&buf) > 0,
         "the chart stands full in its one colour on the finished page:\n{screen}"
     );
-    let (end_col, cells) = cursor(&buf);
+    let (end_col, cells) = chart_mark(&buf, accent);
     assert!(
-        cells > 8,
-        "the cursor column runs the plot's whole height:\n{screen}"
+        (1..17).contains(&cells),
+        "the cursor recolours the column's dots, not the whole plot \
+         ({cells} cells):\n{screen}"
     );
-    let end_col = end_col.expect("the clock at the end draws its column");
+    let end_col = end_col.expect("the clock at the end marks its dots");
     app.on_key(KeyCode::Char(' ').into());
     let rewind = buffer(&app, 140, 34);
-    let (start_col, cells) = cursor(&rewind);
+    let (start_col, cells) = chart_mark(&rewind, accent);
     assert!(
-        cells > 8,
-        "the rewind keeps one full column, at the run's start:\n{}",
+        (1..17).contains(&cells),
+        "the rewind keeps the mark at the run's start, dots only \
+         ({cells} cells):\n{}",
         lines(&rewind).join("\n")
     );
     assert!(
@@ -3423,10 +3440,11 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
     );
     app.on_replay_tick(1.0);
     let played = buffer(&app, 140, 34);
-    let (now_col, cells) = cursor(&played);
+    let (now_col, cells) = chart_mark(&played, accent);
     assert!(
-        cells > 8 && now_col.is_some_and(|x| start_col.is_some_and(|s| x > s) && x < end_col),
-        "a second in, the column has moved along the trace:\n{}",
+        (1..17).contains(&cells)
+            && now_col.is_some_and(|x| start_col.is_some_and(|s| x > s) && x < end_col),
+        "a second in, the mark has moved along the trace ({cells} cells):\n{}",
         lines(&played).join("\n")
     );
 }

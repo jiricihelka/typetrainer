@@ -249,9 +249,10 @@ wrong *space* was), the cursor marching through exactly as your hands
 did. The right three fifths hold its **speed chart**, drawn like the end
 screen's: the **whole trace filled** under
 the practice chart's own 5-second average, all of it in the one speed
-colour; the replay's mark is a single cursor **column** — the whole
-chart column the clock is playing through turns to the accent hue, like
-a cursor, and nothing else does (owner hot fix 2026-12-21). Under
+colour; the replay's mark recolours only the graph's own **dots** in the
+column the clock is playing through — a short accent stroke over the
+trace there, never a solid rectangle over the plot (owner hot fix
+2026-12-21). Under
 it the run is **told in five numbers** — words, chars, time, incorrect
 keystrokes and accuracy. A run
 recorded before keystrokes were kept charts no trace but still keeps
