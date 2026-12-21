@@ -114,9 +114,25 @@ Format: `- [ ] item` — check off when done, add date when finished.
   section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
   gate); merged 2026-12-20 with named-slices (PR #5); log:
   `notes/texts-tab.md`
-- [ ] `improved-config` (branch `feat/improved-config` off main, **all
+- [ ] `improved-ui` (branch `feat/improved-ui` off main, **all four
+  milestones done 2026-12-21 — awaiting owner review + merge**) — M1 the
+  slice map cycles on `v` everywhere (persisted in settings v5) and `s`
+  on Texts jumps to scoped Stats, results `t`/`s` crosslinks; M2 the
+  run-info page (slice + animating speed chart + five-number summary)
+  replaces the replay view; M3 pick-to-practice: `r` on a text opens the
+  range picker over the slice map, `r` on a slice runs it at once, quick
+  menu `b` returns pick/race runs to where they started (`n`/`p` refused
+  there); M4 race mode: `r` on a Stats run re-types its slice against
+  the stored keystrokes — yellow gap, bold-green lead, yellow recorded
+  cursor, `Race ·` headline, finish records an ordinary attempt. Tape
+  `20-pick` + `21-race`, help manual + docs re-aimed, full gate per
+  milestone; plan: `plans/improved-ui.md`. Known limits accepted:
+  `Shift+↑/↓` (picker end cursor) cannot be taped (VHS shift-chord rule,
+  `tools/README.md`) — TestBackend covers it; the help manual is exactly
+  full (53 lines, panel 55) — any new line needs another height bump.
+- [x] `improved-config` (branch `feat/improved-config` off main, all
   ten milestones done 2026-12-21 — round 1 M1–M4, round 2 M5–M9, round
-  3 M10 — awaiting owner review + merge**) —
+  3 M10 — merged 2026-12-21, PR #6) —
   config tab as pages (Recommender replaces the `f` overlay, Text sets =
   named corpus subsets gating the recommender) with a focused-option
   help window; Practice `Esc` quick menu for the run leftovers; escape
@@ -178,9 +194,12 @@ Format: `- [ ] item` — check off when done, add date when finished.
 
 ## Product
 
-- [ ] Re-typing a stored run: type along a replay and mark the slice to
-  practice with `Shift` — the owner deferred it beyond `improved-statistics`
-  (2026-12-18); the replay viewer there is the foundation (playback only)
+- [ ] Re-typing a stored run, replay-anchored variant: type along a
+  replay and mark the slice to practice with `Shift` — the owner
+  deferred it beyond `improved-statistics` (2026-12-18); the race
+  (`improved-ui` M4, `r` on a stats row) already re-types a stored run's
+  whole slice against its keystrokes; what remains is the replay-page
+  entry with `Shift`-marked sub-ranges
 - [ ] `Tab` jumps to the next mistake (consumes the new
   `Session::first_mistake()`): under free editing a slip can sit anywhere
   behind the cursor, and fixing an early one currently means backspacing over

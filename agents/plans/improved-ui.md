@@ -198,7 +198,7 @@ commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
 - [x] M4: `ghost_pos` unit tests; race render tests with a fixture
   attempt (ahead/behind/cursor); race start from Stats, finish saves an
   ordinary attempt; race PNGs.
-- [ ] Backlog + index updates; leave the branch for owner review.
+- [x] Backlog + index updates; leave the branch for owner review.
 
 ## Notes / open questions
 
