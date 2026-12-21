@@ -31,6 +31,7 @@ navigation pushes a new one.
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | done |
 | M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | done |
 | M10 | Round 3: filters dropdown (`enter` expands the chip rows), denser page sidebar, `l` profile manager (select · `r` rename · `d` delete), static body-panel titles | done |
+| M11 | Filter lists go vertical: open dropdown stacks a *types* and a *languages* list, one value per line (the Text sets shape), and the board answers the sets-page keys — `↑↓` value, `←→` cross/enter/exit, `space` toggle, `a` all | done |
 
 ## Context
 
@@ -356,3 +357,27 @@ manager render. Gate: same four commands. No new dependencies.
   stack vertically or the page splits like the overlay did.
 - `default` may not be creatable *as a name* either — creating a set named
   `default` is refused, not just editing the implicit one.
+
+### M11 — round 3 (owner 2026-12-21): the filter lists go vertical
+
+The opened dropdown lists its values the way the Text sets page lists
+sets and corpus parts — **stacked vertical lists**, one value per line,
+*types* first and *languages* under it, not flowing chip rows. The
+board answers the **sets-page key contract**: while the cursor is in a
+list, `↑`/`↓` step the value (wrapping), `→` crosses types→languages,
+`←` steps one level out (languages→types→header→closed), `space`/`enter`
+toggles the marked value and `a` lights or clears the list. `enter` or
+`→` on the header opens the fold **into** the lists (types, first
+value); `enter` on the header closes it. Lit values keep their
+brackets (`[songs 3]`), the `▸` marks the cursor, counts stay.
+
+State: `Draft` sheds the open-state pseudo-rows (`TYPES`/`LANGS`, the
+9-row walk) for `filters_in: bool` + `filters_col: FiltersCol` — the
+panel is always seven rows and the fold is *inside* the filters row,
+exactly as the tree lives inside the sets page. `chip` is the value
+cursor of the column in hand (re-read modulo the list, as before).
+Help window, footer hints, manual, docs, tapes `04b`/`19` and the PNGs
+follow. Tests: opening lands in the types list; `←→` crossing and
+stepping out; `↑↓` moves values not rows; toggle and `a` per column;
+closing keeps the choices; the seven-row walk holds open or shut.
+Gate: same four commands. No new dependencies.
