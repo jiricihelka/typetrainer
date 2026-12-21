@@ -1160,15 +1160,32 @@ impl App {
     /// own record too). The Recommender's own runs have nowhere to be
     /// returned to; the key does nothing for them (the end screen's
     /// `enter` walks on).
+    ///
+    /// Left from its **graph** (the run finished, owner hot fix
+    /// 2026-12-21) the screen closes behind you: Practice resets to a
+    /// fresh recommender run and any *back to practice* marker of the
+    /// walk goes with it, so `Tab`/`Esc` on the tab find typing again —
+    /// a race or a pick never strands the tab on its finished graph.
+    /// Left mid-run the trial merely restarts and keeps its origin: a
+    /// walk back re-runs it (M3).
     pub(crate) fn back_to_origin(&mut self) {
         if matches!(self.run_origin, RunOrigin::Recommender) {
             return;
         }
         self.overlay = Overlay::None;
-        if !self.session.is_finished() {
+        let origin = std::mem::replace(&mut self.run_origin, RunOrigin::Recommender);
+        let closed_graph = self.session.is_finished();
+        // Where the run stood, read **before** a reset re-cuts the trial.
+        let run_text = self.trial.text_id.clone();
+        let run_slice = (self.trial.start, self.trial.text.chars().count());
+        if closed_graph {
+            self.next_text();
+            self.restart_trial();
+        } else {
+            self.run_origin = origin.clone();
             self.restart_trial();
         }
-        if let RunOrigin::Race(attempt) = &self.run_origin {
+        if let RunOrigin::Race(attempt) = &origin {
             let attempt = attempt.clone();
             // The escape stack the race took away (owner review
             // 2026-12-21): the page walked into before the race is
@@ -1176,6 +1193,9 @@ impl App {
             let saved = std::mem::take(&mut self.run_nav_return);
             self.goto(Screen::Stats);
             self.nav = saved;
+            if closed_graph {
+                self.forget_the_graph();
+            }
             // The list may have re-sorted under the fresh attempt:
             // walk back to the same place by identity (owner review
             // 2026-12-21), not the index left behind.
@@ -1190,11 +1210,30 @@ impl App {
             self.session.pause();
             self.screen = Screen::Texts;
             self.nav = saved;
+            if closed_graph {
+                self.forget_the_graph();
+            }
             return;
         }
-        let id = self.trial.text_id.clone();
-        let slice = (self.trial.start, self.trial.text.chars().count());
-        self.goto_texts_text(&id, Some(slice));
+        self.goto_texts_text(&run_text, Some(run_slice));
+        if closed_graph {
+            self.forget_the_graph();
+        }
+    }
+
+    /// Retire every *back to practice* marker from the stack: the run
+    /// closed its graph screen (owner hot fix 2026-12-21) and Practice
+    /// now holds a fresh recommender run — the strip may not promise a
+    /// walk back onto a screen that no longer exists.
+    fn forget_the_graph(&mut self) {
+        self.nav.retain(|layer| {
+            !matches!(
+                layer,
+                Layer::Link {
+                    from: Screen::Practice
+                }
+            )
+        });
     }
 
     /// Where the recording of a race stands (plan `improved-ui` M4), as

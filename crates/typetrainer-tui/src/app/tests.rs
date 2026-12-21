@@ -4468,7 +4468,11 @@ fn a_finished_pick_enters_back_to_where_it_started() {
         Some(("books/en/one".to_owned(), 3)),
         "focused on the practiced P2 row"
     );
-    assert!(matches!(app.run_origin, RunOrigin::Pick));
+    assert!(
+        matches!(app.run_origin, RunOrigin::Recommender),
+        "leaving the graph closes it — the tab is the recommender's \
+         again (owner hot fix 2026-12-21)"
+    );
 }
 
 // — improved-ui M4: race a stored run —
@@ -4816,4 +4820,68 @@ fn the_results_screen_gives_stats_one_esc_back_to_the_graph() {
         app.session.is_finished(),
         "the run waits finished, not restarted"
     );
+}
+
+/// The owner's hot fix (2026-12-21): leaving a **finished** race with
+/// `enter` closes its graph — the next visit to the Practice tab finds
+/// a fresh recommender run, not the screen the run ended on.
+#[test]
+fn a_finished_race_hands_the_practice_tab_back_to_the_recommender() {
+    let mut app = race_app(vec![KeyRecord::correct(0.0, 0)]);
+    press(&mut app, KeyCode::Char('r'));
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished(), "fixture races clean");
+    assert!(app.take_finished_attempt(4_000_000_000).is_some());
+    press(&mut app, KeyCode::Enter); // leave the graph to its origin
+    assert_eq!(app.screen, Screen::Stats, "fixture returned");
+    assert!(
+        matches!(app.run_origin, RunOrigin::Recommender),
+        "the race is over — the recommender holds the tab again"
+    );
+    // Two `Tab`s (stats ▸ help ▸ practice): the tab lands on typing.
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.screen, Screen::Practice);
+    assert!(
+        !app.session.is_finished(),
+        "a fresh run waits for the hands, not the finished graph"
+    );
+    assert_eq!(app.race_ghost(), None, "no ghost haunts the new run");
+}
+
+/// The same close for a **picked** run — and with it the *back to
+/// practice* marker the page was reached by: the graph it led to is
+/// gone, so the escape stack may not promise that walk any more.
+#[test]
+fn a_finished_pick_closes_its_graph_and_its_way_back() {
+    let mut app = app(); // "hello world", tree-less
+    app.goto_texts_text("books/en/one", None);
+    press(&mut app, KeyCode::Char('r')); // the picker, one whole row
+    press(&mut app, KeyCode::Enter); // pick it
+    assert_eq!(app.screen, Screen::Practice, "fixture picked");
+    type_str(&mut app, "hello world");
+    assert!(app.take_finished_attempt(4_000_000_000).is_some());
+    press(&mut app, KeyCode::Enter); // leave the graph to its page
+    assert_eq!(app.screen, Screen::Texts, "the page the `r` stood on");
+    assert!(
+        app.nav
+            .iter()
+            .all(|layer| !matches!(layer, Layer::Link { .. })),
+        "the stale crosslink is gone: {:?}",
+        app.nav
+    );
+    assert!(
+        !app.escape_strip()
+            .iter()
+            .any(|step| step.contains("practice")),
+        "the strip holds no walk back onto the closed graph: {:?}",
+        app.escape_strip()
+    );
+    press(&mut app, KeyCode::Tab); // texts ▸ stats
+    press(&mut app, KeyCode::Tab); // stats ▸ practice
+    assert!(
+        !app.session.is_finished(),
+        "the tab holds a fresh recommender run"
+    );
+    assert!(matches!(app.run_origin, RunOrigin::Recommender));
 }

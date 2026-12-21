@@ -242,7 +242,11 @@ way; a **race** against a stored run, started with `r` on a stats row
 stats list. Both returns **re-aim by identity and restore the escape
 stack** (owner review 2026-12-21): the breadcrumb trail as it stood when
 the run set off is put back, and the fresh attempt's re-sorting cannot
-strand the cursor on the wrong row. `f` lands on the **Recommender**
+strand the cursor on the wrong row. Left from its **graph** such a run
+is over: the screen closes behind you, its *back to practice* markers
+retire with it, and the practice tab resets to a fresh recommender run
+— a later `Tab` or `Esc` there finds typing, never a finished race's
+graph (owner hot fix 2026-12-21). `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel

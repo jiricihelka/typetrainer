@@ -209,3 +209,15 @@ Consequences worth remembering:
   (the clock is the mode); `Ctrl-D` is the explicit finish and needs a clean
   text. `Enter` became a whitespace keystroke — it used to be swallowed mid-run
   (a tape could not type a line break, which is how we found it).
+
+## 2026-12-21 — A finished pick/race closes its graph; Practice resets to the recommender
+
+Owner hot fix on `main` after `improved-ui` merged: a race or hand-picked run
+used to strand the Practice tab — its finished graph kept coming back on
+`Tab`/`Esc`, and the quick menu refuses `n`/`p` for those origins, so the
+recommender was unreachable. Ruling: leaving a **finished** pick/race with
+`enter`/`b` closes the graph — `back_to_origin` resets Practice to a fresh
+recommender run (`next_text` + `restart_trial`) and strips every
+`Layer::Link { from: Practice }` marker from the restored trail. A run quit
+**before** the end keeps M3's behaviour: its own trial restarts, its origin
+stays, and the `back to practice` marker stays with it.

@@ -305,6 +305,10 @@ re-pointed at the row its remembered name still names, a page re-focuses
 the raced slice, and the run list lands back on the run you raced. The
 **escape stack persists** with it: the breadcrumb trail walked before
 the race is restored whole, and `esc` steps back through it exactly as
-it did before the race set off. A finished race records an ordinary
+it did before the race set off. Left from its graph the race is over
+and the screen closes behind you: the Practice tab resets to a fresh
+recommender run, so `Tab` or `Esc` there finds typing again, never the
+finished race screen (owner hot fix 2026-12-21). A finished race
+records an ordinary
 attempt, so it heads that list like any other run; a quit one records
 nothing. A run whose text left the corpus refuses with a footer note.
