@@ -145,13 +145,21 @@ Format: `- [ ] item` — check off when done, add date when finished.
   dialog); static body titles `Recommender options` / `Text set
   manager`. Tapes 04b/19 re-aimed (open the fold; new `19-rename`
   shot), manual + docs re-aimed, every PNG re-rendered + reviewed, full
-  gate.
+  gate. M11 (owner 2026-12-21): the two chip rows became **stacked
+  vertical lists** (types first, languages below, one value per line —
+  the Text sets page's shape) folded inside the filters row; the board
+  answers the sets-page keys — `↑↓` value, `←→` cross types↔languages /
+  step out (`←` past the header closes the fold), `enter`/`→` on the
+  header opens *into* the lists, `space` toggles, `a` lights a list;
+  `Draft` trades the pseudo-rows for `filters_in` + `filters_col` and
+  the panel is always seven rows. Tapes 04b/19 re-aimed, manual + docs
+  re-aimed, every PNG re-rendered + reviewed, full gate.
   Follow-ups found on the tape pass:
 - [ ] Footer warning truncates away on the sets page at tape width (the
   long hint row fills the line, `pad_line`): refusal warnings never
   render there (see `18-default.png`) — prune hint caps when
   `app.warning` is set
-- [ ] The Recommender's chip-row and selected-row footers overflow ~100
+- [ ] The Recommender's filter-list and selected-row footers overflow ~100
   columns outright (the round-2 `[s] save [l] load` made them longer):
   the status right side collides mid-word ("quitwhole") on a 100-col
   terminal — same `pad_line` family as the item above; the 04b/19/04
