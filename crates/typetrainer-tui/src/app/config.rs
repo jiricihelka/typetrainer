@@ -318,13 +318,14 @@ impl App {
     }
 
     /// The Recommender page's keys — the single panel of round 2 M8:
-    /// `↑`/`↓` walk the eight-row cursor (set, five criteria, two chip
-    /// rows), `enter` selects a criterion (or toggles a chip), and on a
-    /// selected criterion the arrows change meaning (`↑`/`↓` the five
+    /// `↑`/`↓` walk the cursor (set, five criteria, the filters header,
+    /// and — while `enter` has opened it — the two chip rows), `enter`
+    /// selects a criterion, opens the filters, or toggles a chip, and on
+    /// a selected criterion the arrows change meaning (`↑`/`↓` the five
     /// relevance stops, `←`/`→` the slider). `←`/`→` on the set row
     /// cycle every set; on a chip row they step the chip cursor and
-    /// `space` toggles. `s` saves the working profile, `l` loads one.
-    /// `Esc` is the tab's.
+    /// `space` toggles. `s` saves the working profile, `l` manages the
+    /// saved ones. `Esc` is the tab's.
     fn on_recommender_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Char('s') => self.open_profile_save(),
@@ -363,11 +364,14 @@ impl App {
     }
 
     /// `enter` on the Recommender panel: a criterion is selected for
-    /// editing, a chip is toggled; the set row answers only the arrows
+    /// editing, a chip is toggled, the filters header opens or closes
+    /// the chip rows (round 3 M10); the set row answers only the arrows
     /// (its `enter` would duplicate what `←`/`→` already do).
     fn reco_enter(&mut self) {
         if self.draft.on_chips() {
             self.toggle_chip();
+        } else if self.draft.row == Draft::FILTERS {
+            self.draft.filters_open = !self.draft.filters_open;
         } else if self.criterion().is_some() {
             self.toggle_select();
         }
@@ -384,6 +388,7 @@ impl App {
             chip: 0,
             row: 0,
             edit: false,
+            filters_open: false,
         };
     }
 
@@ -555,10 +560,11 @@ impl App {
     }
 
     /// Unselected `↑`/`↓`: walk the cursor over the whole panel — set,
-    /// five criteria, two chip rows — wrapping. The chip cursor rides
-    /// along and is re-read against whichever chip row is reached.
+    /// five criteria, the filters header and, while it is open, the two
+    /// chip rows — wrapping. The chip cursor rides along and is re-read
+    /// against whichever chip row is reached.
     fn move_cursor(&mut self, up: bool) {
-        let rows = Draft::ROWS;
+        let rows = self.draft.rows();
         self.draft.row = if up {
             (self.draft.row + rows - 1) % rows
         } else {
@@ -678,6 +684,20 @@ impl App {
                     ),
                     "a profile saves this set with the sliders and filters · s saves · l loads"
                         .to_owned(),
+                ],
+                None if self.draft.row == Draft::FILTERS => vec![
+                    "filters — the types and languages the pool may offer".to_owned(),
+                    format!(
+                        "Now: {} — an empty row offers all",
+                        self.draft.filters_summary()
+                    ),
+                    if self.draft.filters_open {
+                        "open — enter closes the chip rows again"
+                    } else {
+                        "enter opens the two chip rows below this one"
+                    }
+                    .to_owned(),
+                    "then ←/→ pick a chip · space toggles · a lights a row".to_owned(),
                 ],
                 None => {
                     let chips = self.source_chips();
@@ -1090,27 +1110,42 @@ impl App {
         self.overlay = Overlay::ProfileSave { buf, confirm };
     }
 
-    /// `l`: open the load list — or, with nothing saved, say so in the
-    /// footer instead of opening an empty panel.
+    /// `l`: open the profile manager — or, with nothing saved, say so in
+    /// the footer instead of opening an empty panel.
     fn open_profile_load(&mut self) {
         if self.profiles.is_empty() {
             self.warning = Some("nothing saved yet — `s` saves the working profile".to_owned());
             return;
         }
-        self.overlay = Overlay::ProfileLoad { sel: 0 };
+        self.overlay = Overlay::ProfileLoad {
+            sel: 0,
+            rename: None,
+        };
     }
 
-    /// Keys of the load dialog: `↑`/`↓` choose, `enter` applies,
-    /// `esc` cancels.
+    /// Keys of the profile manager (round 3 M10): `↑`/`↓` choose,
+    /// `enter` loads, `r` renames the marked profile in place, `d`
+    /// deletes it at once — the footer names what went, and deleting
+    /// the *working* profile turns the headline back to `unsaved`.
+    /// While a rename is open the keyboard types the name: `enter`
+    /// commits the trimmed text (empty and taken names are refused in
+    /// the footer), `esc` cancels the rename but keeps the manager.
+    /// The store is the app's own `profiles` — the main loop writes the
+    /// difference to disk, so a rename or delete persists on its own.
     pub(crate) fn on_profile_load_key(&mut self, key: KeyEvent) {
-        let mut sel = match std::mem::replace(&mut self.overlay, Overlay::None) {
-            Overlay::ProfileLoad { sel } => sel,
+        let (mut sel, rename) = match std::mem::replace(&mut self.overlay, Overlay::None) {
+            Overlay::ProfileLoad { sel, rename } => (sel, rename),
             other => {
                 self.overlay = other;
                 return;
             }
         };
+        if let Some((at, buf)) = rename {
+            self.profile_rename_key(sel, at, buf, key);
+            return;
+        }
         let last = self.profiles.len().saturating_sub(1);
+        sel = sel.min(last);
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Up => sel = sel.saturating_sub(1),
@@ -1119,9 +1154,86 @@ impl App {
                 self.apply_profile(sel);
                 return;
             }
+            KeyCode::Char('r') => {
+                if let Some(name) = self.profiles.get(sel).map(|p| p.name.clone()) {
+                    self.overlay = Overlay::ProfileLoad {
+                        sel,
+                        rename: Some((sel, name)),
+                    };
+                    return;
+                }
+            }
+            KeyCode::Char('d') => {
+                if let Some(p) = self.profiles.get(sel).cloned() {
+                    self.profiles.remove(sel);
+                    self.warning = Some(format!("`{}` deleted", p.name));
+                    if self.profile_name.as_deref() == Some(p.name.as_str()) {
+                        self.profile_name = None;
+                    }
+                }
+                if self.profiles.is_empty() {
+                    self.overlay = Overlay::None;
+                    return;
+                }
+                sel = sel.min(self.profiles.len() - 1);
+            }
             _ => {}
         }
-        self.overlay = Overlay::ProfileLoad { sel };
+        self.overlay = Overlay::ProfileLoad { sel, rename: None };
+    }
+
+    /// The rename input's keys (round 3 M10): text feeds the name,
+    /// `enter` commits the trimmed text — empty and taken names are
+    /// refused in the footer, the input stays open — `esc` cancels the
+    /// rename but keeps the manager under the renamed row. Renaming the
+    /// *working* profile moves the headline name with it.
+    fn profile_rename_key(&mut self, sel: usize, at: usize, mut buf: String, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.overlay = Overlay::ProfileLoad {
+                    sel: at,
+                    rename: None,
+                };
+                return;
+            }
+            KeyCode::Backspace => {
+                buf.pop();
+            }
+            KeyCode::Enter => {
+                let name = buf.trim().to_owned();
+                if name.is_empty() {
+                    self.warning = Some(
+                        "a profile needs a name — type one, or esc cancels the rename".to_owned(),
+                    );
+                } else if name == TextSets::DEFAULT {
+                    self.warning = Some(format!(
+                        "`{}` is the open pool, never a profile name",
+                        TextSets::DEFAULT
+                    ));
+                } else if self.profiles.iter().any(|p| p.name == name) {
+                    self.warning =
+                        Some(format!("`{name}` is taken — a profile needs its own name"));
+                } else if let Some(p) = self.profiles.get_mut(at) {
+                    if self.profile_name.as_deref() == Some(p.name.as_str()) {
+                        self.profile_name = Some(name.clone());
+                    }
+                    p.name = name;
+                    self.overlay = Overlay::ProfileLoad {
+                        sel: at,
+                        rename: None,
+                    };
+                    return;
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                buf.push(c);
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::ProfileLoad {
+            sel,
+            rename: Some((at, buf)),
+        };
     }
 
     /// Make saved profile `at` the working state: its set gates (a

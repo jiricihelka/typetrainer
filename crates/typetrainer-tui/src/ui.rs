@@ -119,6 +119,34 @@ fn pad_line(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -
     Line::from(spans)
 }
 
+/// The profile dialogs' footer lines: the `s` name field, and the `l`
+/// manager — while `r` has a rename open, the input owns the line
+/// (round 3 M10).
+fn profile_footer(overlay: &Overlay, mut hint: impl FnMut(&str, &str)) {
+    match overlay {
+        Overlay::ProfileSave { .. } => {
+            hint("type", "the name");
+            hint("enter", "save");
+            hint("esc", "cancel");
+        }
+        Overlay::ProfileLoad {
+            rename: Some(_), ..
+        } => {
+            hint("type", "the name");
+            hint("enter", "accept");
+            hint("esc", "cancel the rename");
+        }
+        Overlay::ProfileLoad { .. } => {
+            hint("↑↓", "choose");
+            hint("enter", "load");
+            hint("r", "rename");
+            hint("d", "delete");
+            hint("esc", "cancel");
+        }
+        _ => {}
+    }
+}
+
 /// The Config tab's footer: the focused page owns the keys (plan
 /// `improved-config`), the way the top layer owns Stats' — the criteria
 /// gauges, the source chips and the sets tree each name their own cursor
@@ -152,6 +180,15 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
                 hint("a", "all");
             } else if app.draft.row == Draft::SET {
                 hint("←→", "cycle set");
+            } else if app.draft.row == Draft::FILTERS {
+                hint(
+                    "enter",
+                    if app.draft.filters_open {
+                        "close filters"
+                    } else {
+                        "open filters"
+                    },
+                );
             } else if app.draft.edit {
                 hint("enter", "deselect");
                 hint("↑↓", "relevance");
@@ -246,16 +283,9 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
     let done = app.session.is_finished();
     match (&app.overlay, app.screen) {
         // An open profile dialog owns the keyboard, so the footer
-        // names its keys (round 2 M8).
-        (Overlay::ProfileSave { .. }, _) => {
-            hint("type", "the name");
-            hint("enter", "save");
-            hint("esc", "cancel");
-        }
-        (Overlay::ProfileLoad { .. }, _) => {
-            hint("↑↓", "choose");
-            hint("enter", "load");
-            hint("esc", "cancel");
+        // names its keys (round 2 M8; M10 grew `l` into a manager).
+        (Overlay::ProfileSave { .. } | Overlay::ProfileLoad { .. }, _) => {
+            profile_footer(&app.overlay, &mut hint);
         }
         // The quick menu owns the keyboard, so the footer names its keys.
         (Overlay::Quick, _) => {
@@ -579,16 +609,12 @@ fn draw_config(frame: &mut Frame, app: &App, area: Rect) {
         usize::from(rects.body.width).saturating_sub(2),
         usize::from(rects.body.height).saturating_sub(2),
     );
-    // The page's name is the headline's; the panel keeps only the quiet
-    // note of what its body is for.
+    // The panel says what the page *is* (round 3 M10, owner: "should say
+    // just what config category it is") — the body's own name, never a
+    // mood about the draft under the cursor.
     let note = match app.config_nav.top() {
-        ConfigPage::Recommender => if app.draft.on_chips() {
-            " which texts may be offered "
-        } else {
-            " nothing here excludes a text "
-        }
-        .to_owned(),
-        ConfigPage::TextSets => " which texts may be picked ".to_owned(),
+        ConfigPage::Recommender => " Recommender options ",
+        ConfigPage::TextSets => " Text set manager ",
     };
     frame.render_widget(
         Paragraph::new(config_body_lines(app, inner.0, inner.1))
@@ -703,27 +729,27 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
     }
 }
 
-/// The page sidebar: each page's name with its gloss under it, `▸` and
+/// The page sidebar: one line per page (round 3 M10 — the gap lines are
+/// gone, the owner asked for less space between the options), `▸` and
 /// bold marking the page whose body fills the right column — the same
 /// visual contract as the Stats selector and the texts tree.
 fn config_pages_panel(app: &App) -> Paragraph<'static> {
     let th = &app.theme;
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    for page in ConfigPage::PAGES {
-        let on = app.config_nav.top() == page;
-        let head = if on {
-            th.value().add_modifier(Modifier::BOLD)
-        } else {
-            th.text()
-        };
-        lines.push(Line::from(vec![
-            Span::styled(if on { "▸" } else { " " }, th.accent()),
-            Span::styled(format!(" {}", page.label()), head),
-        ]));
-        if page != ConfigPage::PAGES[ConfigPage::PAGES.len() - 1] {
-            lines.push(Line::from(""));
-        }
-    }
+    let lines: Vec<Line<'static>> = ConfigPage::PAGES
+        .iter()
+        .map(|&page| {
+            let on = app.config_nav.top() == page;
+            let head = if on {
+                th.value().add_modifier(Modifier::BOLD)
+            } else {
+                th.text()
+            };
+            Line::from(vec![
+                Span::styled(if on { "▸" } else { " " }, th.accent()),
+                Span::styled(format!(" {}", page.label()), head),
+            ])
+        })
+        .collect();
     Paragraph::new(lines).block(panel(app).title(" pages "))
 }
 
@@ -899,10 +925,10 @@ fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 52 rows: 50 content lines since the escape-strip section joined the
-    // manual (plan `improved-config` M4), plus the border. Smaller
-    // terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 52, area));
+    // 54 rows: 52 content lines since the profile manager and the
+    // filters dropdown joined the manual (plan `improved-config` M10),
+    // plus the border. Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 54, area));
 }
 
 /// The Practice tab's `Esc` menu (plan `improved-config` M3): what the
@@ -976,16 +1002,20 @@ fn draw_profile_save(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The `l` dialog (round 2 M8): every saved profile with the set it
-/// gates; `↑`/`↓` choose, `enter` applies. The list windows like every
-/// other list when the profiles outnumber the panel.
+/// The `l` profile manager (round 2 M8, grown in round 3 M10): every
+/// saved profile with the set it gates and a `●` on the working one;
+/// `↑`/`↓` choose, `enter` loads, `r` opens the inline rename under the
+/// list, `d` deletes at once. The list windows like every other list
+/// when the profiles outnumber the panel.
 fn draw_profile_load(frame: &mut Frame, app: &App, area: Rect) {
     let th = &app.theme;
-    let sel = match &app.overlay {
-        Overlay::ProfileLoad { sel } => *sel,
+    let (sel, rename) = match &app.overlay {
+        Overlay::ProfileLoad { sel, rename } => (*sel, rename.clone()),
         _ => return,
     };
-    let room = area.height.saturating_sub(6);
+    let room = area
+        .height
+        .saturating_sub(if rename.is_some() { 7 } else { 6 });
     let (first, shown) = list_window(app.profiles.len(), room, sel);
     let mut lines: Vec<Line<'static>> = app.profiles[first..first + shown]
         .iter()
@@ -997,11 +1027,15 @@ fn draw_profile_load(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 th.text()
             };
-            Line::from(vec![
+            let mut spans = vec![
                 Span::styled(if on { "▸" } else { " " }, th.accent()),
                 Span::styled(format!(" {}", p.name), name),
                 Span::styled(format!(" · set {}", p.set), th.muted()),
-            ])
+            ];
+            if app.profile_name.as_deref() == Some(p.name.as_str()) {
+                spans.push(Span::styled(" ●", th.ok()));
+            }
+            Line::from(spans)
         })
         .collect();
     if first + shown < app.profiles.len() {
@@ -1010,15 +1044,26 @@ fn draw_profile_load(frame: &mut Frame, app: &App, area: Rect) {
             th.faint(),
         )));
     }
-    lines.push(Line::from(Span::styled(
-        " ↑↓ choose · enter loads · esc cancels",
-        th.muted(),
-    )));
+    if let Some((_, buf)) = &rename {
+        lines.push(Line::from(Span::styled(
+            format!(" rename: {buf}_"),
+            th.value().add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::from(Span::styled(
+            " enter accepts the name · esc cancels the rename",
+            th.muted(),
+        )));
+    } else {
+        lines.push(Line::from(Span::styled(
+            " ↑↓ choose · enter loads · r renames · d deletes",
+            th.muted(),
+        )));
+    }
     let height = u16::try_from(lines.len()).unwrap_or(4).saturating_add(2);
     let rect = centered_rect(56, height.min(area.height), area);
     frame.render_widget(Clear, rect);
     frame.render_widget(
-        Paragraph::new(lines).block(panel(app).title(" load profile ")),
+        Paragraph::new(lines).block(panel(app).title(" profiles ")),
         rect,
     );
 }
@@ -2196,11 +2241,10 @@ pub(crate) fn config_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
             .map_or(Hit::Nothing, Hit::Strip);
     }
     if let Some(row) = row_in(rects.pages, at) {
-        // The sidebar writes each page as name, note, gap — the third
-        // row is air and takes no click.
-        let page = row / 3;
-        if row % 3 != 2 && page < ConfigPage::PAGES.len() {
-            return Hit::ConfigPage(page);
+        // The sidebar writes one line per page (round 3 M10) — the row
+        // *is* the page.
+        if row < ConfigPage::PAGES.len() {
+            return Hit::ConfigPage(row);
         }
     }
     Hit::Nothing
@@ -2983,8 +3027,9 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 /// The Recommender page's body, **one panel** (round 2 M8): the set row,
-/// the five weighted gauges, and the two chip filter rows the set feeds —
-/// one cursor walks all eight. The gauges never exclude a text: a weight
+/// the five weighted gauges, and the filters header behind which the two
+/// chip filter rows fold (round 3 M10) — one cursor walks the seven rows,
+/// nine while the chips are open. The gauges never exclude a text: a weight
 /// only decides how much that criterion pulls the next pick towards its
 /// slider, and the length row's target is also what the run is cut to.
 /// The chips do exclude: they filter within what the active set admits,
@@ -3039,25 +3084,36 @@ fn reco_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             th,
         ));
     }
-    // The filter rows: chips only over what the active set offers; the
-    // languages count only the texts the types row lets through.
-    let chips = app.source_chips();
-    lines.push(chip_header(d.row == Draft::TYPES, "types", th));
-    lines.extend(chip_rows(
-        &chips.categories,
-        &d.sources.categories,
-        chip_cursor(d, Draft::TYPES, chips.categories.len()),
-        width,
-        th,
-    ));
-    lines.push(chip_header(d.row == Draft::LANGS, "languages", th));
-    lines.extend(chip_rows(
-        &chips.languages,
-        &d.sources.languages,
-        chip_cursor(d, Draft::LANGS, chips.languages.len()),
-        width,
-        th,
-    ));
+    // The filters header (round 3 M10): one row summarising the two
+    // chip rows folded behind it — `enter` opens them, and while open
+    // they walk below the header. Chips only over what the active set
+    // offers; the languages count only the texts the types row lets
+    // through.
+    lines.push(Line::from(vec![
+        Span::styled(if d.row == Draft::FILTERS { "▸" } else { " " }, th.accent()),
+        Span::styled(" filters", th.muted()),
+        Span::styled(if d.filters_open { " ▾" } else { " ▸" }, th.faint()),
+        Span::styled(format!(" {}", d.filters_summary()), th.value()),
+    ]));
+    if d.filters_open {
+        let chips = app.source_chips();
+        lines.push(chip_header(d.row == Draft::TYPES, "types", th));
+        lines.extend(chip_rows(
+            &chips.categories,
+            &d.sources.categories,
+            chip_cursor(d, Draft::TYPES, chips.categories.len()),
+            width,
+            th,
+        ));
+        lines.push(chip_header(d.row == Draft::LANGS, "languages", th));
+        lines.extend(chip_rows(
+            &chips.languages,
+            &d.sources.languages,
+            chip_cursor(d, Draft::LANGS, chips.languages.len()),
+            width,
+            th,
+        ));
+    }
     let (offered, total) = app.draft_pool();
     let count = if offered == 0 {
         th.mistake().add_modifier(Modifier::BOLD)
@@ -3274,8 +3330,10 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
         note("recommender: ←→ on the set row cycles every text set"),
-        note("recommender: types & languages chips follow the set · space toggles · a all"),
-        note("recommender: s saves the working profile · l loads one back"),
+        note("recommender: filters row — enter opens the type & language chips"),
+        note("  chips follow the set · ←→ pick · space toggles · a lights a row"),
+        note("recommender: s saves the working profile · l manages saved ones"),
+        note("  in the list: enter loads · r renames · d deletes"),
         note("sets: n new · r rename · d delete · a gates the pool with the set"),
         note("  → the tree · space selects whole parts · t opens a part on Texts"),
         note("  default is every text together — browsable, never editable"),

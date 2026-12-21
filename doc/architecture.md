@@ -228,13 +228,16 @@ keep the menu open; `esc`/`enter` close it. `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel
-whose single cursor walks eight rows: the *set* row — `←/→` cycle the named
+whose single cursor walks seven rows — nine while the filters are open —:
+the *set* row — `←/→` cycle the named
 text sets the pool is cut through; the five criterion gauges — `enter`
 selects (an `off` row starting at `preference`), then `↑/↓` set its
-relevance and `←/→` its slider, `shift` a fifth, `ctrl` three; and the two
-chip rows *types* · *languages* — `←/→` step a chip, `space` toggles, `a`
+relevance and `←/→` its slider, `shift` a fifth, `ctrl` three; and the
+*filters* header, behind which the chip rows *types* · *languages* fold —
+`enter` opens them, `←/→` step a chip, `space` toggles, `a`
 lights (or clears) the row. `s` saves the whole panel — set, gauges,
-filters — as a named **profile**, `l` loads one back; the headline names
+filters — as a named **profile**; `l` opens the **profile manager** —
+`enter` loads, `r` renames in place, `d` deletes; the headline names
 the profile in hand and its gate. **Text sets** names and curates those
 sets: `n` name · `r` rename · `d` delete · `a` activate, `→`/`←` cross the
 columns to the membership tree, `space` marks a node. `esc` on the tab

@@ -1,7 +1,7 @@
 # Plan: improved-config
 
-Status: M1–M9 implemented (Round 2); Round 3 (owner review 2026-12-21)
-is M10, planned and in progress; branch awaits review and merge
+Status: M1–M10 implemented — Rounds 2 and 3 complete; branch awaits
+review and merge
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 
@@ -30,7 +30,7 @@ navigation pushes a new one.
 | M7 | Core rework: one `RowSet` (prose/code gone from the recommender), `window` merged into `length`, v4 persistence with profiles — the TUI rewired mechanically, the single-panel rebuild is M8 | done |
 | M8 | Profile UI: single-panel Recommender page (set row + 5 sliders + set-derived type→language filters), `s` save / `l` load dialogs, `k`/`p` gone | done |
 | M9 | Tapes + in-app help re-aimed, every PNG reviewed, full gate | done |
-| M10 | Round 3: filters dropdown (`enter` expands the chip rows), denser page sidebar, `l` profile manager (select · `r` rename · `d` delete), static body-panel titles | in progress |
+| M10 | Round 3: filters dropdown (`enter` expands the chip rows), denser page sidebar, `l` profile manager (select · `r` rename · `d` delete), static body-panel titles | done |
 
 ## Context
 

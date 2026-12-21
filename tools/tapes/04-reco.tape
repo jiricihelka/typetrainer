@@ -3,8 +3,9 @@
 # one `Down` steps to the length row, enter selects it (starting it at
 # `preference`), the slider moves and the relevance climbs to
 # `requirement`, so the image shows a selected row with its help line next
-# to off rows and the two chip filter rows under the gauges. 1250px wide:
-# the selected row's footer names its edit keys too and wants the room.
+# to off rows and the filters row under the gauges, folded shut. 1250px
+# wide: the selected row's footer names its edit keys too and wants the
+# room.
 Set Width 1250
 Set Height 620
 Set FontSize 14

@@ -4,9 +4,10 @@
 # through. The tape makes one on the Text sets page first — `n` names it,
 # `→` opens its tree, one `Space` marks a whole part, `←` back to the
 # list, `a` activates — then pops back to the Recommender, where the
-# headline reads ` profile unsaved · set focus ` and the chips offer only
-# the marked part's texts. `←`/`→` on that row cycle every set. `q` quits
-# from the tab.
+# headline reads ` profile unsaved · set focus ` and the filters offer
+# only the marked part's values (`enter` opens the folded chip rows —
+# round 3 M10). `←`/`→` on that row cycle every set. `q` quits from the
+# tab.
 Set Width 1000
 Set Height 620
 Set FontSize 14

@@ -493,9 +493,10 @@ fn selecting_keeps_the_level_and_frees_the_cursor() {
         Weight::Priority,
         "deselecting is not switching off"
     );
-    for _ in 0..6 {
-        // the cursor answers now: difficulty → length → set → the two
-        // chip rows → wrap up into novelty
+    for _ in 0..5 {
+        // the cursor answers now: difficulty → length → set → the
+        // filters row → wrap up into novelty (round 3 M10: the shut
+        // fold shortens the walk by two)
         press(&mut app, KeyCode::Up);
     }
     assert_eq!(app.draft.rows.weakness.weight, Weight::Priority);
@@ -1098,12 +1099,14 @@ fn mixed_app() -> App {
 
 /// Leave typing (the config tab opens on its home page) and walk the
 /// cursor onto the first chip filter row (round 2 M8: the chips are
-/// rows of the same panel now).
+/// rows of the same panel now; round 3 M10: `enter` opens them first).
 fn open_sources(app: &mut App) {
     press(app, KeyCode::Tab); // to config
-    for _ in 0..Draft::TYPES {
+    for _ in 0..Draft::FILTERS {
         press(app, KeyCode::Down);
     }
+    press(app, KeyCode::Enter); // open the folded filters
+    press(app, KeyCode::Down); // onto the types row
     assert_eq!(app.draft.row, Draft::TYPES);
 }
 
@@ -1153,9 +1156,12 @@ fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
     // the pool opens up again, and the empty selection is the spelling
     // of *all*.
     press(&mut app, KeyCode::Tab); // back onto the tab, re-seeded at the top
-    for _ in 0..Draft::LANGS {
+    for _ in 0..Draft::FILTERS {
         press(&mut app, KeyCode::Down);
     }
+    press(&mut app, KeyCode::Enter); // open the filters
+    press(&mut app, KeyCode::Down); // types
+    press(&mut app, KeyCode::Down); // languages
     press(&mut app, KeyCode::Right); // cursor rests on `en`: step to `de`
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.draft_pool(), (5, 5));
@@ -1281,9 +1287,9 @@ fn the_selection_survives_a_restart_through_the_file() {
 
 #[test]
 fn the_cursor_walks_the_whole_panel_and_wraps() {
-    // Round 2 M8: one panel, eight rows — `↑`/`↓` must be able to walk
-    // from the set, past every criterion and chip row, back to where
-    // they started.
+    // Round 2 M8: one panel — `↑`/`↓` must be able to walk from the
+    // set, past every row, back to where they started. Round 3 M10:
+    // shut, the walk is seven rows and skips the chips; open, nine.
     let mut app = mixed_app();
     press(&mut app, KeyCode::Tab); // to config
     assert_eq!(app.draft.row, Draft::SET, "the panel opens on the set row");
@@ -1293,10 +1299,33 @@ fn the_cursor_walks_the_whole_panel_and_wraps() {
     assert_eq!(
         app.draft.row,
         Draft::SET,
-        "the cursor wraps below the languages"
+        "the cursor wraps below the filters"
     );
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.draft.row, Draft::LANGS, "and wraps above the set row");
+    assert_eq!(
+        app.draft.row,
+        Draft::FILTERS,
+        "and wraps above the set row onto the filters"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        app.draft.row,
+        Draft::SET,
+        "shut, the filters row leads back to the set"
+    );
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Enter); // back on the header: it opens
+    assert!(app.draft.filters_open, "enter opens the chip rows");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.row, Draft::TYPES, "types sit below the header");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.draft.row, Draft::LANGS, "and languages below them");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        app.draft.row,
+        Draft::SET,
+        "open, the walk wraps below languages"
+    );
 }
 
 // ------------------------------------------------------------
@@ -1542,7 +1571,13 @@ fn l_loads_a_saved_profile_whole_and_names_the_working_state() {
     assert_eq!(app.profile_name, None, "the gate is part of the profile");
     // ...and load the profile back.
     press(&mut app, KeyCode::Char('l'));
-    assert!(matches!(app.overlay, Overlay::ProfileLoad { sel: 0 }));
+    assert!(matches!(
+        app.overlay,
+        Overlay::ProfileLoad {
+            sel: 0,
+            rename: None
+        }
+    ));
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.overlay, Overlay::None);
     assert_eq!(
@@ -1590,6 +1625,157 @@ fn l_on_an_empty_store_says_so_instead_of_opening_a_panel() {
     assert_eq!(app.overlay, Overlay::None, "no panel without profiles");
     let note = app.warning.expect("the footer explains");
     assert!(note.contains("nothing saved"), "{note}");
+}
+
+// ------------------------------------------------------------
+// The filters dropdown and the profile manager (plan `improved-config`
+// round 3 M10).
+// ------------------------------------------------------------
+
+/// A saved profile under `name`, gating the open pool with the default
+/// criteria — enough for the manager's keys to act on.
+fn profile_named(name: &str) -> Profile {
+    Profile {
+        name: name.to_owned(),
+        set: TextSets::DEFAULT.to_owned(),
+        rows: RowSet::default(),
+        filters: Sources::default(),
+    }
+}
+
+#[test]
+fn the_filters_row_folds_the_chips_and_summarises_them() {
+    let mut app = mixed_app();
+    press(&mut app, KeyCode::Tab);
+    for _ in 0..Draft::FILTERS {
+        press(&mut app, KeyCode::Down);
+    }
+    assert_eq!(app.draft.row, Draft::FILTERS);
+    assert!(!app.draft.filters_open, "collapsed on every visit");
+    assert_eq!(app.draft.filters_summary(), "all texts");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.draft.filters_open, "enter opens the chip rows");
+    press(&mut app, KeyCode::Down); // onto types
+    press(&mut app, KeyCode::Char(' ')); // `songs` on
+    assert_eq!(app.draft.filters_summary(), "songs");
+    press(&mut app, KeyCode::Down); // onto languages
+    press(&mut app, KeyCode::Char(' ')); // `en` on
+    assert_eq!(app.draft.filters_summary(), "songs · en", "types first");
+    press(&mut app, KeyCode::Up); // languages → types
+    press(&mut app, KeyCode::Up); // types → the header
+    press(&mut app, KeyCode::Enter); // back on the header: closes
+    assert!(!app.draft.filters_open);
+    // Leaving and revisiting re-seeds the fold — the choices are kept,
+    // the openness is not.
+    press(&mut app, KeyCode::Esc); // apply and leave
+    press(&mut app, KeyCode::Tab); // back onto the panel
+    assert!(!app.draft.filters_open, "the fold is runtime-only");
+    assert_eq!(
+        app.draft.filters_summary(),
+        "songs · en",
+        "the chips rode in"
+    );
+}
+
+#[test]
+fn the_profile_manager_renames_in_place() {
+    let mut app = mixed_app();
+    app.profiles.push(profile_named("deep"));
+    app.profiles.push(profile_named("light"));
+    app.profile_name = Some("deep".to_owned());
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Char('r')); // rename the marked `deep`
+    assert!(
+        matches!(&app.overlay, Overlay::ProfileLoad { rename: Some((0, n)), .. } if n == "deep"),
+        "the input starts pre-typed with the old name"
+    );
+    // An empty name is refused and the input stays open.
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Backspace);
+    }
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.warning
+            .take()
+            .is_some_and(|w| w.contains("needs a name")),
+        "the footer says why"
+    );
+    assert!(matches!(
+        &app.overlay,
+        Overlay::ProfileLoad {
+            rename: Some((0, _)),
+            ..
+        }
+    ));
+    // A taken name is refused too.
+    type_name(&mut app, "light");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.warning.take().is_some_and(|w| w.contains("taken")));
+    // The real rename moves the working name along with it.
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Backspace);
+    }
+    type_name(&mut app, "deep2");
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        app.overlay,
+        Overlay::ProfileLoad { rename: None, .. }
+    ));
+    assert_eq!(app.profiles[0].name, "deep2");
+    assert_eq!(
+        app.profile_name.as_deref(),
+        Some("deep2"),
+        "the headline follows"
+    );
+    // `esc` cancels a rename but keeps the manager open.
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(
+        app.overlay,
+        Overlay::ProfileLoad {
+            sel: 0,
+            rename: None
+        }
+    ));
+    assert_eq!(
+        app.profiles[0].name, "deep2",
+        "the cancel left the name alone"
+    );
+}
+
+#[test]
+fn the_profile_manager_deletes_at_once_and_closes_over_an_empty_store() {
+    let mut app = mixed_app();
+    app.profiles.push(profile_named("deep"));
+    app.profiles.push(profile_named("light"));
+    app.profile_name = Some("deep".to_owned());
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Down); // mark `light`
+    press(&mut app, KeyCode::Char('d'));
+    assert_eq!(app.profiles.len(), 1);
+    assert_eq!(app.profiles[0].name, "deep");
+    assert!(
+        app.warning
+            .take()
+            .is_some_and(|w| w.contains("light") && w.contains("deleted")),
+        "the footer names what went"
+    );
+    assert_eq!(
+        app.profile_name.as_deref(),
+        Some("deep"),
+        "another profile still works"
+    );
+    press(&mut app, KeyCode::Char('d')); // and now the working one
+    assert_eq!(app.profiles.len(), 0, "the store is emptied");
+    assert_eq!(app.profile_name, None, "the headline reads unsaved again");
+    assert_eq!(
+        app.overlay,
+        Overlay::None,
+        "an empty store closes the manager"
+    );
 }
 
 #[test]

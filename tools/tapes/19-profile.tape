@@ -1,10 +1,11 @@
-# typetrainer — the working profile saved and loaded (plan
-# `improved-config` round 2 M8): `s` bundles the set, the sliders and the
-# filters under one name, `l` puts a saved bundle back. The tape first
-# makes and activates a set (as `04c-set` does), lights one type chip and
-# one language chip, saves the panel as `deep` — the dialog with the
-# typed name, then the headline ` profile deep · set focus ` — and finally
-# opens the load list and puts the profile back.
+# typetrainer — the working profile saved and managed (plan
+# `improved-config` round 3 M10): `s` bundles the set, the sliders and the
+# filters under one name; `l` opens the manager — enter puts a bundle
+# back, `r` renames it in place, `d` deletes it. The tape first makes and
+# activates a set (as `04c-set` does), opens the folded filters and lights
+# one type chip and one language chip, saves the panel as `deep` — the
+# dialog with the typed name, then the headline ` profile deep · set focus
+# ` — then opens the manager and shows its rename input.
 Set Width 1250
 Set Height 620
 Set FontSize 14
@@ -36,8 +37,13 @@ Type "a"
 Sleep 0.4s
 Escape
 Sleep 0.4s
-# The filters: the types row's first chip lit, then a language chip.
+# The filters: `enter` opens the fold, the types row's first chip lights,
+# then a language chip.
 Down 6
+Sleep 0.3s
+Enter
+Sleep 0.3s
+Down
 Sleep 0.3s
 Space
 Sleep 0.3s
@@ -60,12 +66,20 @@ Enter
 Sleep 0.5s
 Screenshot "target/screenshots/19-saved.png"
 
-# `l`: the load list names every profile and the set it gates; enter
-# puts it back — the headline never stopped naming it.
+# `l`: the manager lists every profile with its gate and a `●` on the
+# working one; `r` opens the rename input under the list. `esc` cancels
+# the rename, enter then puts the profile back — the headline never
+# stopped naming it.
 Type "l"
 Sleep 0.4s
 Screenshot "target/screenshots/19-load.png"
 
+Type "r"
+Sleep 0.4s
+Screenshot "target/screenshots/19-rename.png"
+
+Escape
+Sleep 0.3s
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/19-loaded.png"

@@ -645,7 +645,7 @@ fn the_recommender_page_lists_the_five_criteria() {
     assert!(screen.contains("preference"), "{screen}");
     assert!(screen.contains("off"), "{screen}");
     assert!(screen.contains("60 words"), "{screen}");
-    assert!(screen.contains("nothing here excludes a text"), "{screen}");
+    assert!(screen.contains("Recommender options"), "{screen}");
     assert!(
         screen.contains("▸ set"),
         "cursor starts on the set row: {screen}"
@@ -1180,13 +1180,17 @@ fn open_config(app: &mut App) {
     app.seed_draft();
 }
 
-/// Walk the Recommender panel's cursor from the set row down onto the
-/// *types* chip filter row (round 2 M8: the chips are panel rows).
+/// Walk the Recommender panel's cursor from the set row onto the
+/// filters header, open the fold and step onto the *types* chip row
+/// (round 2 M8: the chips are panel rows; round 3 M10: behind a
+/// dropdown).
 fn onto_types(app: &mut App) {
     open_config(app);
-    for _ in 0..super::super::app::Draft::TYPES {
+    for _ in 0..super::super::app::Draft::FILTERS {
         app.on_key(KeyCode::Down.into());
     }
+    app.on_key(KeyCode::Enter.into()); // open the filters
+    app.on_key(KeyCode::Down.into()); // onto the types row
 }
 
 /// The one-panel's rows need a taller canvas than the old `render`
@@ -1197,9 +1201,10 @@ fn wide(app: &App) -> String {
 
 #[test]
 fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
-    // Round 2 M8: the `p` walk is gone — set, criteria and the two chip
-    // rows are rows of the same panel and all show at once. The panel
-    // is taller now, so the fixture canvas grows with it.
+    // Round 2 M8: the `p` walk is gone — set, criteria and the filters
+    // are rows of the same panel. Round 3 M10: the chip rows fold
+    // behind the filters header, which `enter` opens. The panel is
+    // taller now, so the fixture canvas grows with it.
     let mut app = app_fixture();
     open_config(&mut app);
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
@@ -1208,12 +1213,40 @@ fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
         screen.contains("▸ set"),
         "the gate row heads the panel: {screen}"
     );
-    assert!(screen.contains("types"), "the type filter row: {screen}");
     assert!(
-        screen.contains("languages"),
-        "the language filter row: {screen}"
+        screen.contains("filters"),
+        "the folded filters row: {screen}"
+    );
+    assert!(
+        screen.contains("all texts"),
+        "its summary reads for both empty rows: {screen}"
+    );
+    assert!(
+        !screen.contains("languages"),
+        "the chip rows hide until opened: {screen}"
     );
     assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
+}
+
+#[test]
+fn enter_on_the_filters_header_opens_the_chip_rows() {
+    let mut app = sources_app();
+    open_config(&mut app);
+    for _ in 0..super::super::app::Draft::FILTERS {
+        app.on_key(KeyCode::Down.into());
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = wide(&app);
+    assert!(
+        screen.contains("▸ filters"),
+        "cursor on the header: {screen}"
+    );
+    assert!(screen.contains("types"), "the chip rows show: {screen}");
+    assert!(screen.contains("languages"), "{screen}");
+    assert!(
+        screen.contains("[enter] close filters"),
+        "the footer names the way shut: {screen}"
+    );
 }
 
 #[test]
@@ -1222,8 +1255,8 @@ fn the_chip_rows_render_with_counts_and_the_pool_readout() {
     onto_types(&mut app);
     let screen = wide(&app);
     assert!(
-        screen.contains("which texts may be offered"),
-        "panel title: {screen}"
+        screen.contains("Recommender options"),
+        "the panel names its category: {screen}"
     );
     assert!(
         screen.contains("types") && screen.contains("languages"),
@@ -1285,13 +1318,11 @@ fn the_manual_covers_the_single_panel() {
     app.screen = Screen::Help;
     let screen = lines(&buffer(&app, 100, 32)).join("\n");
     assert!(
-        screen.contains("types & languages chips follow the set"),
+        screen.contains("enter opens the type & language chips"),
         "the in-app manual is the only user documentation: {screen}"
     );
-    assert!(
-        screen.contains("s saves the working profile · l loads one back"),
-        "{screen}"
-    );
+    assert!(screen.contains("l manages saved ones"), "{screen}");
+    assert!(screen.contains("r renames · d deletes"), "{screen}");
 }
 
 #[test]
@@ -1417,7 +1448,7 @@ fn the_load_dialog_lists_the_saved_profiles_with_their_gates() {
     app.on_key(KeyCode::Tab.into());
     app.on_key(KeyCode::Char('l').into());
     let screen = render(&app);
-    assert!(screen.contains("load profile"), "dialog title: {screen}");
+    assert!(screen.contains(" profiles "), "dialog title: {screen}");
     assert!(
         screen.contains("▸ deep"),
         "cursor on the first row: {screen}"
@@ -1431,8 +1462,12 @@ fn the_load_dialog_lists_the_saved_profiles_with_their_gates() {
         "every profile is listed: {screen}"
     );
     assert!(
-        screen.contains("[enter] load"),
-        "the footer follows: {screen}"
+        screen.contains("[enter] load") && screen.contains("[r] rename"),
+        "the manager's keys sit in the footer: {screen}"
+    );
+    assert!(
+        screen.contains("r renames · d deletes"),
+        "and under the list: {screen}"
     );
     app.on_key(KeyCode::Down.into());
     let screen = render(&app);
@@ -1440,6 +1475,27 @@ fn the_load_dialog_lists_the_saved_profiles_with_their_gates() {
         screen.contains("▸ light"),
         "the list cursor walks: {screen}"
     );
+}
+
+#[test]
+fn the_profile_manager_renders_the_rename_input() {
+    // Round 3 M10: `r` opens an inline rename under the list, its keys
+    // named both in the dialog and in the footer.
+    let mut app = app_fixture();
+    app.profiles.push(saved_profile("deep", "winter"));
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('l').into());
+    app.on_key(KeyCode::Char('r').into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("rename: deep_"),
+        "the input pre-types the old name: {screen}"
+    );
+    assert!(
+        screen.contains("esc cancels the rename"),
+        "the dialog names its keys: {screen}"
+    );
+    assert!(screen.contains("[enter] accept"), "footer: {screen}");
 }
 
 #[test]

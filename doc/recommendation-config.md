@@ -3,12 +3,15 @@
 What makes a text *relevant*, and how much you care. `f` lands on the page
 from every shell tab (it is the Config tab's home page); `esc` applies and
 closes. Nothing here excludes a text: every criterion row only decides how
-strongly one is preferred. The two chip rows do narrow the pool — they
-select which texts the recommender may offer at all.
+strongly one is preferred. The chip rows folded behind the **filters**
+header do narrow the pool — they select which texts the recommender may
+offer at all.
 
 The page is **one panel** (plan `improved-config` round 2): one cursor
-walks eight rows — the active **set**, the five criterion **gauges**, and
-the **types** and **languages** chip filters the set feeds. The headline
+walks seven rows — the active **set**, the five criterion **gauges**, and
+the **filters** header, behind which the **types** and **languages** chip
+filters the set feeds are folded (round 3); `enter` on the header opens
+them and the walk runs nine. The headline
 names what the page works on: ` profile deep · set focus ` (or
 `unsaved` for a working profile never saved, or edited since).
 
@@ -36,14 +39,19 @@ still normalize within a kind so a small pool cannot out-shout a large one.
 A working profile is **saved** with `s`: the dialog names the bundle — the
 active set, the five rows, the two filters — and the save files it in the
 profile list; a taken name asks once and overwrites on the second `enter`.
-`l` opens the load list and puts a saved bundle back; an edit afterwards
-turns the headline name back to `unsaved`. A profile names its set, never
+`l` opens the **profile manager**: `enter` puts a saved bundle back, `r`
+renames the marked one in place (empty and taken names are refused), `d`
+deletes it at once — deleting the profile in hand turns the headline back
+to `unsaved`, and an edit afterwards does the same. A profile names its
+set, never
 copies it: load one whose set has since been deleted and the pool reopens
 to `default`, said out loud in the footer.
 
-Keys: `↑/↓` walk the eight rows, `enter` selects a criterion (a row at
+Keys: `↑/↓` walk the rows (seven shut, nine with the filters open),
+`enter` selects a criterion (a row at
 `off` starts at `preference`); `enter` again deselects it and keeps the
-level. On a selected criterion the arrows change meaning: `↑/↓` set its
+level, and on the filters header it opens or closes the two chip rows.
+On a selected criterion the arrows change meaning: `↑/↓` set its
 relevance, `←/→` its slider — a plain arrow moves the needle one character
 of the bar, `shift` a fifth of one and `ctrl` three, rounded per axis to
 10 / 2 / 30 words and 0.5 / 0.1 / 1.5 ch/word. `←/→` on the set row cycle
@@ -68,7 +76,10 @@ a run is windowed to about that many words (`--window-words` seeds it).
 
 ## The filter rows
 
-The panel's two bottom rows are chips over the **active set**: one per
+The filters row is a **dropdown header** (round 3): its summary names what
+the chips admit — `songs · en`, or `all texts` while neither row has one —
+and `enter` opens the two chip rows beneath it. Those are chips over the
+**active set**: one per
 category the set's texts carry (`types`), one per language (`languages`,
 counted over the texts the types row admits), busiest first, with counts.
 `←/→` step the chip, `space` or `enter` toggles the one under the cursor,
