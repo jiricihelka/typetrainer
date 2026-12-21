@@ -603,65 +603,68 @@ pub struct SourceChips {
 
 /// Editing state behind the configuration screen; committed on `Esc`.
 /// The Recommender page is **one panel** (plan `improved-config` round 2
-/// M8): the active set, the five criteria, and the filters header the
-/// two chip rows fold behind (round 3 M10) — one cursor walks the panel
-/// top-down. A
-/// commit writes [`Draft::rows`] and [`Draft::sources`] back into the App.
+/// M8): the active set, the five criteria, and the filters header behind
+/// which the two vertical filter lists fold (round 3 M10/M11) — one
+/// cursor walks the seven rows top-down, and the fold lives *inside* the
+/// filters row the way the tree lives inside the sets page. A commit
+/// writes [`Draft::rows`] and [`Draft::sources`] back into the App.
 #[derive(Debug, Clone)]
 pub struct Draft {
     /// The five criteria, as drafted.
     pub rows: RowSet,
-    /// The language/category chips being toggled on the filter rows.
+    /// The filter values being toggled on the two lists.
     pub sources: Sources,
-    /// The chip cursor: an index into the chip row the cursor sits on —
-    /// [`App::source_chips`]' categories on [`Draft::TYPES`], its
-    /// languages on [`Draft::LANGS`].
+    /// The filter value cursor: an index into the list named by
+    /// [`Draft::filters_col`], re-read modulo that list's length.
     pub chip: usize,
-    /// Which row the cursor is on across the whole panel, 0-based:
-    /// [`Draft::SET`], then the five criteria in [`RowSet::rows`] order,
-    /// then [`Draft::FILTERS`] — and while the filters are open, below
-    /// it [`Draft::TYPES`] and [`Draft::LANGS`].
+    /// Which row the cursor is on across the whole panel, 0-based and
+    /// always `0..Draft::ROWS`: [`Draft::SET`], then the five criteria
+    /// in [`RowSet::rows`] order, then [`Draft::FILTERS`].
     pub row: usize,
     /// Whether the row under the cursor is *selected* — `enter` toggles it,
     /// and only a selected criterion answers the arrows: `↑`/`↓` move its
     /// relevance, `←`/`→` its slider. Unselected, the arrows walk the cursor.
     pub edit: bool,
-    /// Whether the two chip rows are showing below the filters header
+    /// Whether the two filter lists are showing below the header
     /// (round 3 M10). Runtime-only view state: re-seeded collapsed on
     /// every visit, never persisted, never part of a profile.
     pub filters_open: bool,
+    /// Whether the keyboard is *inside* the open lists or on the header
+    /// (round 3 M11) — the fold is a level of the cursor's path, not a
+    /// row; only meaningful while [`Draft::filters_open`].
+    pub filters_in: bool,
+    /// Which list the value cursor is on (round 3 M11) — the twin of the
+    /// sets page's list/tree columns.
+    pub filters_col: FiltersCol,
+}
+
+/// Which of the two vertical filter lists inside the open fold holds the
+/// cursor (round 3 M11). Types first, languages below — stacked, as the
+/// sets page stacks its columns' rows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FiltersCol {
+    /// The categories the set's texts carry.
+    #[default]
+    Types,
+    /// The languages of the texts the types admit.
+    Languages,
 }
 
 impl Draft {
-    /// The panel's row count with the filters folded away: set, five
-    /// criteria, the filters header. [`Self::rows`] is the live count.
+    /// The panel's row count: set, five criteria, the filters header.
+    /// The filter lists are no rows (round 3 M11) — the fold lives
+    /// inside the header, so the walk is seven wide open or shut.
     pub const ROWS: usize = 7;
     /// The row that names the active text set; `←`/`→` cycle it.
     pub const SET: usize = 0;
-    /// The filters header, `enter` opens or closes the chip rows; its
-    /// summary names what they currently admit.
+    /// The filters header: `enter` or `→` opens the lists and steps in,
+    /// `←` steps back out (and closes from the header), and its summary
+    /// names what the lists currently admit.
     pub const FILTERS: usize = 6;
-    /// The category chip row, fed by the active set's texts — below the
-    /// header, only while the filters are open.
-    pub const TYPES: usize = 7;
-    /// The language chip row, fed by the set's texts the types let
-    /// through — below the header, only while the filters are open.
-    pub const LANGS: usize = 8;
-
-    /// The rows the cursor can walk right now: seven with the chips
-    /// folded behind the header, nine with them open (round 3 M10).
-    #[must_use]
-    pub const fn rows(&self) -> usize {
-        if self.filters_open {
-            Self::ROWS + 2
-        } else {
-            Self::ROWS
-        }
-    }
 
     /// What the folded filters currently admit, in a phrase: the chosen
-    /// chips by name (`songs · en`, types first), or `all texts` while
-    /// both rows are empty — the filters header's summary (round 3 M10).
+    /// values by name (`songs · en`, types first), or `all texts` while
+    /// both lists are empty — the filters header's summary (round 3 M10).
     #[must_use]
     pub fn filters_summary(&self) -> String {
         let picked: Vec<&str> = self
@@ -675,13 +678,6 @@ impl Draft {
             return "all texts".to_owned();
         }
         picked.join(" · ")
-    }
-
-    /// Whether the cursor is on one of the chip filter rows — only
-    /// possible while the filters are open.
-    #[must_use]
-    pub const fn on_chips(&self) -> bool {
-        self.row >= Self::TYPES
     }
 }
 
@@ -890,6 +886,8 @@ impl App {
                 row: 0,
                 edit: false,
                 filters_open: false,
+                filters_in: false,
+                filters_col: FiltersCol::default(),
             },
             history: Vec::new(),
             attempts: Vec::new(),

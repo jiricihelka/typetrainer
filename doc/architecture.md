@@ -228,14 +228,15 @@ keep the menu open; `esc`/`enter` close it. `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel
-whose single cursor walks seven rows — nine while the filters are open —:
+whose single cursor walks seven rows, open or shut —
 the *set* row — `←/→` cycle the named
 text sets the pool is cut through; the five criterion gauges — `enter`
 selects (an `off` row starting at `preference`), then `↑/↓` set its
 relevance and `←/→` its slider, `shift` a fifth, `ctrl` three; and the
-*filters* header, behind which the chip rows *types* · *languages* fold —
-`enter` opens them, `←/→` step a chip, `space` toggles, `a`
-lights (or clears) the row. `s` saves the whole panel — set, gauges,
+*filters* header, behind which the vertical lists *types* · *languages*
+fold — `enter`/`→` opens them and steps inside, `↑/↓` step the value,
+`←/→` cross the lists and step out, `space` toggles, `a`
+lights (or clears) the list. `s` saves the whole panel — set, gauges,
 filters — as a named **profile**; `l` opens the **profile manager** —
 `enter` loads, `r` renames in place, `d` deletes; the headline names
 the profile in hand and its gate. **Text sets** names and curates those
@@ -283,7 +284,7 @@ is the opposite case — developer tooling (the VHS screenshot pipeline,
 - Whether `avg_word_len` means anything for code entries — measured
   2026-12-16 (code 4.78 chars/word, prose 4.37: nearly the same, so the
   difference is *what* goes wrong, not how long the words are). Answered by
-  a source selector — text sets and the chip filters (`agents/plans/
+  a source selector — text sets and the filter lists (`agents/plans/
   source-selection.md`, `improved-config`); the per-kind criteria that once
   leaned on this measurement were retired with round 2 of the latter.
 

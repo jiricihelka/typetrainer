@@ -1160,7 +1160,7 @@ fn practice_title_marks_a_sliced_trial() {
     );
 }
 
-/// App over two `books/en` texts — enough for the chip counts to read `2`.
+/// App over two `books/en` texts — enough for the filter counts to read `2`.
 fn sources_app() -> App {
     App::with_rng(
         corpus_with(&[("one", "hello world"), ("two", "again hello")]),
@@ -1181,16 +1181,15 @@ fn open_config(app: &mut App) {
 }
 
 /// Walk the Recommender panel's cursor from the set row onto the
-/// filters header, open the fold and step onto the *types* chip row
-/// (round 2 M8: the chips are panel rows; round 3 M10: behind a
-/// dropdown).
+/// filters header, open the fold and step *into* the types list
+/// (round 2 M8: the filters are panel rows; round 3 M10: behind a
+/// dropdown; M11: `enter` lands inside the lists).
 fn onto_types(app: &mut App) {
     open_config(app);
     for _ in 0..super::super::app::Draft::FILTERS {
         app.on_key(KeyCode::Down.into());
     }
-    app.on_key(KeyCode::Enter.into()); // open the filters
-    app.on_key(KeyCode::Down.into()); // onto the types row
+    app.on_key(KeyCode::Enter.into()); // open the filters, into the types
 }
 
 /// The one-panel's rows need a taller canvas than the old `render`
@@ -1202,7 +1201,7 @@ fn wide(app: &App) -> String {
 #[test]
 fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
     // Round 2 M8: the `p` walk is gone — set, criteria and the filters
-    // are rows of the same panel. Round 3 M10: the chip rows fold
+    // are rows of the same panel. Round 3 M10: the filter lists fold
     // behind the filters header, which `enter` opens. The panel is
     // taller now, so the fixture canvas grows with it.
     let mut app = app_fixture();
@@ -1219,30 +1218,37 @@ fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
     );
     assert!(
         screen.contains("all texts"),
-        "its summary reads for both empty rows: {screen}"
+        "its summary reads while both lists are empty: {screen}"
     );
     assert!(
         !screen.contains("languages"),
-        "the chip rows hide until opened: {screen}"
+        "the filter lists hide until opened: {screen}"
     );
     assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
 }
 
 #[test]
-fn enter_on_the_filters_header_opens_the_chip_rows() {
+fn enter_on_the_filters_header_opens_the_lists() {
     let mut app = sources_app();
     open_config(&mut app);
     for _ in 0..super::super::app::Draft::FILTERS {
         app.on_key(KeyCode::Down.into());
     }
-    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // opens the fold, stepping inside
     let screen = wide(&app);
+    assert!(app.draft.filters_in, "enter steps into the lists");
+    assert!(screen.contains("types"), "the lists show: {screen}");
+    assert!(screen.contains("languages"), "{screen}");
+    // `←` steps back out to the header, which now carries the cursor
+    // and names the way shut in the footer.
+    app.on_key(KeyCode::Left.into());
+    let screen = wide(&app);
+    assert!(!app.draft.filters_in, "← steps out");
+    assert!(app.draft.filters_open, "stepping out keeps the fold open");
     assert!(
         screen.contains("▸ filters"),
-        "cursor on the header: {screen}"
+        "the cursor rests on the header: {screen}"
     );
-    assert!(screen.contains("types"), "the chip rows show: {screen}");
-    assert!(screen.contains("languages"), "{screen}");
     assert!(
         screen.contains("[enter] close filters"),
         "the footer names the way shut: {screen}"
@@ -1250,7 +1256,7 @@ fn enter_on_the_filters_header_opens_the_chip_rows() {
 }
 
 #[test]
-fn the_chip_rows_render_with_counts_and_the_pool_readout() {
+fn the_filter_lists_render_with_counts_and_the_pool_readout() {
     let mut app = sources_app();
     onto_types(&mut app);
     let screen = wide(&app);
@@ -1260,21 +1266,21 @@ fn the_chip_rows_render_with_counts_and_the_pool_readout() {
     );
     assert!(
         screen.contains("types") && screen.contains("languages"),
-        "row headers: {screen}"
+        "list headings: {screen}"
     );
-    assert!(screen.contains("en 2"), "tallied chip: {screen}");
-    assert!(screen.contains("books 2"), "tallied chip: {screen}");
+    assert!(screen.contains("en 2"), "tallied value: {screen}");
+    assert!(screen.contains("books 2"), "tallied value: {screen}");
     assert!(screen.contains("2 of 2 texts"), "readout: {screen}");
     assert!(
         screen.contains("▸ books 2"),
-        "cursor marks the first chip of the row: {screen}"
+        "the cursor marks the list's first value: {screen}"
     );
     assert!(screen.contains("[space]"), "footer keys: {screen}");
     assert!(screen.contains("[a]"), "footer keys: {screen}");
 }
 
 #[test]
-fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
+fn a_lit_value_gets_brackets_and_the_readout_shrinks() {
     let mut app = App::with_rng(
         crate::app::tests::mixed_corpus(),
         typetrainer_core::select::Filter::default(),
@@ -1288,12 +1294,12 @@ fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
     app.on_key(KeyCode::Char(' ').into()); // `songs` on: leaves its three texts
     let screen = wide(&app);
     assert!(
-        screen.contains("▸[songs 3]"),
-        "lit chip under the cursor: {screen}"
+        screen.contains("▸ [songs 3]"),
+        "lit value under the cursor: {screen}"
     );
     assert!(screen.contains("3 of 5 texts"), "readout: {screen}");
     assert!(
-        screen.contains("empty row offers all"),
+        screen.contains("empty list offers all"),
         "the escape hatch is named on screen: {screen}"
     );
 }
@@ -1318,7 +1324,7 @@ fn the_manual_covers_the_single_panel() {
     app.screen = Screen::Help;
     let screen = lines(&buffer(&app, 100, 32)).join("\n");
     assert!(
-        screen.contains("enter opens the type & language chips"),
+        screen.contains("enter opens the type & language lists"),
         "the in-app manual is the only user documentation: {screen}"
     );
     assert!(screen.contains("l manages saved ones"), "{screen}");

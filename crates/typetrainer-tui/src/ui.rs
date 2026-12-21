@@ -33,8 +33,8 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
-    App, ConfigPage, Draft, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen, SelectorRow,
-    SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
+    App, ConfigPage, Draft, FiltersCol, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
+    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -149,7 +149,7 @@ fn profile_footer(overlay: &Overlay, mut hint: impl FnMut(&str, &str)) {
 
 /// The Config tab's footer: the focused page owns the keys (plan
 /// `improved-config`), the way the top layer owns Stats' — the criteria
-/// gauges, the source chips and the sets tree each name their own cursor
+/// gauges, the filter lists and the sets tree each name their own cursor
 /// keys, and every one of them names `p`/`alt-↑↓` and the way out.
 fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     match app.config_nav.top() {
@@ -174,10 +174,11 @@ fn config_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             }
         }
         ConfigPage::Recommender => {
-            if app.draft.on_chips() {
-                hint("←→", "chip");
+            if app.draft.filters_in {
+                hint("↑↓", "value");
                 hint("space", "toggle");
                 hint("a", "all");
+                hint("←→", "cross");
             } else if app.draft.row == Draft::SET {
                 hint("←→", "cycle set");
             } else if app.draft.row == Draft::FILTERS {
@@ -697,7 +698,7 @@ pub(crate) const PAGE_COLS: u16 = 24;
 /// shell tabs keep at their top and the strip the one line they keep
 /// at their foot — full width, same place everywhere (round 2 M5).
 /// Between them the body claims exactly the rows its own lines need at
-/// its own width (the chip board grows with the corpus) and the help
+/// its own width (the filter lists grow with the corpus) and the help
 /// window keeps the rest — and at least four rows, so the body is what
 /// gives on a short terminal.
 fn config_layout(app: &App, area: Rect) -> ConfigRects {
@@ -710,7 +711,7 @@ fn config_layout(app: &App, area: Rect) -> ConfigRects {
     let [pages, right] =
         Layout::horizontal([Constraint::Length(PAGE_COLS), Constraint::Min(20)]).areas(rest);
     let inner = usize::from(right.width).saturating_sub(2);
-    // The Recommender body is exactly as tall as its gauges or chips; the
+    // The Recommender body is exactly as tall as its gauges or lists; the
     // sets page fills the column instead — its tree is windowed, so it
     // never *needs* more room (plan `improved-config`).
     let want = match app.config_nav.top() {
@@ -773,12 +774,13 @@ fn config_help_panel(app: &App) -> Paragraph<'static> {
 
 /// The focused page's body lines, `width` columns wide — built once by
 /// [`config_layout`] (for the body's height) and the renderer, so they
-/// agree on every row. `width` flows the chip board; the gauge rows are
-/// fixed art and simply clip in a narrow terminal.
+/// agree on every row. The Recommender ignores `width`: its gauge rows and
+/// vertical filter lists are fixed art that simply clip in a narrow
+/// terminal; only the sets page lays out to it.
 fn config_body_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
     match app.config_nav.top() {
         ConfigPage::TextSets => sets_lines(app, width, height),
-        ConfigPage::Recommender => reco_lines(app, width),
+        ConfigPage::Recommender => reco_lines(app),
     }
 }
 
@@ -3028,12 +3030,14 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
 
 /// The Recommender page's body, **one panel** (round 2 M8): the set row,
 /// the five weighted gauges, and the filters header behind which the two
-/// chip filter rows fold (round 3 M10) — one cursor walks the seven rows,
-/// nine while the chips are open. The gauges never exclude a text: a weight
-/// only decides how much that criterion pulls the next pick towards its
+/// **vertical filter lists** fold (round 3 M10/M11) — one cursor walks
+/// the seven rows whether the fold is open or shut, and inside the fold
+/// the lists read like the sets page: `↑`/`↓` step the value, `←`/`→`
+/// cross and step out. The gauges never exclude a text: a weight only
+/// decides how much that criterion pulls the next pick towards its
 /// slider, and the length row's target is also what the run is cut to.
-/// The chips do exclude: they filter within what the active set admits,
-/// and an empty row offers all.
+/// The lists do exclude: they filter within what the active set admits,
+/// and an empty list offers all.
 ///
 /// Each gauge reads as a gauge — `▸ name  ────┼──────   90 words  ▰▰▱▱
 /// preference`: the needle marks the target on its slider axis, the blocks
@@ -3043,7 +3047,7 @@ fn render_year_chart(frame: &mut Frame, app: &App, area: Rect) {
 /// keys that edit it. Every value is *also* a word or a number, so the row
 /// survives a terminal without the block glyphs, and the `▸` carries focus
 /// without relying on colour.
-fn reco_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+fn reco_lines(app: &App) -> Vec<Line<'static>> {
     let th = &app.theme;
     let d = &app.draft;
     let mut lines = Vec::new();
@@ -3085,32 +3089,38 @@ fn reco_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         ));
     }
     // The filters header (round 3 M10): one row summarising the two
-    // chip rows folded behind it — `enter` opens them, and while open
-    // they walk below the header. Chips only over what the active set
-    // offers; the languages count only the texts the types row lets
-    // through.
+    // filter lists folded behind it — `enter` or `→` opens the fold and
+    // steps *into* the lists (round 3 M11), and `▸` sits on the header
+    // only while the keyboard is not inside them. Lists only over what
+    // the active set offers; the languages list counts only the texts
+    // the types let through.
     lines.push(Line::from(vec![
-        Span::styled(if d.row == Draft::FILTERS { "▸" } else { " " }, th.accent()),
+        Span::styled(
+            if d.row == Draft::FILTERS && !d.filters_in {
+                "▸"
+            } else {
+                " "
+            },
+            th.accent(),
+        ),
         Span::styled(" filters", th.muted()),
         Span::styled(if d.filters_open { " ▾" } else { " ▸" }, th.faint()),
         Span::styled(format!(" {}", d.filters_summary()), th.value()),
     ]));
     if d.filters_open {
         let chips = app.source_chips();
-        lines.push(chip_header(d.row == Draft::TYPES, "types", th));
-        lines.extend(chip_rows(
+        lines.extend(filter_list(
+            "types",
             &chips.categories,
             &d.sources.categories,
-            chip_cursor(d, Draft::TYPES, chips.categories.len()),
-            width,
+            list_cursor(d, FiltersCol::Types, chips.categories.len()),
             th,
         ));
-        lines.push(chip_header(d.row == Draft::LANGS, "languages", th));
-        lines.extend(chip_rows(
+        lines.extend(filter_list(
+            "languages",
             &chips.languages,
             &d.sources.languages,
-            chip_cursor(d, Draft::LANGS, chips.languages.len()),
-            width,
+            list_cursor(d, FiltersCol::Languages, chips.languages.len()),
             th,
         ));
     }
@@ -3122,66 +3132,50 @@ fn reco_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     };
     lines.push(Line::from(vec![
         Span::styled(format!(" {offered} of {total} texts"), count),
-        Span::styled("   an empty row offers all", th.muted()),
+        Span::styled("   an empty list offers all", th.muted()),
     ]));
     lines
 }
 
-/// The chip cursor of one filter row: shown only while the panel cursor
-/// sits on that row, wrapped onto the row's length.
-fn chip_cursor(d: &Draft, row: usize, len: usize) -> Option<usize> {
-    (d.row == row && len > 0).then(|| d.chip % len)
+/// The value cursor of one filter list: shown only while the keyboard is
+/// inside that list, wrapped onto its length.
+fn list_cursor(d: &Draft, col: FiltersCol, len: usize) -> Option<usize> {
+    (d.filters_in && d.filters_col == col && len > 0).then(|| d.chip % len)
 }
 
-/// A chip row's heading: `▸` when the panel cursor rests on the row, so
-/// the arrows read as "step chips" rather than "walk rows".
-fn chip_header(focused: bool, name: &str, th: &Theme) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(if focused { "▸" } else { " " }, th.accent()),
-        Span::styled(format!(" {name}"), th.muted()),
-    ])
-}
-
-/// One chip group flowed into rows `width` columns wide: `[en 62]` for
-/// a chosen value, plain text for an open one, `▸` on the focused chip and
-/// the entry count on every one — busiest first is the order [`Corpus`]
-/// tallies, so the biggest pools sit at the front of each row.
-fn chip_rows(
+/// One open filter list (round 3 M11): a muted heading, then **one value
+/// per line** — `[songs 3]` for a chosen value, plain text for an open
+/// one, `▸` on the cursor while the keyboard is in this list, and the
+/// entry count on every row. Busiest first is the order [`Corpus`]
+/// tallies, so the biggest pools sit at the top — the shape of the sets
+/// page's list, stacked rather than flowed.
+fn filter_list(
+    name: &str,
     values: &[(String, usize)],
     chosen: &[String],
     cursor: Option<usize>,
-    width: usize,
     th: &Theme,
 ) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut used = 0usize;
+    let mut lines: Vec<Line<'static>> =
+        vec![Line::from(Span::styled(format!(" {name}"), th.muted()))];
     for (i, (value, count)) in values.iter().enumerate() {
         let on = chosen.iter().any(|c| c == value);
         let focused = cursor == Some(i);
-        let chip_width = value.len() + count.to_string().len() + 6;
-        if i > 0 && used + chip_width > width {
-            lines.push(Line::from(std::mem::take(&mut spans)));
-            used = 0;
-        }
         let body = if on { th.ok() } else { th.faint() };
         let body = if focused {
             body.add_modifier(Modifier::BOLD)
         } else {
             body
         };
-        spans.push(Span::styled(if focused { "▸" } else { " " }, th.accent()));
-        spans.push(Span::styled(if on { "[" } else { " " }, body));
-        spans.push(Span::styled(value.clone(), body));
-        spans.push(Span::styled(format!(" {count}"), th.muted()));
-        spans.push(Span::styled(if on { "]" } else { " " }, body));
-        spans.push(Span::raw(" "));
-        used += chip_width;
+        lines.push(Line::from(vec![
+            Span::styled(if focused { "▸ " } else { "  " }, th.accent()),
+            Span::styled(if on { "[" } else { "" }, body),
+            Span::styled(value.clone(), body),
+            Span::styled(format!(" {count}"), th.muted()),
+            Span::styled(if on { "]" } else { "" }, body),
+        ]));
     }
-    if !spans.is_empty() {
-        lines.push(Line::from(spans));
-    }
-    if lines.is_empty() {
+    if values.is_empty() {
         lines.push(Line::from(Span::styled(
             "  (nothing in the corpus)",
             th.faint(),
@@ -3330,8 +3324,8 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         note("recommender: ↑↓ cursor · enter selects · then ↑↓ relevance, ←→ slider"),
         note("  arrows step a bar char — shift finer, ctrl wider · esc applies"),
         note("recommender: ←→ on the set row cycles every text set"),
-        note("recommender: filters row — enter opens the type & language chips"),
-        note("  chips follow the set · ←→ pick · space toggles · a lights a row"),
+        note("recommender: filters row — enter opens the type & language lists"),
+        note("  lists follow the set · ↑↓ pick · ←→ cross · space · a all"),
         note("recommender: s saves the working profile · l manages saved ones"),
         note("  in the list: enter loads · r renames · d deletes"),
         note("sets: n new · r rename · d delete · a gates the pool with the set"),

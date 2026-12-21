@@ -3,15 +3,17 @@
 What makes a text *relevant*, and how much you care. `f` lands on the page
 from every shell tab (it is the Config tab's home page); `esc` applies and
 closes. Nothing here excludes a text: every criterion row only decides how
-strongly one is preferred. The chip rows folded behind the **filters**
+strongly one is preferred. The filter lists folded behind the **filters**
 header do narrow the pool — they select which texts the recommender may
 offer at all.
 
 The page is **one panel** (plan `improved-config` round 2): one cursor
 walks seven rows — the active **set**, the five criterion **gauges**, and
-the **filters** header, behind which the **types** and **languages** chip
-filters the set feeds are folded (round 3); `enter` on the header opens
-them and the walk runs nine. The headline
+the **filters** header, behind which the **types** and **languages**
+filter lists the set feeds are folded (round 3); the fold lives *inside*
+the header the way the corpus tree lives inside the sets page, so the
+walk stays seven open or shut and `enter` or `→` on the header opens the
+lists and steps into them. The headline
 names what the page works on: ` profile deep · set focus ` (or
 `unsaved` for a working profile never saved, or edited since).
 
@@ -47,17 +49,21 @@ set, never
 copies it: load one whose set has since been deleted and the pool reopens
 to `default`, said out loud in the footer.
 
-Keys: `↑/↓` walk the rows (seven shut, nine with the filters open),
+Keys: `↑/↓` walk the seven rows (open or shut — the lists are not rows),
 `enter` selects a criterion (a row at
 `off` starts at `preference`); `enter` again deselects it and keeps the
-level, and on the filters header it opens or closes the two chip rows.
+level, and on the filters header `enter` opens the fold into the lists —
+or closes it when the cursor is back on the header.
 On a selected criterion the arrows change meaning: `↑/↓` set its
 relevance, `←/→` its slider — a plain arrow moves the needle one character
 of the bar, `shift` a fifth of one and `ctrl` three, rounded per axis to
 10 / 2 / 30 words and 0.5 / 0.1 / 1.5 ch/word. `←/→` on the set row cycle
-every text set (the same gate the Text sets page's `a` lights); on a chip
-row they step the chip, `space` toggles and `a` lights the row (a second
-`a` clears it back to *all*). The keys that matter are always in the
+every text set (the same gate the Text sets page's `a` lights). Inside an
+open list the keys read like the sets page: `↑/↓` step the value, `→`
+crosses types→languages, `←` steps one level out (languages→types→header,
+a further `←` closes the fold), `space` or `enter` toggles the value under
+the cursor and `a` lights the list — a second `a` clears it back to *all*.
+The keys that matter are always in the
 footer, and the help window under the body names the row the cursor rests
 on.
 
@@ -74,21 +80,25 @@ on.
 The length target is also the cut: whether or not the row pulls the pick,
 a run is windowed to about that many words (`--window-words` seeds it).
 
-## The filter rows
+## The filter lists
 
 The filters row is a **dropdown header** (round 3): its summary names what
-the chips admit — `songs · en`, or `all texts` while neither row has one —
-and `enter` opens the two chip rows beneath it. Those are chips over the
-**active set**: one per
-category the set's texts carry (`types`), one per language (`languages`,
-counted over the texts the types row admits), busiest first, with counts.
-`←/→` step the chip, `space` or `enter` toggles the one under the cursor,
-`a` lights the row or — on a full row — clears it. A toggled row is a
+the lists admit — `songs · en`, or `all texts` while neither list has a
+value — and `enter` (or `→`) opens the two lists beneath it and steps
+inside. Those are **stacked vertical lists** over the
+**active set** (round 3 M11, the shape of the sets page): one line per
+category the set's texts carry (`types`), then one per language
+(`languages`, counted over the texts the types list admits), busiest
+first, with counts and the `▸` cursor. A lit value keeps its brackets
+(`[songs 3]`). `↑/↓` step the value, `←/→` cross the two lists and step
+back out to the header, `space` or `enter` toggles the value under the
+cursor, and `a` lights the list or — on a full list — clears it. A toggled
+list is a
 **selection**: a text is offered only when its category *and* its language
-are lit; an empty row means *all*, so an empty board offers everything the
+are lit; an empty list means *all*, so an empty board offers everything the
 set admits (the read-out says `12 of 108 texts` as you toggle). A selection
 that would leave no text to practise is refused on commit: the pool reopens
-and the footer says why. Switching sets prunes chips the new set cannot
+and the footer says why. Switching sets prunes values the new set cannot
 offer, so a swapped gate never silently empties the pool. The selection is
 saved with the criteria (below) and is what `--category` / `--language`
 flags write too — a flag seeds its dimension at startup.

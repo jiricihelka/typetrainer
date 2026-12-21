@@ -5,8 +5,8 @@
 # `→` opens its tree, one `Space` marks a whole part, `←` back to the
 # list, `a` activates — then pops back to the Recommender, where the
 # headline reads ` profile unsaved · set focus ` and the filters offer
-# only the marked part's values (`enter` opens the folded chip rows —
-# round 3 M10). `←`/`→` on that row cycle every set. `q` quits from the
+# only the marked part's values (`enter` opens the folded filter lists —
+# round 3 M10/M11). `←`/`→` on that row cycle every set. `q` quits from the
 # tab.
 Set Width 1000
 Set Height 620

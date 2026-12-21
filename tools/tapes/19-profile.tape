@@ -2,8 +2,8 @@
 # `improved-config` round 3 M10): `s` bundles the set, the sliders and the
 # filters under one name; `l` opens the manager — enter puts a bundle
 # back, `r` renames it in place, `d` deletes it. The tape first makes and
-# activates a set (as `04c-set` does), opens the folded filters and lights
-# one type chip and one language chip, saves the panel as `deep` — the
+# activates a set (as `04c-set` does), opens the folded filter lists and
+# lights one type and one language, saves the panel as `deep` — the
 # dialog with the typed name, then the headline ` profile deep · set focus
 # ` — then opens the manager and shows its rename input.
 Set Width 1250
@@ -37,19 +37,17 @@ Type "a"
 Sleep 0.4s
 Escape
 Sleep 0.4s
-# The filters: `enter` opens the fold, the types row's first chip lights,
-# then a language chip.
+# The filters: `enter` opens the fold into the lists, the types list's
+# first value lights, then a language one cross away.
 Down 6
 Sleep 0.3s
 Enter
 Sleep 0.3s
-Down
-Sleep 0.3s
 Space
 Sleep 0.3s
-Down
-Sleep 0.3s
 Right
+Sleep 0.3s
+Down
 Sleep 0.2s
 Space
 Sleep 0.5s

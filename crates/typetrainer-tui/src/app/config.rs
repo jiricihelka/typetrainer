@@ -17,7 +17,7 @@ use typetrainer_core::select::{
     DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, Profile, TextSets, Weight,
 };
 
-use super::{App, Draft, Overlay, Screen, SourceChips};
+use super::{App, Draft, FiltersCol, Overlay, Screen, SourceChips};
 
 /// One page of the Config tab's sidebar.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -318,27 +318,46 @@ impl App {
     }
 
     /// The Recommender page's keys — the single panel of round 2 M8:
-    /// `↑`/`↓` walk the cursor (set, five criteria, the filters header,
-    /// and — while `enter` has opened it — the two chip rows), `enter`
-    /// selects a criterion, opens the filters, or toggles a chip, and on
-    /// a selected criterion the arrows change meaning (`↑`/`↓` the five
-    /// relevance stops, `←`/`→` the slider). `←`/`→` on the set row
-    /// cycle every set; on a chip row they step the chip cursor and
-    /// `space` toggles. `s` saves the working profile, `l` manages the
-    /// saved ones. `Esc` is the tab's.
+    /// `↑`/`↓` walk the seven rows (set, five criteria, the filters
+    /// header), `enter` selects a criterion or opens the filters. The
+    /// open lists answer the sets page (round 3 M11): `↑`/`↓` step the
+    /// value, `←`/`→` cross types→languages and step back out (`←` past
+    /// the types list reaches the header, a further `←` closes the
+    /// fold), `space` toggles the marked value and `a` lights or clears
+    /// the list. On a selected criterion the arrows change meaning
+    /// (`↑`/`↓` the five relevance stops, `←`/`→` the slider); `←`/`→`
+    /// on the set row cycle every set. `s` saves the working profile,
+    /// `l` manages the saved ones. `Esc` is the tab's.
     fn on_recommender_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Char('s') => self.open_profile_save(),
             KeyCode::Char('l') => self.open_profile_load(),
             KeyCode::Enter => self.reco_enter(),
-            KeyCode::Char(' ') if self.draft.on_chips() => self.toggle_chip(),
+            KeyCode::Char(' ') if self.draft.filters_in => self.toggle_chip(),
+            KeyCode::Char('a') if self.draft.filters_in => self.select_all_chips(),
             KeyCode::Up | KeyCode::Down => {
                 let up = key.code == KeyCode::Up;
-                if self.draft.edit && self.criterion().is_some() {
+                if self.draft.filters_in {
+                    self.walk_chip(up);
+                } else if self.draft.edit && self.criterion().is_some() {
                     self.nudge_weight(up);
                 } else {
                     self.move_cursor(up);
                 }
+            }
+            KeyCode::Left | KeyCode::Char('-') if self.draft.filters_in => {
+                self.cross_filters(false);
+            }
+            KeyCode::Right | KeyCode::Char('+') if self.draft.filters_in => {
+                self.cross_filters(true);
+            }
+            KeyCode::Left | KeyCode::Char('-')
+                if self.draft.row == Draft::FILTERS && self.draft.filters_open =>
+            {
+                self.draft.filters_open = false;
+            }
+            KeyCode::Right | KeyCode::Char('+') if self.draft.row == Draft::FILTERS => {
+                self.enter_filters();
             }
             KeyCode::Left | KeyCode::Char('-') if self.draft.row == Draft::SET => {
                 self.cycle_set(false);
@@ -352,28 +371,49 @@ impl App {
             KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
                 self.nudge_value(true, key.modifiers);
             }
-            KeyCode::Left | KeyCode::Char('-') if self.draft.on_chips() => {
-                self.walk_chip(false);
-            }
-            KeyCode::Right | KeyCode::Char('+') if self.draft.on_chips() => {
-                self.walk_chip(true);
-            }
-            KeyCode::Char('a') if self.draft.on_chips() => self.select_all_chips(),
             _ => {}
         }
     }
 
     /// `enter` on the Recommender panel: a criterion is selected for
-    /// editing, a chip is toggled, the filters header opens or closes
-    /// the chip rows (round 3 M10); the set row answers only the arrows
-    /// (its `enter` would duplicate what `←`/`→` already do).
+    /// editing, a filter value is toggled, the filters header opens the
+    /// fold *into* the lists (round 3 M11) or closes it again; the set
+    /// row answers only the arrows (its `enter` would duplicate what
+    /// `←`/`→` already do).
     fn reco_enter(&mut self) {
-        if self.draft.on_chips() {
+        if self.draft.filters_in {
             self.toggle_chip();
         } else if self.draft.row == Draft::FILTERS {
-            self.draft.filters_open = !self.draft.filters_open;
+            if self.draft.filters_open {
+                self.draft.filters_open = false;
+            } else {
+                self.enter_filters();
+            }
         } else if self.criterion().is_some() {
             self.toggle_select();
+        }
+    }
+
+    /// Open the fold and step inside it (round 3 M11): the cursor moves
+    /// onto the types list — `→` from the header does the same, as `→`
+    /// enters the sets page's tree. The value cursor rides along where
+    /// it stands, re-read modulo the list.
+    fn enter_filters(&mut self) {
+        self.draft.filters_open = true;
+        self.draft.filters_in = true;
+        self.draft.edit = false;
+    }
+
+    /// `←`/`→` inside the open lists, as the sets page crosses its
+    /// columns: `→` goes types→languages, `←` steps one level out —
+    /// languages→types, types→the header. From the header a further
+    /// `←` closes the fold (its own arm in the key map).
+    fn cross_filters(&mut self, forward: bool) {
+        match (forward, self.draft.filters_col) {
+            (true, FiltersCol::Types) => self.draft.filters_col = FiltersCol::Languages,
+            (true, FiltersCol::Languages) => {}
+            (false, FiltersCol::Languages) => self.draft.filters_col = FiltersCol::Types,
+            (false, FiltersCol::Types) => self.draft.filters_in = false,
         }
     }
 
@@ -389,6 +429,8 @@ impl App {
             row: 0,
             edit: false,
             filters_open: false,
+            filters_in: false,
+            filters_col: FiltersCol::default(),
         };
     }
 
@@ -466,11 +508,11 @@ impl App {
             .retain(|v| cats.iter().any(|(c, _)| c == v));
     }
 
-    /// `←`/`→` on a chip row: step that dimension's cursor, wrapping;
-    /// an empty row keeps the cursor at 0.
-    fn walk_chip(&mut self, forward: bool) {
+    /// `↑`/`↓` inside an open list (round 3 M11): step its value cursor,
+    /// wrapping; an empty list keeps the cursor at 0.
+    fn walk_chip(&mut self, up: bool) {
         let chips = self.source_chips();
-        let list = if self.draft.row == Draft::TYPES {
+        let list = if self.draft.filters_col == FiltersCol::Types {
             &chips.categories
         } else {
             &chips.languages
@@ -481,18 +523,18 @@ impl App {
             return;
         }
         self.draft.chip %= total;
-        self.draft.chip = if forward {
-            (self.draft.chip + 1) % total
-        } else {
+        self.draft.chip = if up {
             (self.draft.chip + total - 1) % total
+        } else {
+            (self.draft.chip + 1) % total
         };
     }
 
-    /// `space`/`enter` on a chip row: flip the chip under the cursor in
-    /// that row's dimension.
+    /// `space`/`enter` inside an open list: flip the value under the
+    /// cursor in that list's dimension.
     fn toggle_chip(&mut self) {
         let chips = self.source_chips();
-        let (list, values) = if self.draft.row == Draft::TYPES {
+        let (list, values) = if self.draft.filters_col == FiltersCol::Types {
             (&mut self.draft.sources.categories, &chips.categories[..])
         } else {
             (&mut self.draft.sources.languages, &chips.languages[..])
@@ -507,13 +549,13 @@ impl App {
         }
     }
 
-    /// `a` on a chip row: light every chip of *that dimension*, or —
-    /// from a full row — clear it back to *all* (an empty selection
+    /// `a` inside an open list: light every value of *that dimension*,
+    /// or — from a full list — clear it back to *all* (an empty selection
     /// also means all, so clearing is the same pool, spelled the
     /// minimal way).
     fn select_all_chips(&mut self) {
         let chips = self.source_chips();
-        let (list, values) = if self.draft.row == Draft::TYPES {
+        let (list, values) = if self.draft.filters_col == FiltersCol::Types {
             (&mut self.draft.sources.categories, &chips.categories)
         } else {
             (&mut self.draft.sources.languages, &chips.languages)
@@ -559,21 +601,21 @@ impl App {
         (offered, total)
     }
 
-    /// Unselected `↑`/`↓`: walk the cursor over the whole panel — set,
-    /// five criteria, the filters header and, while it is open, the two
-    /// chip rows — wrapping. The chip cursor rides along and is re-read
-    /// against whichever chip row is reached.
+    /// Unselected `↑`/`↓`: walk the cursor over the panel's seven rows —
+    /// set, five criteria, the filters header — wrapping (round 3 M11:
+    /// the open lists are not rows; `↑`/`↓` inside them steps values
+    /// instead). The value cursor rides along and is re-read against
+    /// whichever list it lands on.
     fn move_cursor(&mut self, up: bool) {
-        let rows = self.draft.rows();
         self.draft.row = if up {
-            (self.draft.row + rows - 1) % rows
+            (self.draft.row + Draft::ROWS - 1) % Draft::ROWS
         } else {
-            (self.draft.row + 1) % rows
+            (self.draft.row + 1) % Draft::ROWS
         };
     }
 
     /// The criterion the cursor is on — rows 1..=5 of the panel; the set
-    /// row and the chip rows are not criteria.
+    /// row and the filters header are not criteria.
     fn criterion(&self) -> Option<usize> {
         self.draft
             .row
@@ -676,6 +718,36 @@ impl App {
                     });
                     lines
                 }
+                None if self.draft.filters_in => {
+                    let chips = self.source_chips();
+                    let on_types = self.draft.filters_col == FiltersCol::Types;
+                    let (dim, list) = if on_types {
+                        (
+                            "types — which categories the pool may offer",
+                            &chips.categories,
+                        )
+                    } else {
+                        (
+                            "languages — which languages the set's texts are written in",
+                            &chips.languages,
+                        )
+                    };
+                    let value = if list.is_empty() {
+                        let name = if on_types { "types" } else { "languages" };
+                        format!("The active set offers no {name} at all — nothing to filter here.")
+                    } else {
+                        let (value, count) = &list[self.draft.chip % list.len()];
+                        format!("The value under the cursor: `{value}` ({count} texts).")
+                    };
+                    vec![
+                        dim.to_owned(),
+                        value,
+                        "↑/↓ step the value · space toggles · a lights or clears the list"
+                            .to_owned(),
+                        "←→ cross the lists · they follow the set · an empty list offers all"
+                            .to_owned(),
+                    ]
+                }
                 None if self.draft.row == Draft::SET => vec![
                     "set — the named subset the pool is cut through".to_owned(),
                     format!(
@@ -688,47 +760,20 @@ impl App {
                 None if self.draft.row == Draft::FILTERS => vec![
                     "filters — the types and languages the pool may offer".to_owned(),
                     format!(
-                        "Now: {} — an empty row offers all",
+                        "Now: {} — an empty list offers all",
                         self.draft.filters_summary()
                     ),
                     if self.draft.filters_open {
-                        "open — enter closes the chip rows again"
+                        "open — enter closes the lists again"
                     } else {
-                        "enter opens the two chip rows below this one"
+                        "enter opens the type & language lists below this row"
                     }
                     .to_owned(),
-                    "then ←/→ pick a chip · space toggles · a lights a row".to_owned(),
+                    "↑/↓ pick a value · ←/→ cross the lists and step out · space toggles · \
+                     a lights a list"
+                        .to_owned(),
                 ],
-                None => {
-                    let chips = self.source_chips();
-                    let on_types = self.draft.row == Draft::TYPES;
-                    let (dim, row_chips) = if on_types {
-                        (
-                            "types — which categories the pool may offer",
-                            &chips.categories,
-                        )
-                    } else {
-                        (
-                            "languages — which languages the set's texts are written in",
-                            &chips.languages,
-                        )
-                    };
-                    let chip = if row_chips.is_empty() {
-                        let name = if on_types { "types" } else { "languages" };
-                        format!("The active set offers no {name} at all — nothing to filter here.")
-                    } else {
-                        let (value, count) = &row_chips[self.draft.chip % row_chips.len()];
-                        format!("The chip under the cursor: `{value}` ({count} texts).")
-                    };
-                    vec![
-                        dim.to_owned(),
-                        chip,
-                        "←/→ step the chip · space toggles · a lights all, or clears back to all"
-                            .to_owned(),
-                        "an empty row offers all · the rows follow the set · esc applies"
-                            .to_owned(),
-                    ]
-                }
+                None => vec![],
             },
         }
     }
@@ -1263,6 +1308,8 @@ impl App {
         self.draft.row = Draft::SET;
         self.draft.chip = 0;
         self.draft.edit = false;
+        self.draft.filters_in = false;
+        self.draft.filters_col = FiltersCol::default();
     }
 
     /// `space` on a tree part: the whole subtree in, or out. `default`

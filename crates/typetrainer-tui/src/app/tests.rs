@@ -1097,21 +1097,21 @@ fn mixed_app() -> App {
     .expect("corpus has texts")
 }
 
-/// Leave typing (the config tab opens on its home page) and walk the
-/// cursor onto the first chip filter row (round 2 M8: the chips are
-/// rows of the same panel now; round 3 M10: `enter` opens them first).
+/// Leave typing (the config tab opens on its home page) and step into
+/// the open filter lists (round 2 M8: the filters are rows of the same
+/// panel; round 3 M10/M11: `enter` opens the fold *into* the types list).
 fn open_sources(app: &mut App) {
     press(app, KeyCode::Tab); // to config
     for _ in 0..Draft::FILTERS {
         press(app, KeyCode::Down);
     }
-    press(app, KeyCode::Enter); // open the folded filters
-    press(app, KeyCode::Down); // onto the types row
-    assert_eq!(app.draft.row, Draft::TYPES);
+    press(app, KeyCode::Enter); // open the folded filters, stepping in
+    assert!(app.draft.filters_in, "the keyboard is inside the lists");
+    assert_eq!(app.draft.filters_col, FiltersCol::Types, "types first");
 }
 
 #[test]
-fn chip_rows_follow_the_tally_and_an_empty_selection_offers_everything() {
+fn filter_lists_follow_the_tally_and_an_empty_selection_offers_everything() {
     let mut app = mixed_app();
     assert!(app.sources.is_all(), "a fresh app excludes nothing");
     assert_eq!(app.draft_pool(), (5, 5));
@@ -1137,11 +1137,11 @@ fn chip_rows_follow_the_tally_and_an_empty_selection_offers_everything() {
 }
 
 #[test]
-fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
+fn toggling_a_value_narrows_the_pool_and_the_committed_filter_follows() {
     let mut app = mixed_app();
-    open_sources(&mut app);
-    press(&mut app, KeyCode::Down); // types row → languages row
-    press(&mut app, KeyCode::Right); // chip cursor: en -> de
+    open_sources(&mut app); // inside the types list, cursor on `songs`
+    press(&mut app, KeyCode::Right); // cross to the languages list
+    press(&mut app, KeyCode::Down); // value cursor: en -> de
     press(&mut app, KeyCode::Char(' '));
     assert_eq!(app.draft_pool(), (1, 5), "only the `de` song is left");
     press(&mut app, KeyCode::Esc);
@@ -1152,17 +1152,16 @@ fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
     );
     assert!(app.warning.is_none());
     // The reopened page starts its cursor on the set row; walk to the
-    // languages, step from `en` onto the lit `de` and switch it off —
-    // the pool opens up again, and the empty selection is the spelling
-    // of *all*.
+    // filters, cross into the languages, step from `en` onto the lit
+    // `de` and switch it off — the pool opens up again, and the empty
+    // selection is the spelling of *all*.
     press(&mut app, KeyCode::Tab); // back onto the tab, re-seeded at the top
     for _ in 0..Draft::FILTERS {
         press(&mut app, KeyCode::Down);
     }
-    press(&mut app, KeyCode::Enter); // open the filters
-    press(&mut app, KeyCode::Down); // types
-    press(&mut app, KeyCode::Down); // languages
-    press(&mut app, KeyCode::Right); // cursor rests on `en`: step to `de`
+    press(&mut app, KeyCode::Enter); // open the filters, into the types
+    press(&mut app, KeyCode::Right); // ... and across to the languages
+    press(&mut app, KeyCode::Down); // cursor rests on `en`: step to `de`
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.draft_pool(), (5, 5));
     press(&mut app, KeyCode::Esc);
@@ -1170,15 +1169,15 @@ fn toggling_a_chip_narrows_the_pool_and_the_committed_filter_follows() {
 }
 
 #[test]
-fn a_lights_its_own_row_and_a_second_press_clears_it() {
+fn a_lights_its_own_list_and_a_second_press_clears_it() {
     let mut app = mixed_app();
-    open_sources(&mut app);
-    press(&mut app, KeyCode::Char('a')); // types row: every category
+    open_sources(&mut app); // inside the types list
+    press(&mut app, KeyCode::Char('a')); // types: every category
     assert_eq!(app.draft.sources.categories, ["songs", "books"]);
     assert!(app.draft.sources.languages.is_empty(), "langs untouched");
     press(&mut app, KeyCode::Char('a'));
-    assert!(app.draft.sources.is_all(), "full row -> cleared");
-    press(&mut app, KeyCode::Down); // languages row
+    assert!(app.draft.sources.is_all(), "full list -> cleared");
+    press(&mut app, KeyCode::Right); // languages list
     press(&mut app, KeyCode::Char('a'));
     assert_eq!(app.draft.sources.languages, ["en", "de"]);
     assert!(app.draft.sources.categories.is_empty(), "types untouched");
@@ -1192,13 +1191,13 @@ fn a_lights_its_own_row_and_a_second_press_clears_it() {
 #[test]
 fn a_selection_with_no_texts_is_undone_with_a_note() {
     let mut app = mixed_app();
-    open_sources(&mut app);
-    press(&mut app, KeyCode::Down); // languages row
-    press(&mut app, KeyCode::Right); // en -> de
+    open_sources(&mut app); // inside the types list
+    press(&mut app, KeyCode::Right); // languages list
+    press(&mut app, KeyCode::Down); // value cursor: en -> de
     press(&mut app, KeyCode::Char(' ')); // de on
-    press(&mut app, KeyCode::Up); // back to the types row
-    // The chip cursor rides along: `books` is the types row's second
-    // chip, and books has no `de` text — the intersection is empty.
+    press(&mut app, KeyCode::Left); // back to the types list
+    // The value cursor rides along: `books` is the types list's second
+    // value, and books has no `de` text — the intersection is empty.
     press(&mut app, KeyCode::Char(' '));
     assert_eq!(app.draft_pool(), (0, 5));
     press(&mut app, KeyCode::Esc);
@@ -1214,10 +1213,10 @@ fn a_selection_with_no_texts_is_undone_with_a_note() {
 #[test]
 fn the_run_moves_on_and_picks_stay_inside_the_selection() {
     let mut app = mixed_app();
-    open_sources(&mut app);
-    press(&mut app, KeyCode::Char(' ')); // songs on (first types chip)
-    press(&mut app, KeyCode::Down); // languages of the songs
-    press(&mut app, KeyCode::Right); // en -> de
+    open_sources(&mut app); // inside the types list
+    press(&mut app, KeyCode::Char(' ')); // songs on (the types list's first)
+    press(&mut app, KeyCode::Right); // the languages those songs are written in
+    press(&mut app, KeyCode::Down); // en -> de
     press(&mut app, KeyCode::Char(' ')); // de on
     assert_eq!(
         app.trial.text_id, "books/en/one",
@@ -1247,8 +1246,8 @@ fn the_selection_survives_a_restart_through_the_file() {
     let path = dir.join("recommendation.json");
 
     let mut app = mixed_app();
-    open_sources(&mut app);
-    press(&mut app, KeyCode::Char(' ')); // songs on (the types row's first chip)
+    open_sources(&mut app); // inside the types list
+    press(&mut app, KeyCode::Char(' ')); // songs on (the types list's first)
     press(&mut app, KeyCode::Esc);
     crate::persist::save_settings_to(&path, &app.settings()).expect("save");
     let src = std::fs::read_to_string(&path).expect("read");
@@ -1288,8 +1287,9 @@ fn the_selection_survives_a_restart_through_the_file() {
 #[test]
 fn the_cursor_walks_the_whole_panel_and_wraps() {
     // Round 2 M8: one panel — `↑`/`↓` must be able to walk from the
-    // set, past every row, back to where they started. Round 3 M10:
-    // shut, the walk is seven rows and skips the chips; open, nine.
+    // set, past every row, back to where they started. Round 3 M11:
+    // the walk is seven rows open *or* shut — the lists fold inside
+    // the filters row and answer `↑`/`↓` as values, not as rows.
     let mut app = mixed_app();
     press(&mut app, KeyCode::Tab); // to config
     assert_eq!(app.draft.row, Draft::SET, "the panel opens on the set row");
@@ -1314,18 +1314,24 @@ fn the_cursor_walks_the_whole_panel_and_wraps() {
         "shut, the filters row leads back to the set"
     );
     press(&mut app, KeyCode::Up);
-    press(&mut app, KeyCode::Enter); // back on the header: it opens
-    assert!(app.draft.filters_open, "enter opens the chip rows");
+    press(&mut app, KeyCode::Enter); // on the header: opens, and steps in
+    assert!(app.draft.filters_open, "enter opens the lists");
+    assert!(app.draft.filters_in, "and lands inside them");
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.draft.row, Draft::TYPES, "types sit below the header");
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.draft.row, Draft::LANGS, "and languages below them");
+    assert_eq!(app.draft.row, Draft::FILTERS, "the lists are not rows");
+    assert_eq!(app.draft.chip, 1, "↑↓ step the value instead");
+    press(&mut app, KeyCode::Left); // types → the header
+    assert!(!app.draft.filters_in, "← steps out");
+    assert!(app.draft.filters_open, "the fold stays open");
     press(&mut app, KeyCode::Down);
     assert_eq!(
         app.draft.row,
         Draft::SET,
-        "open, the walk wraps below languages"
+        "open, the walk is still seven rows"
     );
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Enter); // back on the header: it closes
+    assert!(!app.draft.filters_open, "enter closes the fold again");
 }
 
 // ------------------------------------------------------------
@@ -1397,9 +1403,9 @@ fn the_set_row_cycles_the_gate_and_the_chips_follow_the_set() {
 #[test]
 fn cycling_refuses_a_set_the_committed_filters_would_empty() {
     let mut app = gated_app();
-    open_sources(&mut app); // types row
-    press(&mut app, KeyCode::Down); // languages row
-    press(&mut app, KeyCode::Right); // en -> de
+    open_sources(&mut app); // inside the types list
+    press(&mut app, KeyCode::Right); // languages list
+    press(&mut app, KeyCode::Down); // en -> de
     press(&mut app, KeyCode::Char(' ')); // only the german song survives
     press(&mut app, KeyCode::Esc); // commit and leave
     press(&mut app, KeyCode::Tab); // back onto the panel, set row
@@ -1417,10 +1423,11 @@ fn cycling_refuses_a_set_the_committed_filters_would_empty() {
 #[test]
 fn a_set_swap_prunes_the_chips_the_new_set_cannot_offer() {
     let mut app = gated_app();
-    open_sources(&mut app); // types row, cursor on `songs`
+    open_sources(&mut app); // inside the types list, cursor on `songs`
     press(&mut app, KeyCode::Char(' ')); // lit across the whole corpus
     assert_eq!(app.draft.sources.categories, ["songs"]);
-    for _ in 0..Draft::TYPES {
+    press(&mut app, KeyCode::Left); // out of the lists, onto the header
+    for _ in 0..Draft::FILTERS {
         press(&mut app, KeyCode::Up); // back onto the set row
     }
     press(&mut app, KeyCode::Right); // -> songs set: `songs` still exists there
@@ -1434,9 +1441,9 @@ fn a_set_swap_prunes_the_chips_the_new_set_cannot_offer() {
 }
 
 #[test]
-fn the_languages_row_offers_only_what_the_types_row_admits() {
+fn the_languages_list_offers_only_what_the_types_list_admits() {
     let mut app = mixed_app();
-    open_sources(&mut app); // types row: `songs` first
+    open_sources(&mut app); // inside the types list: `songs` first
     press(&mut app, KeyCode::Char(' ')); // songs on
     let chips = app.source_chips();
     assert_eq!(
@@ -1448,7 +1455,7 @@ fn the_languages_row_offers_only_what_the_types_row_admits() {
         vec![("en", 2), ("de", 1)],
         "only the songs' languages, counted over the songs"
     );
-    press(&mut app, KeyCode::Right); // the types row's second chip
+    press(&mut app, KeyCode::Down); // the types list's second value
     press(&mut app, KeyCode::Char(' ')); // songs + books = everything again
     let chips = app.source_chips();
     assert_eq!(
@@ -1644,7 +1651,7 @@ fn profile_named(name: &str) -> Profile {
 }
 
 #[test]
-fn the_filters_row_folds_the_chips_and_summarises_them() {
+fn the_filters_row_folds_the_lists_and_summarises_them() {
     let mut app = mixed_app();
     press(&mut app, KeyCode::Tab);
     for _ in 0..Draft::FILTERS {
@@ -1654,15 +1661,18 @@ fn the_filters_row_folds_the_chips_and_summarises_them() {
     assert!(!app.draft.filters_open, "collapsed on every visit");
     assert_eq!(app.draft.filters_summary(), "all texts");
     press(&mut app, KeyCode::Enter);
-    assert!(app.draft.filters_open, "enter opens the chip rows");
-    press(&mut app, KeyCode::Down); // onto types
-    press(&mut app, KeyCode::Char(' ')); // `songs` on
+    assert!(app.draft.filters_open, "enter opens the lists");
+    assert!(app.draft.filters_in, "and steps inside them");
+    press(&mut app, KeyCode::Char(' ')); // `songs` on, first type
     assert_eq!(app.draft.filters_summary(), "songs");
-    press(&mut app, KeyCode::Down); // onto languages
+    press(&mut app, KeyCode::Right); // cross to the languages
     press(&mut app, KeyCode::Char(' ')); // `en` on
     assert_eq!(app.draft.filters_summary(), "songs · en", "types first");
-    press(&mut app, KeyCode::Up); // languages → types
-    press(&mut app, KeyCode::Up); // types → the header
+    press(&mut app, KeyCode::Left); // languages → types
+    assert_eq!(app.draft.filters_col, FiltersCol::Types);
+    press(&mut app, KeyCode::Left); // types → the header
+    assert!(!app.draft.filters_in);
+    assert!(app.draft.filters_open, "stepping out keeps the fold");
     press(&mut app, KeyCode::Enter); // back on the header: closes
     assert!(!app.draft.filters_open);
     // Leaving and revisiting re-seeds the fold — the choices are kept,
@@ -1670,10 +1680,11 @@ fn the_filters_row_folds_the_chips_and_summarises_them() {
     press(&mut app, KeyCode::Esc); // apply and leave
     press(&mut app, KeyCode::Tab); // back onto the panel
     assert!(!app.draft.filters_open, "the fold is runtime-only");
+    assert!(!app.draft.filters_in, "and so is the step inside");
     assert_eq!(
         app.draft.filters_summary(),
         "songs · en",
-        "the chips rode in"
+        "the values rode in"
     );
 }
 
