@@ -43,32 +43,36 @@ Tab
 Sleep 0.8s
 Screenshot "target/screenshots/13-stats.png"
 
-# The highlighted (slowest) run's menu — two actions (plan
-# improved-statistics round 10): Go to Text, Run info.
+# The highlighted (slowest) run's menu — the six actions of the
+# 2026-12-21 review: View Run Info, Race Against, Focus Text, Focus
+# Slice, Go to Slice, Go to Text.
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/13-menu.png"
 
-# `j` Enter picks Run info (the second item) and catches it mid-keystroke:
-# the text colors in on the left, its speed chart and summary on the
-# right — the animated replay now shows what the run was, not just the
-# keys. It is its own page: the list does not stand behind it.
-Type "j"
-Sleep 0.2s
+# Enter picks the first item: the run's own info page. It opens on the
+# finished run — the text fully coloured, its speed chart filled (the
+# end screen's style) — and `space` rewinds and plays, so this shot
+# catches the run mid-keystroke: the played stretch lit in the accent
+# hue, the text colouring in behind the cursor. It is its own page: the
+# list does not stand behind it.
 Enter
-Sleep 1.4s
+Sleep 0.4s
+Type " "
+Sleep 0.9s
 Screenshot "target/screenshots/13-runinfo.png"
 
-# Esc pops the info page back onto its menu, Esc retires the menu. The
-# run keys `t`/`s` (round 12) cross to the Texts tab since plan
-# `texts-tab`: *Go to slice* opens the run's text as its own page —
-# the meta card above the preview, the node rows under the text row in
-# the sidebar — above a marker that keeps the way back to this list.
+# Esc pops the info page back onto its menu, Esc retires the menu. Then
+# `t` — the run key for *to text* — crosses to the Texts tab: the run's
+# text as its own page (the meta card above the preview, the node rows
+# under the text row in the sidebar), above a marker that keeps the way
+# back to this list. (`s` and `S` stay on Stats: they focus the sidebar
+# on the run's text and slice.)
 Escape
 Sleep 0.3s
 Escape
 Sleep 0.3s
-Type "s"
+Type "t"
 Sleep 0.5s
 Screenshot "target/screenshots/13-showtext.png"
 

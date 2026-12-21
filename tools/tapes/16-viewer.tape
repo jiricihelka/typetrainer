@@ -7,9 +7,9 @@
 # node rows in the sidebar, plain preview — and `v` cycles the four
 # map states over the preview: markings (a marker rule per node),
 # colours (the recursive palette: a hue per sibling, darker per nesting
-# level), and both. Then `s` *to slice* re-aims the same page at the
-# run's node: its row lights in the sidebar and the preview scrolls to
-# its first line. (The stats *View Text*/*View Slice* reader and the
+# level), and both. Then the run menu's *Go to Slice* re-aims the same
+# page at the run's node: its row lights in the sidebar and the preview
+# scrolls to its first line. (The reader inside the stats tab and the
 # row menus need Alt chords VHS cannot send — `TestBackend` tests
 # cover them.)
 #
@@ -95,15 +95,27 @@ Type "v"
 Sleep 0.5s
 Screenshot "target/screenshots/16-map.png"
 
-# `Tab` walks over to the stats list the jump came from (the pair
-# shares one stack, plan `texts-tab`), and `s` *to slice* re-aims the
-# page at the run's own node: its row lights in the sidebar and the
-# preview scrolls to its first line; one `v` walks the map on to plain
-# again, so the node is read in its text, named by the bar above the
-# lists.
+# `Tab` walks over to the stats list the jump came from (the pair shares
+# one stack, plan `texts-tab`); the run's menu answers `Enter`, four
+# steps down and `Enter` pick *Go to Slice* (the 2026-12-21 review moved
+# the crosslinks into the menu — `s` and `S` now stay on Stats and focus
+# the sidebar). The page re-opens on the run's own node: its row lights
+# in the sidebar and the preview scrolls to its first line; one `v`
+# walks the map on to plain again, so the node is read in its text,
+# named by the bar above the lists.
 Tab
 Sleep 0.3s
-Type "s"
+Enter
+Sleep 0.4s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.3s
+Enter
 Sleep 0.5s
 Type "v"
 Sleep 0.5s

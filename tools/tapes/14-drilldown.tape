@@ -6,8 +6,8 @@
 # kinds below `by type` two rows of their own. The tape opens the stats
 # tab on the Lang tab — its tabs set into the sidebar's top border, one
 # row per language, most-run first, no `all` row (round 10) — steps
-# into by type with `l`, menus the prose run (the two-item menu: Go to
-# Text, Replay), lets *Go to Text* cross to that text's page on the
+# into by type with `l`, menus the prose run (the six-item menu of the
+# 2026-12-21 review), lets *Go to Text* cross to that text's page on the
 # Texts tab (plan `texts-tab`), cycles the slice map over its preview,
 # and walks the escape stack back. The Alt chords that drive the
 # sidebar rows cannot be sent by VHS (see tools/README.md), so every
@@ -73,17 +73,29 @@ Sleep 0.4s
 Screenshot "target/screenshots/14-types.png"
 
 # Enter opens the highlighted run's menu — the one dialog that dims its
-# page, two items: Go to Text and Replay. The first kind scopes the
-# list, so its single timed run is what the menu offers.
+# page, the six actions of the 2026-12-21 review (View Run Info · Race
+# Against · Focus Text · Focus Slice · Go to Slice · Go to Text). The
+# first kind scopes the list, so its single timed run is what the menu
+# offers.
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/14-menu.png"
 
-# Enter = *Go to Text* (plan `texts-tab`): the page of the run's text
-# opens on the Texts tab — the corpus tree in its sidebar, the meta
+# Five steps down and Enter pick *Go to Text*: the page of the run's
+# text opens on the Texts tab — the corpus tree in its sidebar, the meta
 # card above the preview — while the stats menu waits below a marker,
 # `Esc`'s way back. `v` cycles the slice map over the preview: the
 # script's node rows gain a marking rule each.
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.3s
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/14-page.png"

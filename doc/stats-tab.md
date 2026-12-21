@@ -1,8 +1,11 @@
 # The stats tab — EWPM, the year, the sidebar tabs, and the run-info page
 
 `Tab` walks to it; `s` jumps here scoped to a row — the highlighted row
-on the Texts tab, the practiced text on a finished run's end screen
-(plan `improved-ui` M1). It reads the stored attempt log
+on the Texts tab (a *slice* row lands on its stats page with the slice
+focused, 2026-12-21 review), the practiced text on a finished run's end
+screen (plan `improved-ui` M1). The end-screen jump lands above a
+crosslink marker: one `esc` walks back to the graph it came from, the
+same one-press return the Texts tab gives its pages. It reads the stored attempt log
 live — every finished run appears on the next frame, nothing to refresh.
 Plan: `../agents/plans/improved-statistics.md`.
 
@@ -153,7 +156,7 @@ overlaps**: the run that starts mid-verse and drifts into the chorus
 stands on the verse row, on the chorus row, and on the text.
 `Alt+↑/↓` (or a click) moves between the entries and the view follows
 — select a slice and the chart and the run list show
-the runs that overlapped it. `v` on a slice row opens its reader,
+the runs that overlapped it. `Alt+→` on a slice row opens its reader,
 `Alt+Enter` floats its menu. Nothing is pushed when you move between
 entries, `esc` still pops the whole page at once.
 
@@ -171,19 +174,33 @@ is history's hand-made range.
 ## The run menu and the row menus
 
 `Enter` (or a click) on a run — anywhere on the stats lists — opens the
-run's menu (round 10: the one menu a run gets). The menu dims the page;
-the popup itself stays at full brightness against it:
+run's menu (round 10: the one menu a run gets; the item list is the
+2026-12-21 review's six). The menu dims the page; the popup itself stays
+at full brightness against it:
 
-- **Go to Text** — no view: the sidebar of the tab in view fills its
-  chain from the run's text id and highlights that text's own row, so
-  the chart, the list and the location all land on it.
-- **Run info** — see below; `esc` from the page returns to the menu.
+- **View Run Info** — see below; `esc` from the page returns to the menu.
+- **Race Against** — race the run; `r` on the list is the same door
+  ([Racing a run](#racing-a-run)).
+- **Focus Text** — `s`: the sidebar of the tab in view fills its chain
+  from the run's text id and highlights that text's own row, so the
+  chart, the list and the location all land on it. Staying *inside*
+  Stats is the point — the crosslink to the Texts tab is the *Go to*
+  item's job.
+- **Focus Slice** — `Shift+S`: the same descent, then the text's page
+  opens with the run's own slice row focused.
+- **Go to Slice** — cross to the Texts tab, the run's slice node
+  highlighted on its page; `esc` walks back.
+- **Go to Text** — cross to the Texts tab on the run's text; `esc`
+  walks back.
 
 `Alt+Enter` opens the *menu of the highlighted sidebar row* instead:
-**Open** for a kind or language row; **View Text** and **Open** for a
-text row; **View Slice** for a slice row. *View* items open the plain
-reader: the text wrapped to the panel, a slice's practiced range in
-reading ink and the rest dimmed; `↑/↓` and the wheel scroll it. Over a
+**Open** for a kind or language row; **Open** and **Go to Text** for a
+text row; **Open**, **Go to Slice** and **Go to Text** for a slice row
+(2026-12-21: the old *View Text* / *View Slice* items retired — run
+info and the Texts tab carry their jobs). *Open* is what the row's own
+open keys do: a text row opens its page; a slice row opens its plain
+reader — the text wrapped to the panel, the practiced range in reading
+ink and the rest dimmed; `↑/↓` and the wheel scroll it. Over a
 text with a named tree, `v` cycles the **slice map** through four
 states — off, **marks** (a `──── Verse 1 ────` rule before every node,
 children indented under their parent), **colours** (every node's text
@@ -191,8 +208,8 @@ in its own hue: top-level siblings walk a colour ring, and each node's
 children split their parent's hue into a lighter, cooler and a darker,
 warmer variant — a subtree reads as one family inside its parent's
 colour, so the tree itself reads from the colours and the viewed slice
-reads **bold**), and **both**. *View Slice* opens on *both* — the slice seen
-in its tree; *View Text* opens plain. Under
+reads **bold**), and **both**. Opening a slice row opens on *both* —
+the slice seen in its tree. Under
 the title, a metadata line names what the text carries — author, year,
 licence, kind, `#tags` — skipping whatever the entry lacks. A text that
 left the corpus says so.
@@ -200,40 +217,47 @@ left the corpus says so.
 ## Selection hotkeys and the footer
 
 The menus' actions answer plain keys right on the lists (round 12,
-owner: "Add hotkeys in the statistics menu"), so opening a menu is
-optional:
+owner: "Add hotkeys in the statistics menu"; re-aimed by the
+2026-12-21 review, which dropped `v` — run info and the *Go to* jumps
+carry its jobs), so opening a menu is optional:
 
-- `v` — the plain reader for the **selected sidebar row**: the whole
-  text or the slice, whatever the row is; a facet row or `all runs`
-  answers with nothing.
 - `w` — the **selected run**'s info page.
 - `r` — **race the selected run** (plan `improved-ui` M4); see below.
-- `t` — jump to the selected run's text (the menu's *Go to Text*).
-- `s` — jump to the selected run's slice: its page opens with the run's
-  slice row selected; `v` reads it.
+- `t` — cross to the Texts tab: over a highlighted **slice** row of a
+  text page its own node opens there; otherwise the selected run's
+  text does.
+- `s` — **focus the selected run's text** in the sidebar, staying on
+  Stats (the menu's *Focus Text*).
+- `Shift+S` — the same for the run's **slice** (the menu's *Focus
+  Slice*).
 
 The footer names **only the hotkeys that work with the current
-selection**: `v` appears only over a readable row, the run keys only
-while the list holds a run — and the help tab keeps the keys to one
-line: `enter — menu · alt — sidebar`. The old `o` (open row) is gone —
-`Alt+→` and these hotkeys carry its jobs; round 14 gave `o` a new one,
-cycling the row order ([Row order](#row-order)).
+selection**: the run keys appear only while the list holds a run — and
+the help tab keeps the keys to one line:
+`runs: w info · r race · t to text · s focus text · S focus slice`. The
+old `o` (open row) is gone — `Alt+→` and these hotkeys carry its jobs;
+round 14 gave `o` a new one, cycling the row order ([Row order](#row-order)).
 
 ## The run-info page
 
-The run opens as a page of its own (plan `improved-ui` M2): the practiced
-slice on the left with the keystrokes unrolling over it in the recorded
+The run opens as a page of its own (plan `improved-ui` M2), **finished
+and paused** (2026-12-21 review): the practiced slice fills two fifths
+of the width, fully coloured — nothing is greyed out before you press
+anything. `space` sets the keystrokes unrolling over it in the recorded
 timing — green hits, the pressed glyph at each miss (a `×` block where a
 wrong *space* was), the cursor marching through exactly as your hands
-did. On the right, its **speed chart** — the recorded keystrokes through
-the practice chart's own 5-second average, the whole trace quiet, the
-**played stretch lit in the accent hue with a dot at the clock** so the
-graph animates with the text — and under it the run **told in five
-numbers**: words, chars, time, incorrect keystrokes and accuracy. A run
+did. The right three fifths hold its **speed chart**, drawn like the end
+screen's: the **whole trace filled** under
+the practice chart's own 5-second average; once a replay starts, the
+played stretch lights in the accent hue with a dot at the clock. Under
+it the run is **told in five numbers** — words, chars, time, incorrect
+keystrokes and accuracy. A run
 recorded before keystrokes were kept charts no trace but still keeps
 its summary; a text that left the corpus says which.
 
-- `space` plays or pauses; at the end it restarts.
+- `space` plays or pauses; from the finished state the first press
+  rewinds to the start and plays, so watching always begins at the first
+  keystroke.
 - `-` / `+` step the rate: `0.5× · 1× · 2× · 4× · 8×`.
 - `end` jumps to the finished run; `esc` closes back onto the menu.
 
@@ -273,7 +297,14 @@ The text reads the race off its own colours:
 
 The headline says `Race · <title>`, and the quick menu swaps the
 recommender's `n`/`p` walk for `b` — back to the stats list the race
-came from, which the enter-after-graph also takes you to. A finished
-race records an ordinary attempt, so it heads that list like any other
-run; a quit one records nothing. A run whose text left the corpus
-refuses with a footer note.
+came from, which the enter-after-graph also takes you to. The return
+lands on the **same place, not the same index** (2026-12-21 review):
+the finished race added a run to the log, so a list ordered by run
+count may have shuffled beneath the cursor — every chain level is
+re-pointed at the row its remembered name still names, a page re-focuses
+the raced slice, and the run list lands back on the run you raced. The
+**escape stack persists** with it: the breadcrumb trail walked before
+the race is restored whole, and `esc` steps back through it exactly as
+it did before the race set off. A finished race records an ordinary
+attempt, so it heads that list like any other run; a quit one records
+nothing. A run whose text left the corpus refuses with a footer note.

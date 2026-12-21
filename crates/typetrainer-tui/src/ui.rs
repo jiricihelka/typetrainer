@@ -249,23 +249,18 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
         // its root lists under it (plan `texts-tab`).
         Some(Layer::Text { .. } | Layer::TextsPage { .. } | Layer::Link { .. }) | None => {
             // Round 12 (owner: "In the bottom bar show always only
-            // hotkeys that work with the current selection"): the
-            // selection keys appear only where they act — `v` over a
-            // readable sidebar row, the run keys over a run — and
-            // nothing else sits there.
-            match app
-                .selector_rows()
-                .get(app.selector_selected())
-                .map(|(row, _)| row)
-            {
-                Some(SelectorRow::Text(_)) => hint("v", "view text"),
-                Some(SelectorRow::Slice(..)) => hint("v", "view slice"),
-                _ => {}
-            }
+            // hotkeys that work with the current selection"); the 2026-12-21
+            // review dropped `v` and re-aimed `s`/`S` at the sidebar:
+            // the run keys appear only over a run. `t` follows the
+            // sidebar's highlighted slice.
             if !app.stats_runs().is_empty() {
+                let over_slice = app
+                    .stats_page()
+                    .is_some_and(|(id, entry)| app.text_slice(id, entry).is_some());
                 hint("w", "run info");
-                hint("t", "to text");
-                hint("s", "to slice");
+                hint("t", if over_slice { "to slice" } else { "to text" });
+                hint("s", "focus text");
+                hint("S", "focus slice");
                 hint("r", "race it");
             }
         }
@@ -972,10 +967,10 @@ fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 55 rows: 53 content lines since the race colour note joined the
-    // manual (plan `improved-ui` M4), plus the border. Smaller terminals
-    // get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 55, area));
+    // 56 rows: 54 content lines since the run-keys note joined the
+    // manual (plan `improved-ui` review, 2026-12-21), plus the border.
+    // Smaller terminals get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 56, area));
 }
 
 /// The Practice tab's `Esc` menu (plan `improved-config` M3): what the
@@ -1398,7 +1393,18 @@ fn practice_panel(
         .saturating_sub(inner_h / 2)
         .min(lines.len().saturating_sub(inner_h));
     let visible: Vec<Line<'static>> = lines.into_iter().skip(first).take(inner_h).collect();
-    Paragraph::new(visible).block(panel(app).title(" practice "))
+    // A mistake shouts (owner review 2026-12-21): while any typed cell
+    // behind the cursor is still wrong, the panel's whole border wears
+    // the error hue — it cannot be missed the way a single red glyph
+    // could. Correcting the key (or deleting it) drops the border back.
+    let block = if app.session.first_mistake().is_some() {
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(app.theme.error())
+    } else {
+        panel(app)
+    };
+    Paragraph::new(visible).block(block.title(" practice "))
 }
 
 /// Draw the run's WPM as a braille chart: 5 s sliding average drawn as an
@@ -2127,16 +2133,25 @@ fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         // more than its title once the stats page is gone behind it.
         Span::styled(
             format!(
-                " · {} · {} · {} / {} · {rate}×{} ",
+                " · {} · {} ",
                 short_lang(series::language_of(&replay.text_id)),
-                series::category_of(&replay.text_id),
-                crate::stamp::clock(replay.at()),
-                crate::stamp::clock(replay.duration()),
-                if replay.playing { "" } else { " · paused" }
+                series::category_of(&replay.text_id)
             ),
             th.muted(),
         ),
     ]);
+    // The clock and the rate ride the panel's **bottom** border: the
+    // text column is two fifths of the page (2026-12-21 review), too
+    // narrow on a small terminal for the whole line to fit in the title.
+    let clockline = Line::from(vec![Span::styled(
+        format!(
+            " {} / {} · {rate}×{} ",
+            crate::stamp::clock(replay.at()),
+            crate::stamp::clock(replay.duration()),
+            if replay.playing { "" } else { " · paused" }
+        ),
+        th.muted(),
+    )]);
     let Some(text) = &replay.text else {
         let note = Paragraph::new(Line::from(Span::styled(
             format!(
@@ -2147,14 +2162,18 @@ fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
             th.warn(),
         )))
         .wrap(Wrap { trim: false });
-        frame.render_widget(note.block(panel(app).title(title)), area);
+        frame.render_widget(
+            note.block(panel(app).title(title).title_bottom(clockline)),
+            area,
+        );
         return;
     };
-    // Text left, chart and summary right (plan `improved-ui` M2); a
-    // terminal too narrow to hold both keeps the text whole — the side
-    // column is what steps aside, every panel guarding its own floor.
+    // Text left, chart and summary right (plan `improved-ui` M2, two
+    // fifths to the text since the 2026-12-21 review); a terminal too
+    // narrow to hold both keeps the text whole — the side column is
+    // what steps aside, every panel guarding its own floor.
     let [text_area, side] =
-        Layout::horizontal([Constraint::Percentage(58), Constraint::Min(30)]).areas(area);
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Min(30)]).areas(area);
     let width = usize::from(text_area.width.saturating_sub(2)).max(1);
     let (lines, cursor_row) = replay_lines(text, &replay.played(), replay.cursor(), width, th);
     let visible = usize::from(text_area.height.saturating_sub(2)).max(1);
@@ -2164,7 +2183,7 @@ fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     });
     let body = Paragraph::new(lines)
         .scroll((u16::try_from(first).unwrap_or(0), 0))
-        .block(panel(app).title(title));
+        .block(panel(app).title(title).title_bottom(clockline));
     frame.render_widget(body, text_area);
     if side.width < 20 {
         return;
@@ -2176,10 +2195,11 @@ fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
 }
 
 /// The run's speed chart: its recorded keystrokes through the practice
-/// chart's 5 s sliding average, the whole trace quiet and the **played
-/// stretch in the accent hue with a dot at the cursor** — the chart
-/// animates with the replay (plan `improved-ui` M2). A run recorded
-/// before keystrokes were kept says so instead of charting nothing.
+/// chart's 5 s sliding average, drawn **filled** like the end screen's
+/// graph (owner review 2026-12-21) — the whole trace stands from the
+/// first frame, and while the page replays, the played stretch lights
+/// in the average hue with a dot at the clock. A run recorded before
+/// keystrokes were kept says so instead of charting nothing.
 fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let th = &app.theme;
     let dur = replay.duration().max(replay.attempt.dur_s);
@@ -2207,25 +2227,36 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     }
     let y_max = (points.iter().map(|&(_, w)| w).fold(0.0, f64::max) * 1.1).max(10.0);
     let dim = th.muted();
-    let datasets = vec![
+    // The end screen's shape (practice chart's own recipe): one filled
+    // `Area` over the whole trace, so the page opens on the finished
+    // graph. The replay overlays the played stretch — the line plus a
+    // dot at the clock — only once it has begun.
+    let mut datasets = vec![
         Dataset::default()
             .marker(Marker::Braille)
-            .graph_type(GraphType::Line)
+            .graph_type(GraphType::Area)
+            .fill_to_y(0.0)
             .style(th.chart_speed())
             .data(&points),
-        Dataset::default()
-            .marker(Marker::Braille)
-            .graph_type(GraphType::Line)
-            .style(th.chart_avg())
-            .data(&played),
+    ];
+    if now > 0.0 {
+        datasets.push(
+            Dataset::default()
+                .marker(Marker::Braille)
+                .graph_type(GraphType::Line)
+                .style(th.chart_avg())
+                .data(&played),
+        );
         // `Scatter` draws each point on its own: one point, one dot
         // marking where the replay stands.
-        Dataset::default()
-            .marker(Marker::Braille)
-            .graph_type(GraphType::Scatter)
-            .style(th.chart_avg().add_modifier(Modifier::BOLD))
-            .data(&cursor),
-    ];
+        datasets.push(
+            Dataset::default()
+                .marker(Marker::Braille)
+                .graph_type(GraphType::Scatter)
+                .style(th.chart_avg().add_modifier(Modifier::BOLD))
+                .data(&cursor),
+        );
+    }
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
             Span::raw(" speed "),
@@ -3611,12 +3642,13 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         // just write enter - menu, alt - sidebar"): the keys are the
         // footer's job now — it names only what works.
         note("enter — menu · alt — sidebar"),
+        note("runs: w info · r race · t to text · s focus text · S focus slice"),
         note("viewer: v — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
         head("texts tab"),
         note("the corpus as a tree · a selected text previews · enter opens"),
         note("alt — tree · arrows scroll · v slice map · s stats of the row"),
-        note("r on the text row picks a slice range · on a slice row it runs"),
+        note("r runs the row — a slice with subslices picks a range first"),
         note("stats' go to text / go to slice land here · esc goes back"),
         Line::from(""),
         head("adding texts"),

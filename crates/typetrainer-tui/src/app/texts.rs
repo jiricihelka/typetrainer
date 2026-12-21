@@ -11,6 +11,7 @@ use typetrainer_stats::series;
 
 use super::{
     App, ChainNav, Layer, Overlay, RunOrigin, Screen, SidebarTab, SliceMap, StatsScope, node_depth,
+    node_has_subs,
 };
 use crate::ui::short::{kind_name, lang_name};
 
@@ -192,6 +193,17 @@ impl App {
         self.stats_selected = 0;
         self.stats_type = chain;
         self.goto(Screen::Stats);
+        // A slice row lands **on its stats page** with that slice's row
+        // focused (owner review 2026-12-21): the page carries the
+        // slice's partial numbers, and its run list is the slice's.
+        if let TextsRow::Slice(start, len) = row {
+            let id = match self.texts_page() {
+                Some((id, _)) => id.clone(),
+                None => return,
+            };
+            let entry = self.page_entry_for(&id, (*start, *len));
+            self.nav.push(Layer::Text { id, entry });
+        }
     }
 
     /// The footer's refusal of a jump onto a row the log has no runs
@@ -864,8 +876,11 @@ impl App {
 
     /// `r` on the text page (plan `improved-ui` M3): a slice row starts
     /// that slice at once, the text row opens the range picker over the
-    /// nodes. Anywhere else — the explorer, a directory — nothing can
-    /// be practised here.
+    /// nodes. A slice **with subslices** opens that same picker too,
+    /// its cursor standing on the slice's own row (owner review
+    /// 2026-12-21) — plain `enter` still runs the whole slice, while
+    /// the endpoints now reach any of its parts. Anywhere else — the
+    /// explorer, a directory — nothing can be practised here.
     fn texts_practice(&mut self) {
         let Some((id, entry)) = self.texts_page().map(|(id, entry)| (id.clone(), entry)) else {
             return;
@@ -875,6 +890,18 @@ impl App {
             .get(entry)
             .map(|(row, _)| row.clone())
         {
+            Some(TextsRow::Slice(s, l)) if self.slice_has_subs(&id, s, l) => {
+                let start = self
+                    .range_pick_rows(&id)
+                    .iter()
+                    .position(|r| r.start == s && r.len == l)
+                    .unwrap_or(0);
+                self.overlay = Overlay::RangePick {
+                    id,
+                    start,
+                    end: start,
+                };
+            }
             Some(TextsRow::Slice(s, l)) => self.start_pick_run(&id, s, s + l),
             Some(TextsRow::Text(_)) if entry == 0 => {
                 self.overlay = Overlay::RangePick {
@@ -885,6 +912,14 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Whether the slice node `(start, len)` has subslices of its own —
+    /// the question that decides whether `r` runs it outright or offers
+    /// the picker (owner review 2026-12-21).
+    fn slice_has_subs(&self, id: &str, start: usize, len: usize) -> bool {
+        self.tree_of(id)
+            .is_some_and(|tree| node_has_subs(tree, start, len))
     }
 
     /// The picker's keys (plan `improved-ui` M3): `↑↓` move the start
@@ -945,6 +980,7 @@ impl App {
         self.run_origin = RunOrigin::Pick;
         self.restart_trial();
         self.overlay = Overlay::None;
+        self.run_nav_return = self.nav.clone();
         self.goto(Screen::Practice);
     }
 }

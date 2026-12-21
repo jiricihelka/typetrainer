@@ -55,8 +55,8 @@ Sleep 0.5s
 Screenshot "target/screenshots/20-run.png"
 
 # The quick menu of a picked run: `b` where `n`/`p` were. `b` quits the
-# run — nothing was typed, nothing is recorded — and lands on the text's
-# page the pick came from.
+# run — nothing was typed, nothing is recorded — and lands back on the
+# page the pick stood on, the cursor still on the row `r` was pressed.
 Escape
 Sleep 0.4s
 Screenshot "target/screenshots/20-quick.png"
@@ -64,11 +64,12 @@ Type "b"
 Sleep 0.5s
 Screenshot "target/screenshots/20-back.png"
 
-# The crosslink `b` landed on escapes as a unit onto practice; one more
-# Esc opens the quick menu again and `q` quits from it.
+# The trail `b` put back is the browsing the pick interrupted (owner
+# review 2026-12-21: the escape stack persists), not a crosslink — one
+# Esc pops the page alone, back onto the directory it opened from, and
+# `q` quits from the tab.
 Escape
 Sleep 0.3s
-Escape
-Sleep 0.3s
+Screenshot "target/screenshots/20-escape.png"
 Type "q"
 Sleep 0.4s

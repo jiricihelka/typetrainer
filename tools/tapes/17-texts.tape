@@ -93,18 +93,32 @@ Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-both.png"
 
-# The crosslink: `Tab` to the stats list, and `s` on the stored run
-# *goes to slice* across tabs — the page of Fat Dracula opens with the
-# run's own node row lit and its first line scrolled up, the escape
-# strip holding the marker that leads back to this list. The slice map
-# of the text just read rides over too: it is a viewing mode, kept
-# across entries (the owner's review), so here it opens in `both`.
+# The crosslink: `Tab` to the stats list, `Enter` menus the stored run,
+# four steps down and `Enter` pick *Go to Slice* (the 2026-12-21
+# review's menu, which took the crosslinks off the plain keys) — the
+# page of Fat Dracula opens with the run's own node row lit and its
+# first line scrolled up, the escape strip holding the marker that leads
+# back to this list. The slice map of the text just read rides over too:
+# it is a viewing mode, kept across entries (the owner's review), so
+# here it opens in `both`.
 Tab
 Sleep 0.3s
-Type "s"
+Enter
+Sleep 0.4s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.3s
+Enter
 Sleep 0.6s
 Screenshot "target/screenshots/17-crosslink.png"
 
+Escape
+Sleep 0.3s
 Escape
 Sleep 0.3s
 Type "q"

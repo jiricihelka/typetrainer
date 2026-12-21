@@ -19,6 +19,7 @@ range; and a race mode that types against a saved run.
 | M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | done |
 | M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | done |
 | M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | done |
+| R2 | Owner review round (2026-12-21, eight items — see *Review round* below) | done |
 
 ## Context
 
@@ -175,6 +176,50 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   > gap (yellow) > plain typed styles; a nearby recorded cursor merges
   with the hands. The inks are theme tokens `race_ahead`/`race_ghost`.
 
+## Review round (2026-12-21)
+
+The owner reviewed the finished M1–M4 build and asked for eight
+interaction/rendering changes; all landed on this branch:
+
+1. **Results `s` returns.** The end-screen `s` now pushes its `Layer::Link`
+   above the landed scope, so one `Esc` on Stats walks back to the graph —
+   the same return the text-page jump always had. The strip names it
+   *back to practice*.
+2. **`v` retired from Stats.** The *View Text*/*View Slice* row-menu items
+   and the `v` hotkey are gone — run info and the *Go to* jumps replace
+   them. The slice reader still opens through *Open* (menu item 0),
+   `Enter`/`Alt+→` on the page's slice row, and stays a `Layer::Viewer`.
+3. **Run info re-shaped.** Opens **finished and paused** — nothing is
+   greyed before the first `space`, which rewinds and plays. The chart is
+   the end-screen style: the full-area filled curve always, with the
+   played line + cursor dot overlaid only while `now > 0`. Split is
+   2/5 text · 3/5 graphs; the clock/rate/`paused` line rides the text
+   panel's **bottom** border (the 2/5 column clips it out of a title).
+   `b`/enter-after-graph return to the *place*, not the index (item 8's
+   snapshot below).
+4. **Focus keys.** `t` over a highlighted slice row crosses to that node;
+   `s` on a Texts slice row lands on its stats page with the node row
+   focused; on a record `s` = *Focus Text* (descend the chain, no layer)
+   and `S` = *Focus Slice* (chain + the text's page on the run's row).
+   Landing by identity needed `App::page_entry_for`/`text_slice` — page
+   `entry` counts the text row, `page_rows()` does not, and five sites
+   indexed one row off.
+5. **Menus.** The selector-row menus gained *Go to Text* (Text rows) and
+   *Go to Slice* (slice rows); the run menu is the owner's six items in
+   order: View Run Info · Race Against · Focus Text · Focus Slice · Go to
+   Slice · Go to Text (`RUN_MENU_ITEMS`).
+6. **Red border.** The practice panel's whole border wears `theme.error()`
+   while the session holds a mistake (`first_mistake`), dimming back once
+   the wrong keystroke is deleted.
+7. **`r` on a slice with subslices** opens the range picker with both
+   cursors on the slice's own row (`node_has_subs`/`slice_has_subs`);
+   a plain slice still starts at once.
+8. **Escape stack persists.** `run_nav_return: Vec<Layer>` snapshots the
+   browsing stack when a pick (`start_pick_run`) or race
+   (`race_selected_run`) leaves it; `back_to_origin` restores it whole —
+   a race re-lands on the raced run's row (re-marked by identity),
+   a pick onto the exact page it stood on.
+
 ## Steps
 
 Each milestone ends green on: `cargo fmt --all --check`, clippy
@@ -199,6 +244,8 @@ commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
   attempt (ahead/behind/cursor); race start from Stats, finish saves an
   ordinary attempt; race PNGs.
 - [x] Backlog + index updates; leave the branch for owner review.
+- [x] R2: review round (eight items above) — tests for each, docs and
+  tapes re-aimed, PNGs re-rendered, gate green.
 
 ## Notes / open questions
 

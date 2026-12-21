@@ -89,13 +89,14 @@ Sleep 0.8s
 # The run list is newest first: `Down` (a plain arrow moves the run
 # list; the sidebar rows would need an Alt chord, which no tape can
 # send) selects the FIRST session's run — the whole run that is exactly
-# the `Verse 1` node. `s` = *to slice*: the text's page opens with that
-# node's row in focus, so the chart, the EWPM and the runs table all
-# speak of verse 1 — and the timed run's wpm cell there is its in-slice
-# part only, a different number than the same run's own full pace.
+# the `Verse 1` node. `S` = *focus slice* (the 2026-12-21 review): the
+# text's stats page opens with that node's row in focus, so the chart,
+# the EWPM and the runs table all speak of verse 1 — and the timed run's
+# wpm cell there is its in-slice part only, a different number than the
+# same run's own full pace.
 Down
 Sleep 0.4s
-Type "s"
+Type "S"
 Sleep 0.4s
 Screenshot "target/screenshots/15-partial.png"
 

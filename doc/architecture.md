@@ -85,7 +85,9 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     `all runs` entry holding the whole log (`StatsScope`, round 11 —
     the Alt chords never hop between the tabs). The event loop feeds the
     replay a frame-derived `dt`;
-    leaving the tab drops the whole stack.
+    leaving the tab drops the whole stack — a hand-picked run or a race
+    keeps a snapshot of it, and the return from the run puts the trail
+    back whole (owner review 2026-12-21).
   - `ui` — stateless draw: a tab bar (active tab bold in the accent,
     no glyph), rounded panels with a stats row (dim labels, bold values) and a
     `Gauge` progress bar, and one footer on every tab — key caps
@@ -130,7 +132,7 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     never moves), the scoped run table (full-width text
     column, per-identifier tints, `wpm`/`acc` graded red▸green across the
     whole scope, aliased short names for
-    languages and kinds outgrowing their columns), the two-item run menu
+    languages and kinds outgrowing their columns), the six-item run menu
     and the sidebar row menus (`Alt+Enter`) — the run menu the one
     dialog that dims its page — and the run-info /
     plain-text viewers, each filling the whole headline-to-navbar
@@ -223,17 +225,24 @@ Plain letters belong to **typing**, so commands never bind letters while
 typing. The typing screen is deliberately minimal — `type` practice ·
 `bksp` deletes the last keystroke (crossing a space unseals the word before
 it) · `Tab`/`Shift-Tab` walk the tab bar — the only way between tabs ·
-`Esc` → **quick menu** over the run. `enter` is a
+`Esc` → **quick menu** over the run. While any typed cell behind the
+cursor is still wrong the practice panel's **whole border burns red**
+(owner review 2026-12-21) — correcting or deleting the key dims it
+again. `enter` is a
 whitespace keystroke like space: it writes a line break while a run is live.
 `Ctrl-D` ends a *time trial* — but only a clean one. The quick menu (the
 clock pauses with it) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart — these
 keep the menu open; `esc`/`enter` close it. A run picked by hand
 (plan `improved-ui` M3) trades the walk pair for **`b`** — quit it and
-land on its text's page — and its end screen answers `enter` the same
+land back on the page it was started from — and its end screen answers
+`enter` the same
 way; a **race** against a stored run, started with `r` on a stats row
 (plan `improved-ui` M4), trades it the same way but lands back on the
-stats list. `f` lands on the **Recommender**
+stats list. Both returns **re-aim by identity and restore the escape
+stack** (owner review 2026-12-21): the breadcrumb trail as it stood when
+the run set off is put back, and the fresh attempt's re-sorting cannot
+strand the cursor on the wrong row. `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel
@@ -257,26 +266,34 @@ the panel border switch
 Alt chords navigate — **never switching tabs** (round 11): `Alt+↑/↓`
 moves the row, `Alt+→` descends the tab's own language ▸ kind ▸ text
 (or kind ▸ language ▸ text) chain — a text opens its page, a slice
-opens the view —, `Alt+Enter` menus the highlighted row (open · view
-text · view slice), `Alt+←` steps one place back and at the root steps
+opens the view —, `Alt+Enter` menus the highlighted row (open; a text
+adds *Go to Text*, a slice *Go to Slice* · *Go to Text*), `Alt+←` steps
+one place back and at the root steps
 *out* to the single `all runs` entry, `↑/↓` runs · `enter` menus a run
-— Go to Text · Run info —; the selection hotkeys act without a menu
-(round 12): `v` reads the selected sidebar text or slice, `w` opens the
-selected run's info page, `r` races it (plan `improved-ui` M4), `t` and
-`s` jump to its text · its slice row; the
+— View Run Info · Race Against · Focus Text · Focus Slice · Go to Slice
+· Go to Text —; the selection hotkeys act without a menu
+(round 12, re-aimed by the 2026-12-21 review): `w` opens the
+selected run's info page, `r` races it (plan `improved-ui` M4), `t`
+crosses to the highlighted slice's node — else the selected run's text
+— on the Texts tab, and `s` · `S` focus the sidebar on the selected
+run's text · slice, staying on Stats; the
 footer shows only the hotkeys the current selection answers to;
 `o`/`O` cycles the row order — runs · name · recent (round 14, run
 count first by default), the current one named on the sidebar's bottom
 border; the navigation bar carries `Statistics` and the descended
 facets only — no tab names;
-`space` play/pause, `-`/`+` speed on the run-info page; clicks and the wheel
+`space` play/pause (opening finished, the first press rewinds and plays),
+`-`/`+` speed on the run-info page; clicks and the wheel
 work here only · `esc` pops one layer, at the root steps out to
 `all runs`, then `esc` is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
-manual, the stats keys there one line: `enter — menu · alt — sidebar`.
+manual, the stats keys there two lines: `enter — menu · alt — sidebar`
+and `runs: w info · r race · t to text · s focus text · S focus slice`.
 `Ctrl-C` always quits; on the end screen `enter` starts the next text,
 `t` opens that text on the Texts tab and `s` scopes the stats tab
-to it (plan `improved-ui` M1). Nothing is silently refused while a run
+to it — each lands above a crosslink marker, so `esc` walks back to the
+graph (plan `improved-ui` M1, one-press return from the 2026-12-21
+review). Nothing is silently refused while a run
 is live, and a run ends only
 when its text is typed **and** correct — the footer then counts what is left
 to fix. One whitespace keystroke writes a whole whitespace run (paragraph

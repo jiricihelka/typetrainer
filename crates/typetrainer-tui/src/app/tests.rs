@@ -1982,22 +1982,26 @@ fn replay_unrolls_the_recording_and_a_later_hit_fixes_an_earlier_miss() {
     press(&mut app, KeyCode::Tab); // …texts…
     press(&mut app, KeyCode::Tab); // …stats (M6 retired the `s` crosslink)
     press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let replay = replay_of(&app)
         .cloned()
-        .expect("enter opens the menu, its second item runs replay");
+        .expect("enter opens the menu, its first item opens the run info");
     assert_eq!(replay.text.as_deref(), Some("hello world"));
-    assert!(
-        replay.playing,
-        "a replay starts rolling the moment it opens"
+    // The page opens **finished and paused** (2026-12-21 review): the
+    // clock at the last keystroke, the recording painted, no cursor
+    // waiting over greyed text.
+    assert!(!replay.playing, "the page opens on the finished run");
+    assert_eq!(replay.at(), 3.0, "the clock stands at the last keystroke");
+    assert_eq!(
+        &replay.played()[..3],
+        [Played::Right, Played::Right, Played::Right],
+        "the finished page already wears the last fix at every key"
     );
-    assert!(
-        replay.played().iter().all(|cell| *cell == Played::Pending),
-        "nothing is typed before the clock moves"
-    );
-    assert_eq!(replay.cursor(), Some(0));
+    assert_eq!(replay.cursor(), None);
 
+    // The first `space` rewinds and plays; the clock then unrolls the
+    // recording exactly as it used to from the moment it opened.
+    press(&mut app, KeyCode::Char(' '));
     app.on_replay_tick(0.5);
     let replay = replay_of(&app).cloned().expect("still open");
     assert_eq!(replay.played()[0], Played::Right, "the 'h' is down");
@@ -2073,11 +2077,10 @@ fn enter_menus_the_run_replays_it_and_esc_walks_the_stack_back() {
         matches!(app.top_layer(), Some(Layer::Menu { .. })),
         "enter on a run opens its menu, not the replay"
     );
-    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let replay = replay_of(&app)
         .cloned()
-        .expect("the menu's second item replays");
+        .expect("the menu's first item opens the run info");
     assert_eq!(replay.text_id, "songs/pl/oberek", "the newest run");
     assert_eq!(
         replay.text, None,
@@ -2128,11 +2131,11 @@ fn a_click_selects_a_language_and_replays_a_run_and_the_wheel_scrolls() {
         app.stats_selected, 0,
         "the clicked row is the highlighted one — the en scope lists only it"
     );
-    app.on_hit(Hit::MenuItem(1));
+    app.on_hit(Hit::MenuItem(0));
     let replay = replay_of(&app).cloned().expect("a menued run plays");
     assert_eq!(
         replay.text_id, "books/en/one",
-        "the menu's second item is Replay"
+        "the menu's first item opens the run info"
     );
     app.on_hit(Hit::Selector(2));
     assert!(
@@ -2316,24 +2319,20 @@ fn the_alt_arrows_walk_the_chain_and_plain_arrows_hop_tabs() {
 }
 
 #[test]
-fn the_selection_hotkeys_read_replay_jump_and_slice() {
-    // Owner, 2026-12-19 (round 12): "v - opens the view text/slice view
-    // of the item selected on the left bar, if text/slice is not
-    // selected, does nothing. w - starts the replay of the selected
-    // row. t - jumps to the text of the selected row. s - jumps to the
-    // slice of the selected row."
+fn the_selection_hotkeys_open_info_jump_and_focus_the_sidebar() {
+    // Owner, 2026-12-19 (round 12) added the hotkeys; the 2026-12-21
+    // review re-aimed them: `v` is gone, `s`/`S` **focus** the sidebar
+    // on the run's text · slice instead of jumping away.
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.attempts
         .push(stored_attempt("songs/en/love", 6_000, 30.0, Vec::new()));
     app.screen = Screen::Stats;
-    press(&mut app, KeyCode::Char('v'));
-    assert!(app.nav.is_empty(), "a language row is not readable");
     press(&mut app, KeyCode::Char('w'));
     assert!(
         matches!(app.top_layer(), Some(Layer::Replay(_))),
-        "w replays the selected run"
+        "w opens the selected run's info"
     );
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "esc pops the replay back");
@@ -2356,10 +2355,19 @@ fn the_selection_hotkeys_read_replay_jump_and_slice() {
         "the stats stack under the jump is as it was"
     );
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(app.screen, Screen::Texts, "s jumps to texts too");
+    assert_eq!(app.screen, Screen::Stats, "focus text stays on Stats");
+    assert!(app.nav.is_empty(), "focusing pushes no layer");
+    assert_eq!(
+        scope_of(&app),
+        "love",
+        "the chain has descended onto the run's text row"
+    );
+    press(&mut app, KeyCode::Char('S'));
     assert!(
-        matches!(app.top_layer(), Some(Layer::TextsPage { entry, .. }) if *entry == 0),
-        "the run's range names no node of a tree-less text, so the page rests on row 0"
+        matches!(app.top_layer(), Some(Layer::Text { id, entry })
+            if id == "songs/en/love" && *entry == 1),
+        "focus slice opens the text's page on the run's own slice row — \
+         a tree-less page lists its practiced slices under the text row"
     );
 }
 
@@ -2505,18 +2513,21 @@ fn the_alt_enter_menu_opens_sidebar_rows() {
             Some(Layer::Menu { target: MenuTarget::Selector(SelectorRow::Text(id)), .. })
                 if id == "songs/en/love"
         ),
-        "a text row's menu offers View Text first"
+        "a text row's menu offers Open first"
     );
     press(&mut app, KeyCode::Enter);
     assert!(
         matches!(
             app.top_layer(),
-            Some(Layer::Viewer { text_id, slice: None, .. }) if text_id == "songs/en/love"
+            Some(Layer::Text { id, entry: 0 }) if id == "songs/en/love"
         ),
-        "item 0 is View Text: the plain reader"
+        "item 0 is Open: the text's page"
     );
     press(&mut app, KeyCode::Esc);
-    assert!(app.nav.is_empty(), "esc unwinds the viewer to the tab");
+    assert!(
+        app.nav.is_empty(),
+        "esc pops the page back to the lists — the menu retired itself"
+    );
 }
 
 #[test]
@@ -2864,8 +2875,7 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.stats_type = ChainNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
     assert_eq!(app.location(), ["Statistics", "English"]);
-    press(&mut app, KeyCode::Down); // to "Run info"
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter); // its first item: View Run Info
     assert_eq!(
         app.location(),
         ["Statistics", "English", "Run info"],
@@ -2874,11 +2884,13 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
 }
 
 #[test]
-fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
-    // Round 10 gave the run menu "just options - Go to Text and
-    // Replay"; plan `texts-tab` re-aimed *Go to Text* at the Texts tab,
-    // leaving the stats stack — the menu itself included — below the
-    // marker so `Esc` returns along the jump.
+fn the_run_menu_opens_the_run_info_and_go_to_text_crosses_to_texts() {
+    // Round 10 gave the run menu "just options"; the 2026-12-21 review
+    // set its six items: View Run Info · Race Against · Focus Text ·
+    // Focus Slice · Go to Slice · Go to Text. Plan `texts-tab` aims
+    // *Go to Text* at the Texts tab, leaving the stats stack — the menu
+    // itself included — below the marker so `Esc` returns along the
+    // jump.
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
@@ -2891,8 +2903,27 @@ fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
             item: 0
         })
     ));
-    // Item 0: Go to Text. The page opens on the Texts tab above the
+    // Item 0: View Run Info, pushed above the menu it came from.
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Replay(_))),
+        "the menu's first item opens the run"
+    );
+    assert_eq!(
+        app.location().last().map(String::as_str),
+        Some("Run info"),
+        "the navbar's place line names the replay"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "esc pops the replay back to its menu"
+    );
+    // Item 5: Go to Text. The page opens on the Texts tab above the
     // marker, the menu waits below it.
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Down);
+    }
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.screen, Screen::Texts, "the jump crosses tabs");
     assert_eq!(
@@ -2924,41 +2955,25 @@ fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
         matches!(app.top_layer(), Some(Layer::Menu { .. })),
         "stats reappears at the menu the jump came from"
     );
-    // Item 1: Run info, pushed above the list it came from.
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
-    assert!(
-        matches!(app.top_layer(), Some(Layer::Replay(_))),
-        "the menu's second item plays the run"
-    );
-    assert_eq!(
-        app.location().last().map(String::as_str),
-        Some("Run info"),
-        "the navbar's place line names the replay"
-    );
-    press(&mut app, KeyCode::Esc);
-    assert!(
-        matches!(app.top_layer(), Some(Layer::Menu { .. })),
-        "esc pops the replay back to its menu"
-    );
     press(&mut app, KeyCode::Esc);
     assert!(app.nav.is_empty(), "and esc walks back to the lists");
 }
 
 #[test]
-fn the_text_viewer_scrolls_and_pops_back_to_the_menu() {
+fn the_text_viewer_scrolls_and_pops_back_to_the_page() {
+    // The reader scrolls with the keys and the wheel and pops back onto
+    // the page it opened from. 2026-12-21: it opens through `Alt+→` on
+    // the page's slice row — the `v` hotkey and the *View* menu items
+    // retired with run info and the *Go to* jumps taking over.
     let mut app = app();
     app.attempts
         .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
     app.screen = Screen::Stats;
-    // The reader is reached through the row menu: walk the chain to the
-    // text's page (plan `texts-tab` took *Go to Text* away from this
-    // job), then `Alt+Enter` floats the text row's *View Text*.
     press_alt(&mut app, KeyCode::Right); // into `en`
     press_alt(&mut app, KeyCode::Right); // into `books`
     press_alt(&mut app, KeyCode::Right); // the text's page
-    press_alt(&mut app, KeyCode::Enter); // the row menu
-    press(&mut app, KeyCode::Enter); // View Text
+    press_alt(&mut app, KeyCode::Down); // the practiced slice row
+    press_alt(&mut app, KeyCode::Right); // Open — the reader
     let scroll = |app: &App| match app.top_layer() {
         Some(Layer::Viewer { scroll, .. }) => *scroll,
         other => panic!("the viewer should be on top, got {other:?}"),
@@ -3429,7 +3444,7 @@ fn alt_left_steps_onto_the_placed_level_and_esc_leads_home() {
 
 #[test]
 fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
-    // M3 (plan `texts-tab`): *Go to Text* over a named tree lands on
+    // M3 (plan `texts-tab`): *Go to Slice* over a named tree lands on
     // the node's own row with its line scrolled up; the crosslink
     // escapes as one unit; a second *Go to* replaces the pair instead
     // of stacking a second marker.
@@ -3453,7 +3468,14 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
         last.start = 7;
         last.len = 5;
     }
-    press(&mut app, KeyCode::Char('s')); // Go to slice
+    // 2026-12-21 review: the run's `s` focuses the sidebar instead —
+    // the crosslink walks the run menu to *Go to Slice*, its fourth
+    // `↓`.
+    press(&mut app, KeyCode::Enter); // the run menu
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter); // Go to Slice
     assert_eq!(app.screen, Screen::Texts);
     assert!(
         matches!(
@@ -3488,15 +3510,21 @@ fn a_crosslink_lands_where_the_slice_lives_and_never_stacks() {
     );
     assert_eq!(
         app.nav.len(),
-        2,
+        3,
         "the replaced pair did not grow the stack: {:?}",
         app.nav
     );
     // One `Esc` closes the whole crosslink (owner's review): page and
-    // marker go together, back on Stats with its stack exactly as left.
+    // marker go together, back on Stats at the menu the jump came from.
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.screen, Screen::Stats, "one esc leaves the crosslink");
-    assert!(app.nav.is_empty(), "stats reopens at its lists");
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Menu { .. })),
+        "the run menu waited below the pair: {:?}",
+        app.nav
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.nav.is_empty(), "and esc walks back to the lists");
     // The explorer stayed where the crosslink placed it: the text's own
     // directory, its row highlighted.
     assert_eq!(app.texts_level(), 3);
@@ -3982,8 +4010,7 @@ fn the_strip_stacks_what_each_tab_holds() {
         stats.escape_strip().is_empty(),
         "the menu floats without a step of its own"
     );
-    press(&mut stats, KeyCode::Down);
-    press(&mut stats, KeyCode::Enter); // the menu's second item: Run info
+    press(&mut stats, KeyCode::Enter); // the menu's first item: Run info
     assert_eq!(stats.escape_strip(), ["Run info"]);
 }
 
@@ -4090,8 +4117,9 @@ fn s_jumps_texts_rows_into_the_by_type_chain() {
     assert_eq!(app.stats_scope, StatsScope::Row);
     assert_eq!(scope_of(&app), "t", "the text row is the scope");
 
-    // A slice row (on the open page) lands the same way: the chain has
-    // no slice level, the text is its deepest word.
+    // A slice row (on the open page) is scoped through its text too —
+    // and since the 2026-12-21 review the landing goes one step deeper:
+    // the text's stats page opens with the node's own row focused.
     press(&mut app, KeyCode::BackTab);
     press(&mut app, KeyCode::Enter); // open the page
     press_alt(&mut app, KeyCode::Down); // onto the first slice node
@@ -4100,7 +4128,11 @@ fn s_jumps_texts_rows_into_the_by_type_chain() {
         Some(TextsRow::Slice(0, 5))
     ));
     press(&mut app, KeyCode::Char('s'));
-    assert_eq!(scope_of(&app), "t", "a slice is scoped through its text");
+    assert_eq!(
+        scope_of(&app),
+        "slice 0-5",
+        "the page opens on the slice's own row"
+    );
 }
 
 #[test]
@@ -4564,4 +4596,224 @@ fn a_finished_race_records_itself_and_enters_back_to_stats() {
     assert_eq!(app.attempts.len(), 2, "the ghost run and its chase");
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.screen, Screen::Stats, "enter walks back to the list");
+}
+
+// — the 2026-12-21 review: menu shape, focus keys, persistent trails —
+
+/// The run menu's item list, verbatim in the owner's order.
+#[test]
+fn the_run_menu_holds_the_reviews_six_items_in_order() {
+    assert_eq!(
+        RUN_MENU_ITEMS,
+        [
+            "View Run Info",
+            "Race Against",
+            "Focus Text",
+            "Focus Slice",
+            "Go to Slice",
+            "Go to Text",
+        ]
+    );
+}
+
+/// *Focus Slice* (menu item 3) is the one focus item that opens a page:
+/// the text's stats page with the run's own slice row, the menu left
+/// below it the way every other menu action leaves its menu.
+#[test]
+fn focus_slice_opens_the_runs_page() {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Enter); // the run menu
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter); // Focus Slice
+    assert_eq!(app.screen, Screen::Stats, "focus stays on the tab");
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Text { id, entry: 1 }) if id == "books/en/one"
+        ),
+        "the page opens on the run's `0-11` row, below the text row: {:?}",
+        app.top_layer()
+    );
+    assert_eq!(
+        scope_of(&app),
+        "slice 0-11",
+        "the chart and the list follow the focused slice"
+    );
+}
+
+/// A finished race returns to **the place, not the index** (owner
+/// review 2026-12-21): the page it raced from is back with the raced
+/// slice focused, the run list sits on the run just raced though the
+/// list grew beneath it, and the escape trail the race took away is
+/// restored whole.
+#[test]
+fn a_race_return_remarks_the_page_and_keeps_the_escape_trail() {
+    let mut app = race_app(vec![KeyRecord::correct(0.0, 0)]);
+    // Walk down to the raced text's page and stand on its slice row.
+    for _ in 0..3 {
+        press_alt(&mut app, KeyCode::Right); // english ▸ books ▸ the page
+    }
+    press_alt(&mut app, KeyCode::Down); // the `0-11` row
+    assert!(
+        matches!(app.top_layer(), Some(Layer::Text { entry: 1, .. })),
+        "the page stands on its slice row: {:?}",
+        app.top_layer()
+    );
+    press(&mut app, KeyCode::Char('r')); // race the listed run
+    assert_eq!(app.screen, Screen::Practice);
+    type_str(&mut app, "hello world");
+    let now = 4_000_000_000;
+    assert!(
+        app.take_finished_attempt(now).is_some(),
+        "the race records itself"
+    );
+    press(&mut app, KeyCode::Enter); // back to where it began
+    assert_eq!(app.screen, Screen::Stats);
+    assert!(
+        matches!(
+            app.top_layer(),
+            Some(Layer::Text { id, entry: 1 }) if id == "books/en/one"
+        ),
+        "the raced page is back, its slice row still focused: {:?}",
+        app.top_layer()
+    );
+    assert_eq!(
+        app.stats_runs()[app.stats_selected].finished_at,
+        2_000_000_000,
+        "the list lands back on the run that was raced — the row the \
+         cursor stood on, though a fresh one joined the list"
+    );
+    assert!(
+        app.stats_runs().iter().any(|a| a.finished_at == now),
+        "the finished race itself is listed too"
+    );
+    assert!(
+        !app.escape_strip().is_empty(),
+        "the trail the race took away is back: {:?}",
+        app.escape_strip()
+    );
+}
+
+/// A hand-picked run answers `b` with the exact page it stood on — the
+/// whole breadcrumb trail, cursor where it was left (owner review
+/// 2026-12-21), not a rebuilt jump onto the practiced node.
+#[test]
+fn a_picked_run_walks_back_onto_the_exact_page_it_stood_on() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((7, 5))); // P2's row
+    press_alt(&mut app, KeyCode::Home); // up to the text row
+    let before = format!("{:?}", app.nav);
+    press(&mut app, KeyCode::Char('r')); // the text row opens the picker
+    assert!(matches!(app.overlay, Overlay::RangePick { .. }));
+    press(&mut app, KeyCode::Enter); // the whole text
+    assert_eq!(app.screen, Screen::Practice);
+    press(&mut app, KeyCode::Esc); // the quick menu
+    press(&mut app, KeyCode::Char('b')); // quit it back
+    assert_eq!(app.screen, Screen::Texts);
+    assert_eq!(
+        format!("{:?}", app.nav),
+        before,
+        "the trail is exactly as it stood, the text row still under the cursor"
+    );
+}
+
+/// `t` follows the sidebar (owner review 2026-12-21): over a
+/// highlighted slice row it crosses to that node, not to the run list's
+/// text row.
+#[test]
+fn t_over_a_slice_row_crosses_to_that_node() {
+    let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
+    app.attempts
+        .push(stored_attempt("books/en/one", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Stats;
+    app.nav.push(Layer::Text {
+        id: "books/en/one".to_owned(),
+        entry: 0,
+    });
+    press_alt(&mut app, KeyCode::Down); // P1
+    press_alt(&mut app, KeyCode::Down); // P2
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(app.screen, Screen::Texts);
+    assert_eq!(
+        app.texts_page().map(|(_, entry)| entry),
+        Some(2),
+        "the page opens on P2 — Text ▸ P1 ▸ P2"
+    );
+}
+
+/// `r` on a slice **with subslices** offers the same picker the text
+/// row gets, its cursor standing on the slice's own row (owner review
+/// 2026-12-21): plain `enter` still runs the whole slice, the endpoints
+/// reach its parts.
+#[test]
+fn r_on_a_slice_with_subslices_opens_the_picker_on_its_row() {
+    const BRANCH: &str = r#""slices":[
+        {"name":"A","start":0,"len":5},
+        {"name":"B","start":7,"len":5,"slices":[{"name":"B1","start":7,"len":2}]}]"#;
+    let mut app = named_app("aa bb\n\ncc dd", BRANCH);
+    app.goto_texts_text("books/en/one", Some((7, 5))); // B's row
+    assert_eq!(app.texts_page(), Some((&"books/en/one".to_owned(), 2)));
+    press(&mut app, KeyCode::Char('r'));
+    let Overlay::RangePick { start, end, .. } = app.overlay else {
+        panic!("a slice with parts offers the picker: {:?}", app.overlay);
+    };
+    assert_eq!(
+        (start, end),
+        (1, 1),
+        "the cursors stand on B's own row of the picker (A ▸ B ▸ B1)"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.trial.text, "cc dd", "plain enter runs the whole slice");
+
+    app.goto_texts_text("books/en/one", Some((7, 5)));
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Down); // carry both onto B1
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.trial.text, "cc", "the picked span reaches the part");
+    assert_eq!(app.trial.slice_label.as_deref(), Some("B1"));
+}
+
+/// `s` on the finished run's graph lands on its stats scope above a
+/// crosslink marker (owner review 2026-12-21): one `esc` walks back to
+/// the graph, the same return the text page has always had.
+#[test]
+fn the_results_screen_gives_stats_one_esc_back_to_the_graph() {
+    let mut app = app(); // "hello world"
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished(), "fixture types clean");
+    // The event loop stores the run before the end screen answers keys —
+    // Stats reads the log, and an unrecorded run has no rows to land on.
+    assert!(
+        app.take_finished_attempt(5_000_000_000).is_some(),
+        "the finished run is in the log"
+    );
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.screen, Screen::Stats, "s shows the text's stats");
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::Link {
+                from: Screen::Practice
+            })
+        ),
+        "a crosslink marker stands over the landed scope: {:?}",
+        app.nav
+    );
+    assert_eq!(
+        app.escape_strip().last().map(String::as_str),
+        Some("back to practice"),
+        "the strip names the way back"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, Screen::Practice, "one esc is the graph again");
+    assert!(
+        app.session.is_finished(),
+        "the run waits finished, not restarted"
+    );
 }
