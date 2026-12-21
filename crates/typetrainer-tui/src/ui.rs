@@ -2220,25 +2220,15 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let dim = th.muted();
     // The end screen's shape (practice chart's own recipe): one filled
     // `Area` over the whole trace, and it stays the one colour all the
-    // way. The replay's mark (owner hot fixes 2026-12-21, 2026-12-22)
-    // recolours the graph's **own dots** in the column at the clock — a
-    // stroke up the axis to the trace over *both* dot columns of the
-    // braille cell it stands in, so the whole 2-dots-wide column turns to
-    // the accent hue, holds there for the cell's whole width instead of
-    // shimmering, and never paints over empty plot.
-    let w_now = points
-        .iter()
-        .rev()
-        .find(|&&(t, _)| t <= now)
-        .or_else(|| points.first())
-        .map_or(0.0, |&(_, w)| w);
+    // way. Nothing is drawn over it: the replay's mark is applied to the
+    // buffer once the chart stands, so it mirrors the graph exactly — the
+    // dots in the clock's column never move, they only change hue (owner
+    // hot fix 2026-12-22).
     let ticks = [
         format!("{:>4.0}", 0.0),
         format!("{:>4.0}", y_max / 2.0),
         format!("{y_max:>4.0}"),
     ];
-    let (left, right) = mark_columns(area, &ticks, x_max, now);
-    let column = [(left, w_now), (right, w_now)];
     let datasets = vec![
         Dataset::default()
             .marker(Marker::Braille)
@@ -2246,13 +2236,6 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
             .fill_to_y(0.0)
             .style(th.chart_speed())
             .data(&points),
-        // `Bar` stands a stroke from the axis to its own height at each
-        // point: two points, the two dot columns of the mark's cell.
-        Dataset::default()
-            .marker(Marker::Braille)
-            .graph_type(GraphType::Bar)
-            .style(th.chart_avg().add_modifier(Modifier::BOLD))
-            .data(&column),
     ];
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
@@ -2274,41 +2257,82 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
             ),
         );
     frame.render_widget(chart, area);
+    mark_the_clock(frame.buffer_mut(), area, &ticks, x_max, now, th);
 }
 
-/// The two dot columns of the braille cell the clock stands in, as data
-/// x's for [`GraphType::Bar`] to stroke.
+/// The replay's mark: the graph's **own dots** in the braille cell the clock
+/// stands in, recoloured and otherwise left alone.
 ///
-/// A `Marker::Braille` graph paints on a grid of **two dots per cell**, and
-/// a stroke lands in one of them — drawn that way the mark shows half a
-/// cell, wipes out the graph's own dots beside it, and jumps to the other
-/// half as the clock advances (the shimmer the owner hot fix of
-/// 2026-12-22 is about). Stroking *both* columns of the cell colours the
-/// whole 2-dots-wide column and keeps the mark where it is for the cell's
-/// whole width.
+/// The mark used to be a second dataset, which painted *new* dots: a canvas
+/// layer replaces the symbols of the cells it touches, so the trace itself
+/// moved under the cursor. Tinting the finished buffer instead mirrors the
+/// graph one for one; since a cell is two dots wide, the whole column at the
+/// clock changes at once and holds there for the cell's full width (owner
+/// hot fixes 2026-12-21, 2026-12-22).
 ///
-/// The grid spans the plot, which is what the axis labels leave of `area`:
-/// the plot starts after the widest y label and the axis itself, and its
-/// first and last dot column sit exactly on the axis bounds.
-fn mark_columns(area: Rect, ticks: &[String], x_max: f64, now: f64) -> (f64, f64) {
+/// Nothing is ever coloured over empty plot: the trace stands above the axis,
+/// so the cell at the clock can be bare — the run's very first keystroke, for
+/// one — and the mark then waits on the nearest cell the graph did paint.
+fn mark_the_clock(
+    buf: &mut Buffer,
+    area: Rect,
+    ticks: &[String],
+    x_max: f64,
+    now: f64,
+    th: &Theme,
+) {
+    let Some(at) = mark_cell(area, ticks, x_max, now) else {
+        return;
+    };
+    let Some(accent) = th.chart_avg().fg else {
+        return;
+    };
+    // The plot's rows: the x axis and its labels take the last two.
+    let rows = area.top()..area.bottom().saturating_sub(2);
+    let painted = |x: u16| rows.clone().any(|y| dotted(buf, x, y));
+    let end = area.left() + area.width;
+    let Some(x) = (at..end)
+        .find(|&x| painted(x))
+        .or_else(|| (area.left()..=at).rev().find(|&x| painted(x)))
+    else {
+        return;
+    };
+    for y in rows {
+        if dotted(buf, x, y) {
+            buf[(x, y)].set_fg(accent);
+        }
+    }
+}
+
+/// Whether the cell carries one of the graph's dots: a braille pattern with
+/// at least one of its eight dots lit.
+fn dotted(buf: &Buffer, x: u16, y: u16) -> bool {
+    buf[(x, y)]
+        .symbol()
+        .chars()
+        .next()
+        .is_some_and(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+}
+
+/// The terminal cell the clock stands in, as its column, or `None` when the
+/// plot is too narrow to hold one.
+///
+/// A `Marker::Braille` graph paints on a grid of **two dots per cell** whose
+/// first and last columns sit exactly on the axis bounds, over the plot the
+/// axis labels leave of `area`: it starts after the widest y label and the
+/// axis itself.
+fn mark_cell(area: Rect, ticks: &[String], x_max: f64, now: f64) -> Option<u16> {
     let labels = ticks
         .iter()
         .map(|tick| tick.chars().count())
-        .max()
-        .unwrap_or_default()
+        .max()?
         .min(area.width as usize / 3);
-    let width = f64::from(
-        area.width
-            .saturating_sub(u16::try_from(labels).unwrap_or(0) + 1),
-    )
-    .max(1.0);
-    let last = width * 2.0 - 1.0; // the grid's last dot column
-    let step = x_max / last;
-    let cell = ((now / step).round().max(0.0) / 2.0).floor();
-    (
-        (cell * 2.0 * step).clamp(0.0, x_max),
-        ((cell * 2.0 + 1.0) * step).clamp(0.0, x_max),
-    )
+    let labels = u16::try_from(labels).unwrap_or(u16::MAX);
+    let width = area.width.checked_sub(labels + 1)?;
+    let last = f64::from(width) * 2.0 - 1.0; // the grid's last dot column
+    let dot = (now / x_max * last).clamp(0.0, last);
+    let cell = (dot / 2.0).floor() as u16;
+    Some(area.left() + labels + 1 + cell.min(width - 1))
 }
 
 /// The summary panel (plan `improved-ui` M2): the run told in five

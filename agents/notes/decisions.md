@@ -234,12 +234,17 @@ and no solid rectangle is ever painted over empty plot. Always visible —
 the clock has a place even paused, and the finished page shows it at the
 right edge.
 
-**Refined on 2026-12-22** (owner: "make the whole 2 wide column yellow, so it
-doesn't flicker"): a `Marker::Braille` grid is **2 dots per cell** and each canvas
-layer *replaces* the symbol of the cells it touches, so one stroke showed only
-half a cell, wiped the graph's dots beside it, and jumped between halves as the
-clock advanced. The mark is therefore two `GraphType::Bar` strokes, one per dot
-column of the cell the clock stands in — the whole 2-dot-wide column, stable for
-the cell's whole width. `mark_columns` (ui.rs) works out the cell from the plot's
-dot grid: the plot starts after the widest y label plus the axis, and its dot
-columns step over the axis bounds exactly.
+**Refined twice on 2026-12-22.** First (owner: "make the whole 2 wide column
+yellow, so it doesn't flicker"): a `Marker::Braille` grid is **2 dots per cell**,
+so one stroke showed half a cell and jumped between its halves as the clock
+advanced. Then (owner: "the slider should mirror the graph exactly — no dots
+should ever move, only change color") the real cause came out: a canvas layer
+*replaces* the symbols of the cells it touches, so **any** second dataset redraws
+the graph under the cursor. The mark is therefore not a dataset at all:
+`mark_the_clock` (ui.rs) tints the buffer after the chart is rendered — every
+cell of the clock's column that the graph dotted keeps its symbol and only
+changes fg. `mark_cell` finds the cell (the plot starts after the widest y label
+plus the axis; its dot columns step exactly over the axis bounds, two per cell);
+a bare cell at the clock — the run's first keystroke — walks to the nearest
+painted column, so the mark stays visible without inventing dots. The ui test
+asserts the trace's symbols are byte-identical between two clock positions.

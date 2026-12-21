@@ -53,10 +53,9 @@ Screenshot "target/screenshots/13-menu.png"
 # Enter picks the first item: the run's own info page. It opens on the
 # finished run — the text fully coloured, its speed chart filled (the
 # end screen's style) — and `space` rewinds and plays, so this shot
-# catches the run mid-keystroke: the graph's dots recoloured in the accent
-# hue across the whole 2-dots-wide column at the clock, the text colouring
-# in behind the cursor. It is its own page: the list does not stand behind
-# it.
+# catches the run mid-keystroke: the graph's own dots at the clock taken by
+# the accent hue — the trace itself is untouched — and the text colouring in
+# behind the cursor. It is its own page: the list does not stand behind it.
 Enter
 Sleep 0.4s
 Type " "

@@ -249,11 +249,12 @@ wrong *space* was), the cursor marching through exactly as your hands
 did. The right three fifths hold its **speed chart**, drawn like the end
 screen's: the **whole trace filled** under
 the practice chart's own 5-second average, all of it in the one speed
-colour; the replay's mark recolours only the graph's own **dots** in the
-column the clock is playing through — a short accent stroke up the axis to
-the trace, over **both** dot columns of the braille cell it stands in: the
-whole 2-dots-wide column, so it holds instead of shimmering as the clock
-advances, and never a solid rectangle over empty plot (owner hot fixes
+colour; the replay's mark **mirrors the graph**: it takes the dots the chart
+drew in the cell the clock stands in and gives them the accent hue — no dot
+is ever drawn, moved or erased, and nothing is coloured over empty plot. A
+cell is two dots wide, so the column changes whole and holds while the clock
+crosses it; where the clock's own cell is bare (the run's first keystroke)
+the mark waits on the nearest cell the graph painted (owner hot fixes
 2026-12-21, 2026-12-22). Under
 it the run is **told in five numbers** — words, chars, time, incorrect
 keystrokes and accuracy. A run
