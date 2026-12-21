@@ -242,7 +242,7 @@ pub enum StatsScope {
 /// count of descended fields — and both tabs reach their texts at the
 /// last level. An open text page sits above the whole chain, and each
 /// level remembers its own highlighted row.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ChainNav {
     /// The descended kind (by type's first level, by lang's second).
     pub kind: Option<String>,
@@ -287,7 +287,8 @@ pub enum Layer {
     Replay(Replay),
     /// The text shown plainly — all of it, or with the run's slice
     /// highlighted (the row menu's *View Text* / *View Slice*, or `o`
-    /// on a slice row).
+    /// on a slice row). The slice map drawn over it is the app-wide
+    /// [`App::texts_map`], not layer state (plan `improved-ui` M1).
     Viewer {
         /// The corpus id whose text is displayed.
         text_id: String,
@@ -299,10 +300,6 @@ pub enum Layer {
         meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
-        /// Which slice map (plan `named-slices` M7/M8) is drawn over
-        /// the text. *View Slice* opens `Both`, *View Text* `Off`;
-        /// `s` cycles the states.
-        map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
     },
@@ -331,7 +328,8 @@ pub enum Layer {
 }
 
 /// How the text viewer overlays the slice tree (plan `named-slices`
-/// M8): what `s` cycles through, off → markings → colours → both.
+/// M8): what `v` cycles through, off → markings → colours → both. One
+/// mode app-wide, persisted (plan `improved-ui` M1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceMap {
     /// The plain reader.
@@ -347,7 +345,7 @@ pub enum SliceMap {
 }
 
 impl SliceMap {
-    /// The next state of the `s` cycle.
+    /// The next state of the `v` cycle.
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
@@ -370,7 +368,7 @@ impl SliceMap {
         matches!(self, Self::Colours | Self::Both)
     }
 
-    /// The footer's word for this state — what `s` switches *to*.
+    /// The footer's word for this state — what `v` switches *to*.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -378,6 +376,32 @@ impl SliceMap {
             Self::Markings => "marks",
             Self::Colours => "colours",
             Self::Both => "both",
+        }
+    }
+
+    /// The word [`Settings`] stores for this state
+    /// ([`typetrainer_core::select::Settings::slice_map`]).
+    ///
+    /// [`Settings`]: typetrainer_core::select::Settings
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Markings => "markings",
+            Self::Colours => "colours",
+            Self::Both => "both",
+        }
+    }
+
+    /// The state a saved word names; `None` and unknown words are the
+    /// reader default, as if the file had never seen a map.
+    #[must_use]
+    pub fn parse(word: Option<&str>) -> Self {
+        match word {
+            Some("markings") => Self::Markings,
+            Some("colours") => Self::Colours,
+            Some("both") => Self::Both,
+            _ => Self::Off,
         }
     }
 }
@@ -768,10 +792,11 @@ pub struct App {
     /// directory and each level's remembered row (plan `texts-tab`) —
     /// the explorer's mirror of [`App::stats_lang`].
     pub explore: ExplorerNav,
-    /// The slice map the Texts tab rides over every preview (owner,
-    /// `texts-tab` review round 3): a *viewing mode*, kept as you
-    /// switch entries — one `s` cycle rides along to the next text,
-    /// page or crosslink. Stats' own viewers keep their per-view map.
+    /// The slice map every text preview rides on — the Texts tab's and
+    /// Stats' viewers alike (owner, `texts-tab` review round 3; one
+    /// app-wide mode since plan `improved-ui` M1): a *viewing mode*,
+    /// kept as you switch entries and screens, `v` cycles it, and the
+    /// settings file keeps it across runs.
     pub texts_map: SliceMap,
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
@@ -1047,7 +1072,8 @@ impl App {
     }
 
     /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
-    /// On the end screen `Enter` jumps straight to the next text.
+    /// On the end screen `Enter` jumps straight to the next text and `t`/`s`
+    /// crosslink to the Texts and Stats tabs (plan `improved-ui` M1).
     ///
     /// No keystroke is silently refused while a run is live: `Enter` is the
     /// whitespace keystroke it looks like (it seals a line break the way a
@@ -1064,8 +1090,28 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            // (Round 2 M6 removed the finished-run `s`→Stats — `Tab`
-            // walks there like everywhere else; `s` is now Config's.)
+            // The results screen's crosslinks (plan `improved-ui` M1):
+            // `t` opens the practiced text on the Texts tab, focused on
+            // its first slice node (the plain text when it has none);
+            // `s` scopes the Stats by-type chain to that text — the run
+            // just finished leads its list. (Round 2 M6 once removed a
+            // finished-run `s`; the owner asked for it back, aimed at
+            // the text rather than the tab.)
+            KeyCode::Char('t') if self.session.is_finished() => {
+                let id = self.trial.text_id.clone();
+                let first = self
+                    .texts_page_rows(&id)
+                    .into_iter()
+                    .find_map(|(row, _)| match row {
+                        TextsRow::Slice(start, len) => Some((start, len)),
+                        _ => None,
+                    });
+                self.goto_texts_text(&id, first);
+            }
+            KeyCode::Char('s') if self.session.is_finished() => {
+                let id = self.trial.text_id.clone();
+                self.goto_stats_row(&TextsRow::Text(id));
+            }
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -1963,15 +2009,17 @@ impl App {
                 self.nav.pop();
                 match (row, item) {
                     // *View Text*: the plain reader of the whole text,
-                    // pushed above where the menu was.
+                    // pushed above where the menu was — the plain map
+                    // comes with it (plan `improved-ui` M1: the mode is
+                    // the app's, the openers set it).
                     (SelectorRow::Text(id), 0) => {
                         let text = self.text_of(&id);
+                        self.texts_map = SliceMap::Off;
                         self.nav.push(Layer::Viewer {
                             meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
                             text_id: id,
                             text,
                             slice: None,
-                            map: SliceMap::Off,
                             scroll: 0,
                         });
                     }
@@ -2044,12 +2092,12 @@ impl App {
                     return;
                 };
                 let id = id.clone();
+                self.texts_map = SliceMap::Both;
                 self.nav.push(Layer::Viewer {
                     meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
                     text_id: id.clone(),
                     text: self.text_of(&id),
                     slice: Some((start, len)),
-                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -2221,12 +2269,12 @@ impl App {
         {
             Some(SelectorRow::Text(id)) => {
                 let text = self.text_of(&id);
+                self.texts_map = SliceMap::Off;
                 self.nav.push(Layer::Viewer {
                     meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
                     text_id: id,
                     text,
                     slice: None,
-                    map: SliceMap::Off,
                     scroll: 0,
                 });
             }
@@ -2236,12 +2284,12 @@ impl App {
                 };
                 let id = id.clone();
                 let text = self.text_of(&id);
+                self.texts_map = SliceMap::Both;
                 self.nav.push(Layer::Viewer {
                     meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
                     text_id: id,
                     text,
                     slice: Some((start, len)),
-                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -2590,13 +2638,15 @@ impl App {
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
                 self.nav.pop();
             }
-            // The slice map of plan `named-slices` M7/M8: `s` cycles
-            // the map states over the text.
-            KeyCode::Char('s') => {
-                if let Some(Layer::Viewer { map, meta, .. }) = self.nav.last_mut()
+            // The slice map of plan `named-slices` M7/M8: `v` cycles
+            // the map states over the text — and it is the app-wide
+            // mode (plan `improved-ui` M1), the same one the Texts
+            // preview shows and the settings file keeps.
+            KeyCode::Char('v') => {
+                if let Some(Layer::Viewer { meta, .. }) = self.nav.last()
                     && meta.as_ref().is_some_and(|m| !m.slices.is_empty())
                 {
-                    *map = map.next();
+                    self.texts_map = self.texts_map.next();
                 }
             }
             _ => {
@@ -2884,7 +2934,9 @@ impl App {
     }
 
     /// The whole persisted picture right now — what the event loop diffs
-    /// against the file and rewrites when it moved (`persist`).
+    /// against the file and rewrites when it moved (`persist`). The
+    /// viewer's slice map rides along (plan `improved-ui` M1), so a `v`
+    /// cycle is a change like any other.
     #[must_use]
     pub fn settings(&self) -> Settings {
         Settings {
@@ -2892,7 +2944,15 @@ impl App {
             sources: self.sources.clone(),
             profiles: self.profiles.clone(),
             sets: self.sets.clone(),
+            slice_map: Some(self.texts_map.as_str().to_owned()),
         }
+    }
+
+    /// Adopt the slice map loaded from disk (main, at startup; plan
+    /// `improved-ui` M1). `None` and unknown words are the reader's
+    /// `Off`, so a first run — or a file from before v5 — starts plain.
+    pub fn set_slice_map(&mut self, word: Option<&str>) {
+        self.texts_map = SliceMap::parse(word);
     }
 
     /// Adopt the text sets loaded from disk (main, at startup — the app

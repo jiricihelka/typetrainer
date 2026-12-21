@@ -263,8 +263,11 @@ facets only — no tab names;
 work here only · `esc` pops one layer, at the root steps out to
 `all runs`, then `esc` is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's
-manual, the stats keys there one line: `enter — menu · alt — sidebar`. `Ctrl-C` always quits; on the end screen `enter` starts the next
-text. Nothing is silently refused while a run is live, and a run ends only
+manual, the stats keys there one line: `enter — menu · alt — sidebar`.
+`Ctrl-C` always quits; on the end screen `enter` starts the next text,
+`t` opens that text on the Texts tab and `s` scopes the stats tab
+to it (plan `improved-ui` M1). Nothing is silently refused while a run
+is live, and a run ends only
 when its text is typed **and** correct — the footer then counts what is left
 to fix. One whitespace keystroke writes a whole whitespace run (paragraph
 gaps included). The caps-lock warning is a heuristic (≥3 shifted-letter

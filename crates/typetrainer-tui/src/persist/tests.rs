@@ -392,7 +392,7 @@ fn criteria_round_trip_through_the_file() {
     assert_eq!(note, None, "a readable file says nothing");
     let src = std::fs::read_to_string(&file.0).expect("read");
     assert!(
-        src.contains("\"v\": 4"),
+        src.contains("\"v\": 5"),
         "the file names its version: {src}"
     );
     assert!(src.contains('\n'), "pretty-printed for a human: {src}");

@@ -82,12 +82,12 @@ Screenshot "target/screenshots/14-menu.png"
 # Enter = *Go to Text* (plan `texts-tab`): the page of the run's text
 # opens on the Texts tab — the corpus tree in its sidebar, the meta
 # card above the preview — while the stats menu waits below a marker,
-# `Esc`'s way back. `s` cycles the slice map over the preview: the
+# `Esc`'s way back. `v` cycles the slice map over the preview: the
 # script's node rows gain a marking rule each.
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/14-page.png"
-Type "s"
+Type "v"
 Sleep 0.5s
 Screenshot "target/screenshots/14-map.png"
 

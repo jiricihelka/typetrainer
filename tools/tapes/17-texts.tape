@@ -7,7 +7,7 @@
 # explorer with the only literal keys it answers — `Enter` opens the
 # highlighted row, so the walk follows the alphabetically-first path
 # Built in ▸ Algorithms ▸ Bash ▸ *Word Frequency*, whose page then
-# shows its meta card, its node rows and the slice map (`s`). Alt
+# shows its meta card, its node rows and the slice map (`v`). Alt
 # chords and the wheel are out of a tape's reach (tools/README.md), so
 # everything off the first row is a `TestBackend` story.
 Set Width 1250
@@ -67,7 +67,7 @@ Screenshot "target/screenshots/17-tree.png"
 
 # Three steps deeper still — Algorithms, Bash. The text row needs no
 # `Enter` to be readable: the selected text previews at once, the meta
-# card above the reading pane (the owner's review), and `s` rides its
+# card above the reading pane (the owner's review), and `v` rides its
 # slice map over the peek too (review round 2). `Enter` on the pair's
 # one text then opens its page with that map — its node rows join the
 # sidebar under the text row, the crumb strip appears at the foot.
@@ -76,20 +76,20 @@ Sleep 0.3s
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/17-preview.png"
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-peekmap.png"
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/17-page.png"
 
-# The page carries the peek's map in, and `s` cycles it on over the
+# The page carries the peek's map in, and `v` cycles it on over the
 # preview — a hue per sibling under the marker rules, then the two
 # together: the `Part` children one shade under their parent.
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-colors.png"
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-both.png"
 

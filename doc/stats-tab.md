@@ -1,7 +1,8 @@
 # The stats tab — EWPM, the year, the sidebar tabs, and run replays
 
-`s` opens the stats tab (from the config tab, or from the end screen of a
-finished run); `Tab` walks to it too. It reads the stored attempt log
+`Tab` walks to it; `s` jumps here scoped to a row — the highlighted row
+on the Texts tab, the practiced text on a finished run's end screen
+(plan `improved-ui` M1). It reads the stored attempt log
 live — every finished run appears on the next frame, nothing to refresh.
 Plan: `../agents/plans/improved-statistics.md`.
 
@@ -183,7 +184,7 @@ the popup itself stays at full brightness against it:
 text row; **View Slice** for a slice row. *View* items open the plain
 reader: the text wrapped to the panel, a slice's practiced range in
 reading ink and the rest dimmed; `↑/↓` and the wheel scroll it. Over a
-text with a named tree, `s` cycles the **slice map** through four
+text with a named tree, `v` cycles the **slice map** through four
 states — off, **marks** (a `──── Verse 1 ────` rule before every node,
 children indented under their parent), **colours** (every node's text
 in its own hue: top-level siblings walk a colour ring, and each node's

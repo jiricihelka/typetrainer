@@ -15,7 +15,7 @@ range; and a race mode that types against a saved run.
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| M1 | Hotkey moves: `v` takes over the slice-map cycle and **persists** it (all screens, across runs); `s` on Texts jumps to Stats by-type at the deepest matching chain level; the results screen gains `t` (text's first slice on Texts) and `s` (Stats by that text) | planned |
+| M1 | Hotkey moves: `v` takes over the slice-map cycle and **persists** it (all screens, across runs); `s` on Texts jumps to Stats by-type at the deepest matching chain level; the results screen gains `t` (text's first slice on Texts) and `s` (Stats by that text) | done |
 | M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | planned |
 | M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | planned |
 | M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | planned |
@@ -58,10 +58,13 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
 
 ### M1 — `v`, `s`, and the results jumps
 
-- **Persist the slice map.** Core `Settings` gains `slice_map: String`
-  ("off" | "markings" | "colours" | "both", default off), read by shape;
-  `FILE_VERSION` → 5. TUI `SliceMap` gains `as_str`/`parse`; the App seeds
-  `texts_map` from settings at startup and `settings()` writes it back.
+- **Persist the slice map.** Core `Settings` gains
+  `slice_map: Option<String>` ("off" | "markings" | "colours" | "both";
+  *revised at implementation*: `None` = never saved = off, the file omits
+  the section until the first save, and `read_doc` refuses unknown words
+  into `None`), read by shape; `FILE_VERSION` → 5. TUI `SliceMap` gains
+  `as_str`/`parse`; the App seeds `texts_map` from settings at startup
+  (`App::set_slice_map`) and `settings()` writes it back.
 - **One mode everywhere.** `Layer::Viewer` sheds its `map` field and
   renders `app.texts_map`; the openers *set* it (View Slice → both, View
   Text → off). `s` → `v` in `on_preview_key` and `on_viewer_key`; Stats'
@@ -71,9 +74,12 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   `goto(Screen::Stats)`, select `SidebarTab::Type`, `StatsScope::Row`, and
   descend the chain to the deepest match — Category → that kind; Lang →
   kind+lang; Text/Slice → chain to the texts level with that text as the
-  highlighted row; Source → the kinds root. Pushes
-  `Layer::Link { from: Screen::Texts }` so `Esc` walks back along the jump,
-  as the Go-to-Text crosslink does in the other direction.
+  highlighted row; Source → the kinds root. A row the log holds no runs of
+  refuses with a footer note (`no runs for {name} yet`) and stays put.
+  *Revised at implementation*: no `Layer::Link` is pushed — the chain
+  levels are fields, not layers, nothing else handles a Link on Stats'
+  `esc`, and `Tab`/`Shift-Tab` already walk the Texts↔Stats pair with the
+  nav stack kept, so the plain jump is also the round trip.
 - **Results screen keys.** While finished (no overlay): `t` jumps to the
   practiced text's page on Texts focused on its **first slice node**
   (whole text when it has none); `s` jumps to Stats by-type scoped to that
@@ -143,10 +149,11 @@ Each milestone ends green on: `cargo fmt --all --check`, clippy
 `-D warnings`, `cargo test --workspace`, `nix flake check`; then its own
 commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
 
-- [ ] M1: settings field + `v` cycle (tests: JSON round trip, cycle keys,
+- [x] M1: settings field + `v` cycle (tests: JSON round trip, cycle keys,
   viewer follows the app mode, `s` no longer cycles); `goto_stats_row` +
-  results `t`/`s` (tests: chain level per row kind, escape back along the
-  Link, links from the results screen); new PNGs + manual lines.
+  results `t`/`s` (tests: chain level per row kind, the refusal for an
+  untyped row, links from the results screen); manual lines re-aimed,
+  PNGs re-rendered.
 - [ ] M2: `run_wpm_series` unit tests; run-info render tests
   (TestBackend: summary lines, graph panel, `▸`/colour states); replay
   animation test; rename menu item, manual, `w`/menu PNGs.

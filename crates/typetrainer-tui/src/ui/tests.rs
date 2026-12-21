@@ -550,6 +550,27 @@ fn miss_panel_expands_to_show_every_misspelled_word() {
 }
 
 #[test]
+fn the_finished_footer_offers_the_crosslinks() {
+    // Plan `improved-ui` M1: the end screen's footer teaches `t` and
+    // `s` next to the `enter` that walks on.
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    assert!(app.session.is_finished(), "fixture types clean");
+    let screen = render(&app);
+    assert!(
+        screen.contains("[t] this text") && screen.contains("[s] its stats"),
+        "the end screen names its crosslinks:\n{screen}"
+    );
+    app.on_key(KeyCode::Enter.into()); // on to the next text…
+    assert!(!app.session.is_finished(), "a fresh run is live");
+    let screen = render(&app);
+    assert!(
+        !screen.contains("[t] this text"),
+        "the hints belong to the end screen only:\n{screen}"
+    );
+}
+
+#[test]
 fn caps_lock_hint_appears_in_footer() {
     let mut app = app_fixture();
     for c in "HEL".chars() {
@@ -2569,9 +2590,10 @@ fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
 }
 #[test]
 fn the_viewer_cycles_the_map_through_four_states() {
-    // Plan `named-slices` M8: `s` walks the viewer off → markings →
+    // Plan `named-slices` M8: `v` walks the viewer off → markings →
     // colours → both → off — rules, hues, both, neither — and every
-    // state is still just a reader, never a navigation.
+    // state is still just a reader, never a navigation (the key moved
+    // from `s` in plan `improved-ui` M1).
     let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
     app.screen = Screen::Stats;
     app.nav.push(Layer::Text {
@@ -2586,7 +2608,7 @@ fn the_viewer_cycles_the_map_through_four_states() {
         !lines(&buffer(&app, 100, 20)).join("\n").contains("── P1"),
         "the reader opens as plain as it ever was"
     );
-    app.on_key(KeyCode::Char('s').into()); // markings
+    app.on_key(KeyCode::Char('v').into()); // markings
     let buf = buffer(&app, 100, 20);
     let marked = lines(&buf).join("\n");
     assert!(
@@ -2594,7 +2616,7 @@ fn the_viewer_cycles_the_map_through_four_states() {
         "markings show the rules:\n{marked}"
     );
     assert_eq!(ink_of(&buf, "a"), Color::Reset, "markings paint nothing");
-    app.on_key(KeyCode::Char('s').into()); // colours
+    app.on_key(KeyCode::Char('v').into()); // colours
     let buf = buffer(&app, 100, 20);
     let hued = lines(&buf).join("\n");
     assert!(!hued.contains("── P1"), "colours show no rules:\n{hued}");
@@ -2604,14 +2626,14 @@ fn the_viewer_cycles_the_map_through_four_states() {
         "the first node wears the ring's first hue"
     );
     assert_eq!(ink_of(&buf, "d"), cc, "its sibling the next");
-    app.on_key(KeyCode::Char('s').into()); // both
+    app.on_key(KeyCode::Char('v').into()); // both
     let buf = buffer(&app, 100, 20);
     let full = lines(&buf).join("\n");
     assert!(
         full.contains("── P1 ") && ink_of(&buf, "a") == aa,
         "both at once:\n{full}"
     );
-    app.on_key(KeyCode::Char('s').into()); // off again
+    app.on_key(KeyCode::Char('v').into()); // off again
     let buf = buffer(&app, 100, 20);
     assert!(
         !lines(&buf).join("\n").contains("── P1") && ink_of(&buf, "a") == Color::Reset,
@@ -2678,8 +2700,8 @@ fn nested_nodes_overpaint_their_parent_deeper() {
         entry: 0,
     });
     app.on_key(KeyCode::Char('v').into());
-    app.on_key(KeyCode::Char('s').into()); // markings
-    app.on_key(KeyCode::Char('s').into()); // colours
+    app.on_key(KeyCode::Char('v').into()); // markings
+    app.on_key(KeyCode::Char('v').into()); // colours
     let th = app.theme;
     let buf = buffer(&app, 100, 20);
     assert_ne!(
@@ -2709,17 +2731,17 @@ fn a_treeless_text_ignores_the_slice_key() {
     });
     app.on_key(KeyCode::Char('v').into());
     let before = lines(&buffer(&app, 100, 20)).join("\n");
-    app.on_key(KeyCode::Char('s').into());
-    app.on_key(KeyCode::Char('s').into());
+    app.on_key(KeyCode::Char('v').into());
+    app.on_key(KeyCode::Char('v').into());
     let after = lines(&buffer(&app, 100, 20)).join("\n");
-    assert_eq!(before, after, "no tree means `s` is inert");
+    assert_eq!(before, after, "no tree means `v` is inert");
     assert!(
         !after.contains("marks") && !after.contains("colours"),
         "no tree, and no footer promise of a map:\n{after}"
     );
     assert!(
         matches!(app.top_layer(), Some(Layer::Viewer { .. })),
-        "`s` on a tree-less text reads right through"
+        "`v` on a tree-less text reads right through"
     );
 }
 
@@ -2788,10 +2810,10 @@ fn texts_tab_renders_tree_location_and_preview() {
         "meta carries kind, language and licence"
     );
     assert!(screen.contains("#fixture"), "meta carries the tags");
-    // Focus the second node and switch the slice map on (`s`): markers
+    // Focus the second node and switch the slice map on (`v`): markers
     // appear over the text, and the location names the slice.
     app.on_key(alt_key(KeyCode::Down));
-    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    app.on_key(KeyEvent::from(KeyCode::Char('v')));
     let screen = render(&app);
     assert!(
         screen.contains("── P1") || screen.contains("── P2"),
@@ -2844,20 +2866,20 @@ fn the_texts_explorer_previews_the_selected_text() {
         "the way-in note only owns the column without a selection: {screen}"
     );
     assert!(
-        screen.contains("[s] marks"),
+        screen.contains("[v] marks"),
         "the footer teaches the slice map over a peek: {screen}"
     );
     // The slice map works over the selection too (review round 2):
-    // `s` rides the marker rules over the peek, and the next footer
+    // `v` rides the marker rules over the peek, and the next footer
     // word names the state after that.
-    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    app.on_key(KeyEvent::from(KeyCode::Char('v')));
     let screen = render(&app);
     assert!(
         screen.contains("── P1") && screen.contains("── P2"),
         "the selected text maps its slices without entering: {screen}"
     );
     assert!(
-        screen.contains("[s] colours"),
+        screen.contains("[v] colours"),
         "the footer follows the cycle: {screen}"
     );
     // A directory row gives the note back.

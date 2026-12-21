@@ -74,11 +74,14 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   stanza gap's `\n\n` included; a second `Space` is a mistake that shifts the
   rest of the run (`15-slices` burned a render learning this).
 - **A fresh instance opens ON the practice tab**, where `s`, `n`, `f` are typed
-  keystrokes, not the navigation keys. Nothing crosses tabs from practice but
-  `Tab` itself — round 2 of `improved-config` took the finished-run `s`→stats
-  jump away, so a tape walks `Tab` three times (practice → config → texts →
-  stats) and `s` belongs to the Recommender page alone now (it opens the
-  profile save). `Escape` no longer opens config — it opens the quick
+  keystrokes, not the navigation keys. Nothing crosses tabs from a *live* run
+  but `Tab` itself, so a tape walks `Tab` three times (practice → config →
+  texts → stats). `s` on a **finished** run's end screen jumps to stats
+  scoped to the typed text (`improved-config` round 2 took it away,
+  `improved-ui` M1 gave it back), `s` on the Texts tab jumps to stats at the
+  highlighted row, and `s` on the Recommender page opens the profile save;
+  `v` cycles the slice map everywhere. `Escape` no longer opens config — it
+  opens the quick
   menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. Wait
   generously after the launch `Enter` before the first key — a render that
   starts while the build tools are still settling gives the app more time to

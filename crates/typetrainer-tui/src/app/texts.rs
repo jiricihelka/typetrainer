@@ -7,8 +7,9 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::SliceNode;
 use typetrainer_core::trial;
+use typetrainer_stats::series;
 
-use super::{App, Layer, Screen, SliceMap, node_depth};
+use super::{App, ChainNav, Layer, Screen, SidebarTab, SliceMap, StatsScope, node_depth};
 use crate::ui::short::{kind_name, lang_name};
 
 /// The id of the built-in corpus — the explorer's only source row for
@@ -116,6 +117,86 @@ impl App {
         // The slice the run typed should head the preview it crossed
         // over to read.
         self.texts_follow();
+    }
+
+    /// `s` on the Texts tab (plan `improved-ui` M1): jump to Stats with
+    /// this row selected on the by-type chain — descended to the
+    /// deepest level the row names, the row itself the highlighted one
+    /// there, so its runs are the scoped list. A source row lands on
+    /// the kinds root. An item no run has finished yet has no stats to
+    /// show: the tab stays put and the footer says so. The nav stack
+    /// rides between the pair tabs (their `Tab` is one walk), so the
+    /// Texts context survives the jump whole.
+    pub(crate) fn goto_stats_row(&mut self, row: &TextsRow) {
+        let at =
+            |list: &[(String, usize)], want: &str| list.iter().position(|(name, _)| name == want);
+        let mut chain = ChainNav::default();
+        match row {
+            TextsRow::Source(_) => {}
+            TextsRow::Category(category) => {
+                let kinds = series::kinds(&self.attempts, self.sort);
+                let Some(k) = at(&kinds, category) else {
+                    return self.no_runs_yet(kind_name(category));
+                };
+                chain.sel[0] = k;
+            }
+            TextsRow::Lang(lang) => {
+                let Some(category) = self.explore.category.clone() else {
+                    return;
+                };
+                let langs = series::languages_in(&self.attempts, &category, self.sort);
+                let Some(l) = at(&langs, lang) else {
+                    return self.no_runs_yet(lang_name(lang));
+                };
+                let kinds = series::kinds(&self.attempts, self.sort);
+                chain.sel[0] = at(&kinds, &category).unwrap_or(0);
+                chain.kind = Some(category);
+                chain.sel[1] = l;
+            }
+            TextsRow::Text(_) | TextsRow::Slice(..) => {
+                // A slice row only exists on an open page: its text is
+                // the page's.
+                let id = match row {
+                    TextsRow::Text(id) => id.clone(),
+                    _ => match self.texts_page() {
+                        Some((id, _)) => id.clone(),
+                        None => return,
+                    },
+                };
+                let kind = series::category_of(&id);
+                let lang = series::language_of(&id);
+                let texts = series::texts_by(&self.attempts, Some(kind), Some(lang), self.sort);
+                let Some(t) = at(&texts, &id) else {
+                    let title = self.text_title(&id);
+                    return self.no_runs_yet(&title);
+                };
+                let kinds = series::kinds(&self.attempts, self.sort);
+                let langs = series::languages_in(&self.attempts, kind, self.sort);
+                chain.sel[0] = at(&kinds, kind).unwrap_or(0);
+                chain.sel[1] = at(&langs, lang).unwrap_or(0);
+                chain.kind = Some(kind.to_owned());
+                chain.lang = Some(lang.to_owned());
+                chain.sel[2] = t;
+            }
+        }
+        // Land: the by-type tab, a row scope, the chain as descended.
+        // A text page left open from an earlier visit would hide the
+        // chain under it, so it closes first.
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.sidebar_tab = SidebarTab::Type;
+        self.stats_scope = StatsScope::Row;
+        self.stats_selected = 0;
+        self.stats_type = chain;
+        self.goto(Screen::Stats);
+    }
+
+    /// The footer's refusal of a jump onto a row the log has no runs
+    /// of — Stats reads the log, so there is nothing to land on (plan
+    /// `improved-ui` M1).
+    fn no_runs_yet(&mut self, name: &str) {
+        self.warning = Some(format!("no runs for {name} yet"));
     }
 
     /// Stand the explorer on the Texts tab at a corpus **directory**
@@ -488,9 +569,10 @@ impl App {
     /// The Texts tab's keyboard. `Alt` chords always steer the sidebar
     /// (like Stats); plain arrows scroll whatever preview shows — the
     /// open page or the text the explorer's cursor rests on. `Enter`/`o`
-    /// open the highlighted row, `Esc` steps back, `s` cycles the slice
-    /// map over the preview, and the shell keys (`Tab`, `?`, `q`) work
-    /// everywhere.
+    /// open the highlighted row, `Esc` steps back, `v` cycles the
+    /// app-wide slice map over the preview, `s` jumps to Stats scoped
+    /// to the row (plan `improved-ui` M1), and the shell keys (`Tab`,
+    /// `?`, `q`) work everywhere.
     pub(crate) fn on_texts_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::ALT) {
             self.on_texts_alt(key.code);
@@ -532,6 +614,14 @@ impl App {
                 let row = self.texts_selected();
                 self.texts_open_row(row);
             }
+            // `s` jumps to Stats with this row selected as the by-type
+            // chain row (plan `improved-ui` M1). A row nothing has been
+            // typed in has no stats to land on — stay and say so.
+            KeyCode::Char('s') => {
+                if let Some((row, _)) = self.texts_rows().get(self.texts_selected()).cloned() {
+                    self.goto_stats_row(&row);
+                }
+            }
             _ if self.texts_preview().is_some() => self.on_preview_key(key.code),
             _ => {}
         }
@@ -564,15 +654,16 @@ impl App {
 
     /// The preview reader, live wherever a preview shows — an open page
     /// or the explorer's selected text: `↑/↓` and `PgUp/PgDn` scroll
-    /// (the renderer clamps to the wrapped text), `Home/End` jump, `s`
+    /// (the renderer clamps to the wrapped text), `Home/End` jump, `v`
     /// cycles the tab's slice map — one mode kept across entries
-    /// (review round 3) — and re-focuses the selected row under the
+    /// (review round 3) and across the app (plan `improved-ui` M1) —
+    /// and re-focuses the selected row under the
     /// rows the map adds or takes away.
     fn on_preview_key(&mut self, code: KeyCode) {
-        if code == KeyCode::Char('s') {
-            // One map for the whole tab: the cycle rides to the next
-            // entry, page or peek alike — and only a text with slices
-            // has anything to show.
+        if code == KeyCode::Char('v') {
+            // One map for the whole app (plan `improved-ui` M1): the
+            // cycle rides to the next entry, page or peek alike — and
+            // only a text with slices has anything to show.
             let id = match self.nav.last() {
                 Some(Layer::TextsPage { id, .. }) => Some(id.clone()),
                 _ => self.texts_preview().map(|(id, ..)| id),

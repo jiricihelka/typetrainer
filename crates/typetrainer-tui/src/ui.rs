@@ -229,12 +229,12 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             hint("end", "to the end");
             hint("esc", "back to the menu");
         }
-        Some(Layer::Viewer { meta, map, .. }) => {
+        Some(Layer::Viewer { meta, .. }) => {
             hint("↑/↓", "scroll");
             hint("pgup/pgdn", "page");
             hint("end", "to the end");
             if meta.as_ref().is_some_and(|m| !m.slices.is_empty()) {
-                hint("s", map.next().label());
+                hint("v", app.texts_map.next().label());
             }
             hint("esc", "back");
         }
@@ -299,6 +299,8 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         }
         (_, Screen::Practice) if done => {
             hint("enter", "next text");
+            hint("t", "this text");
+            hint("s", "its stats");
             hint("tab", "tabs");
         }
         (_, Screen::Practice) => {
@@ -407,7 +409,7 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
 /// The end screen: covers the practice tab with the score, the text
 /// provenance, a braille speed chart (5 s sliding average, zero baseline,
 /// centered average-WPM line) and the (auto-sized) miss list. The footer the
-/// shell draws below carries the keys (`enter` on, `s` stats).
+/// shell draws below carries the keys (`enter` on, `t` text, `s` stats).
 /// The trial's title with its named slice attached: `Song · Chorus`
 /// when the run sits on a named node (plan `named-slices`), the bare
 /// title otherwise — hand-made ranges stay nameless there and the
@@ -1357,8 +1359,8 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
         .block(panel(app).title(" words you missed "))
 }
 
-/// The Stats tab (`s`, or `Tab` to it): a location bar over the
-/// drill-down — every number and list follows the scope (the deepest tree
+/// The Stats tab (`Tab` to it, or `s` on a Texts row): a location bar over
+/// the drill-down — every number and list follows the scope (the deepest tree
 /// layer, or the root's language), the top stack layer decides what the
 /// body shows: the lists, the run menu, the replay or a plain text view.
 /// Every number is computed from the stored log as it is drawn
@@ -1387,7 +1389,6 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
             text,
             meta,
             slice,
-            map,
             scroll,
         }) => {
             frame.render_widget(Clear, view);
@@ -1398,7 +1399,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
                 text.as_ref(),
                 meta.as_ref(),
                 *slice,
-                *map,
+                app.texts_map,
                 *scroll,
                 view,
             );
@@ -1691,7 +1692,7 @@ fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
             .find(id)
             .is_some_and(|entry| !entry.meta.slices.is_empty())
         {
-            hint("s", app.texts_map.next().label());
+            hint("v", app.texts_map.next().label());
         }
         hint("alt-↑/↓", "slices");
         hint("enter", "show slice");
@@ -1699,16 +1700,16 @@ fn texts_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
     } else {
         hint("alt-↑/↓", "browse");
         hint("enter", "open");
-        if let Some((id, _, _, map)) = app.texts_preview() {
+        if let Some((id, ..)) = app.texts_preview() {
             // The selected text previews, so its arrows scroll it and
-            // `s` maps its slices (owner's review round 2).
+            // `v` maps its slices (owner's review round 2).
             hint("↑/↓", "scroll");
             if app
                 .corpus
                 .find(&id)
                 .is_some_and(|entry| !entry.meta.slices.is_empty())
             {
-                hint("s", map.next().label());
+                hint("v", app.texts_map.next().label());
             }
         }
         hint("alt-←", "back");
@@ -3310,7 +3311,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         head("keys"),
         note("type keystroke · bksp undo · ctrl-d finish (timed runs)"),
         note("tab switch tabs · esc menu · ? help · q quit"),
-        note("f opens the recommender page from any tab"),
+        note("f recommender · finished: enter next · t its text · s its stats"),
         Line::from(""),
         head("the escape strip"),
         note("the line above the footer lists what esc still unwinds"),
@@ -3341,11 +3342,11 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         // just write enter - menu, alt - sidebar"): the keys are the
         // footer's job now — it names only what works.
         note("enter — menu · alt — sidebar"),
-        note("viewer: s — cycle the slice map · marks · colours · both · off"),
+        note("viewer: v — cycle the slice map · marks · colours · both · off"),
         Line::from(""),
         head("texts tab"),
         note("the corpus as a tree · a selected text previews · enter opens"),
-        note("alt — tree · plain arrows scroll the preview · s slice map"),
+        note("alt — tree · arrows scroll · v slice map · s stats of the row"),
         note("stats' go to text / go to slice land here · esc goes back"),
         Line::from(""),
         head("adding texts"),

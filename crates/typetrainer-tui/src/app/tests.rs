@@ -3206,23 +3206,23 @@ fn a_selected_text_previews_before_it_is_opened() {
         "the explorer preview keeps its hand-made scroll"
     );
     // The slice map works over the selection too (review round 2):
-    // `s` cycles the peek as it cycles a page.
-    press(&mut app, KeyCode::Char('s'));
+    // `v` cycles the peek as it cycles a page (plan `improved-ui` M1).
+    press(&mut app, KeyCode::Char('v'));
     assert_eq!(
         app.texts_preview(),
         Some(("books/en/t".to_owned(), 0, 1, SliceMap::Markings)),
         "the selected text maps its slices without entering (the map's \
          marker row sits over the text, so char 0 rides at line 1)"
     );
-    press(&mut app, KeyCode::Char('s'));
-    press(&mut app, KeyCode::Char('s'));
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
     assert_eq!(
         app.texts_preview().map(|(_, _, _, map)| map),
         Some(SliceMap::Off),
         "the cycle walks marks -> colours -> both -> off"
     );
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('v'));
     // Entering opens the page, which starts its own scroll at the top;
     // the tab's map is already the one chosen while peeking. Escaping
     // back lands on the text again, so the peek comes back.
@@ -3257,7 +3257,8 @@ fn a_selected_text_previews_before_it_is_opened() {
 fn the_slice_map_rides_across_entries() {
     // Owner (plan `texts-tab` review round 3): the map is a viewing
     // mode, not entry state — switching entries, pages and crosslinks
-    // keeps whatever `s` last left it at.
+    // keeps whatever `v` last left it at (plan `improved-ui` M1 made
+    // that mode the app's own).
     let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
     let mut app = App::with_rng(
         corpus,
@@ -3277,12 +3278,12 @@ fn the_slice_map_rides_across_entries() {
         Some(SliceMap::Off),
         "a fresh instance reads plain"
     );
-    press(&mut app, KeyCode::Char('s'));
-    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
     assert_eq!(
         app.texts_preview().map(|(_, _, _, map)| map),
         Some(SliceMap::Colours),
-        "the page's s sets the tab's mode"
+        "the page's v sets the app's mode"
     );
     press(&mut app, KeyCode::Esc); // one press, back on stats
     assert_eq!(app.screen, Screen::Stats);
@@ -3301,7 +3302,7 @@ fn the_slice_map_rides_across_entries() {
 
 #[test]
 fn a_mapless_text_keeps_the_peek_plain() {
-    // Review round 2's boundary: `s` maps *slices* — a text without a
+    // Review round 2's boundary: `v` maps *slices* — a text without a
     // tree has none, so the cycle does nothing to its peek.
     let mut app = app();
     app.screen = Screen::Texts;
@@ -3315,7 +3316,7 @@ fn a_mapless_text_keeps_the_peek_plain() {
         app.texts_rows()
     );
     for _ in 0..3 {
-        press(&mut app, KeyCode::Char('s'));
+        press(&mut app, KeyCode::Char('v'));
     }
     assert_eq!(
         app.texts_preview().map(|(_, _, _, map)| map),
@@ -3984,4 +3985,191 @@ fn the_strip_stacks_what_each_tab_holds() {
     press(&mut stats, KeyCode::Down);
     press(&mut stats, KeyCode::Enter); // the menu's second item: Replay
     assert_eq!(stats.escape_strip(), ["Replay"]);
+}
+
+// — improved-ui M1: the persisted slice map, and the `s` crosslinks —
+
+#[test]
+fn the_slice_map_is_a_setting_now() {
+    // Plan `improved-ui` M1: `v` cycles the app-wide map, the settings
+    // picture carries the word, and main seeds it back at startup.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RowSet::default(),
+        TrialMode::Whole,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(11),
+    )
+    .expect("fixture");
+    app.screen = Screen::Texts;
+    app.viewport = ratatui::layout::Rect::new(0, 0, 100, 24);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Enter); // Built in ▸ Books ▸ English ▸ t
+    }
+    assert_eq!(app.texts_map, SliceMap::Off, "a fresh app reads plain");
+    press(&mut app, KeyCode::Char('v'));
+    assert_eq!(app.texts_map, SliceMap::Markings);
+    assert_eq!(
+        app.settings().slice_map.as_deref(),
+        Some("markings"),
+        "the cycle is a settings change like any other"
+    );
+    // Seeding, as `main` does it before the loop starts.
+    app.set_slice_map(Some("both"));
+    assert_eq!(app.texts_map, SliceMap::Both);
+    app.set_slice_map(None);
+    assert_eq!(app.texts_map, SliceMap::Off, "nothing saved reads plain");
+    app.set_slice_map(Some("rainbow"));
+    assert_eq!(app.texts_map, SliceMap::Off, "an unknown word reads plain");
+}
+
+#[test]
+fn s_jumps_texts_rows_into_the_by_type_chain() {
+    // Plan `improved-ui` M1: `s` lands on Stats with the cursor's row
+    // selected on the by-type chain — the item itself the highlighted
+    // row of the level it names, so the scope reads right off it.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RowSet::default(),
+        TrialMode::Whole,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(12),
+    )
+    .expect("fixture");
+    app.attempts
+        .push(stored_attempt("books/en/t", 5_000, 40.0, Vec::new()));
+    app.screen = Screen::Texts;
+
+    // The category row: the kinds root with `books` highlighted.
+    press(&mut app, KeyCode::Enter); // Built in -> the category list
+    assert!(matches!(
+        app.texts_rows().first().map(|(r, _)| r),
+        Some(TextsRow::Category(c)) if c == "books"
+    ));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.screen, Screen::Stats, "the jump crosses over");
+    assert_eq!(app.sidebar_tab, SidebarTab::Type);
+    assert_eq!(
+        app.stats_type,
+        ChainNav {
+            kind: None,
+            lang: None,
+            sel: [0, 0, 0],
+        },
+        "the jump selects at the kinds root, it does not descend past the row"
+    );
+    assert_eq!(scope_of(&app), "books", "the kind row is the scope");
+
+    // Back along the pair tabs — the explorer kept its place — and one
+    // level deeper: the language row now.
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(app.screen, Screen::Texts);
+    press(&mut app, KeyCode::Enter); // Books -> the language list
+    assert!(matches!(
+        app.texts_rows().first().map(|(r, _)| r),
+        Some(TextsRow::Lang(l)) if l == "en"
+    ));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.stats_type.kind.as_deref(), Some("books"));
+    assert_eq!(scope_of(&app), "en", "the language row is the scope");
+
+    // And the text row: descended to the pair's texts, the text itself
+    // highlighted.
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Enter); // English -> the text list
+    assert!(matches!(
+        app.texts_rows().first().map(|(r, _)| r),
+        Some(TextsRow::Text(id)) if id == "books/en/t"
+    ));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.stats_type.lang.as_deref(), Some("en"));
+    assert_eq!(app.stats_scope, StatsScope::Row);
+    assert_eq!(scope_of(&app), "t", "the text row is the scope");
+
+    // A slice row (on the open page) lands the same way: the chain has
+    // no slice level, the text is its deepest word.
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Enter); // open the page
+    press_alt(&mut app, KeyCode::Down); // onto the first slice node
+    assert!(matches!(
+        app.texts_rows().get(1).map(|(r, _)| r),
+        Some(TextsRow::Slice(0, 5))
+    ));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(scope_of(&app), "t", "a slice is scoped through its text");
+}
+
+#[test]
+fn a_row_no_run_has_typed_refuses_the_jump() {
+    // The stats rows come from the log: an item without a run has no
+    // place to land, so `s` says so and stays on Texts.
+    let mut app = app(); // empty log
+    app.screen = Screen::Texts;
+    press(&mut app, KeyCode::Enter); // Built in -> the category list
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.screen, Screen::Texts, "nowhere to land: stays put");
+    assert_eq!(
+        app.warning.as_deref(),
+        Some("no runs for Books yet"),
+        "the footer names the missing runs"
+    );
+}
+
+#[test]
+fn the_results_screen_t_opens_the_page_at_the_first_slice() {
+    // Plan `improved-ui` M1: `t` on the end screen lands on the typed
+    // text's Texts page, focused on its first slice node.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RowSet::default(),
+        TrialMode::Whole,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(13),
+    )
+    .expect("fixture");
+    // The paragraph gap is one keystroke: the run of `\n\n` seals whole.
+    type_str(&mut app, "aa bb\ncc dd");
+    assert!(app.session.is_finished(), "fixture types clean");
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(app.screen, Screen::Texts);
+    assert!(
+        matches!(
+            app.nav.last(),
+            Some(Layer::TextsPage { id, entry, .. })
+                if id == "books/en/t" && *entry == 1
+        ),
+        "the first slice node is the page's row 1: {:?}",
+        app.nav.last()
+    );
+}
+
+#[test]
+fn the_results_screen_s_scopes_stats_to_the_typed_text() {
+    // The run just finished leads its own text's list — `s` lands
+    // right on it (plan `improved-ui` M1). The loop drains the finished
+    // run into the log between frames; the test does the same.
+    let corpus = corpus_meta("t", "aa bb\n\ncc dd", TWO_SLICES);
+    let mut app = App::with_rng(
+        corpus,
+        Filter::default(),
+        RowSet::default(),
+        TrialMode::Whole,
+        Some("books/en/t"),
+        SmallRng::seed_from_u64(14),
+    )
+    .expect("fixture");
+    // One Enter seals the paragraph gap, so the run types clean.
+    type_str(&mut app, "aa bb\ncc dd");
+    let attempt = app.take_finished_attempt(9_000).expect("recorded");
+    app.attempts.push(attempt);
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.screen, Screen::Stats);
+    assert_eq!(app.sidebar_tab, SidebarTab::Type);
+    assert_eq!(scope_of(&app), "t", "the typed text is the scope");
 }
