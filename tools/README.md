@@ -44,8 +44,10 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   tape, so two images taken a month apart are comparable.
 - **Sleep instead of race**: `Sleep` after start (the app needs ~1 s to draw)
   and after any burst of `Type`, then `Screenshot`.
-- **Exit cleanly**: `Escape` to the config screen, then `q` — `q` only quits
-  from there.
+- **Exit cleanly**: `q` quits from every shell tab (config, stats, texts,
+  help) and from the quick menu, but never from practice, where it types.
+  A tape therefore ends with a plain `q` on a shell tab, or with `Escape`
+  (the quick menu over the run) and then `q` (plan `improved-config`).
 - Relative paths (`./target/debug/typetrainer`, `target/screenshots/x.png`)
   because the VHS PTY inherits the script's cwd.
 - **Judge the fallback too**: `09-ansi-fallback.tape` re-runs the session of
@@ -72,11 +74,15 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   stanza gap's `\n\n` included; a second `Space` is a mistake that shifts the
   rest of the run (`15-slices` burned a render learning this).
 - **A fresh instance opens ON the practice tab**, where `s`, `n`, `f` are typed
-  keystrokes, not the navigation keys — those live on the config tab. A tape
-  that wants the stats shell sends `Escape` before `s` (`16-viewer` derailed
-  twice learning this), and it waits generously after the launch `Enter`
-  before the first key — a render that starts while the build tools are still
-  settling gives the app more time to paint than the sleep promises.
+  keystrokes, not the navigation keys. Nothing crosses tabs from practice but
+  `Tab` itself — round 2 of `improved-config` took the finished-run `s`→stats
+  jump away, so a tape walks `Tab` three times (practice → config → texts →
+  stats) and `s` belongs to the Recommender page alone now (it opens the
+  profile save). `Escape` no longer opens config — it opens the quick
+  menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. Wait
+  generously after the launch `Enter` before the first key — a render that
+  starts while the build tools are still settling gives the app more time to
+  paint than the sleep promises.
 - **Arrows through `Type` are unreliable**: `Type "Right"` moves the selector,
   but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
   (verified against a live menu, M13). Where a tape must move a selection,
@@ -88,7 +94,10 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   There is no `Click` either, so the mouse the Stats tab honours is out of
   reach too. Whatever a feature can only do through Alt chords or clicks
   (the sidebar rows' `Alt+↑/↓`) is verified by `TestBackend` tests, not by
-  a tape; the tape tells the story with plain literal keys.
+  a tape; the tape tells the story with plain literal keys. A screen that
+  *should* be taped but only answers Alt chords needs literal keys: the
+  config tab's pages walk on `PageUp`/`PageDown` as well as `Alt+↑/↓`
+  exactly so `18-config.tape` can reach the Text sets page.
 - **`\"` inside `Type` parses only mid-string**: `Type "a\"b"` is fine, but
   a string *starting* with a quote (`Type "\"\"\"doc…"`) fails with a
   cascade of `Invalid command:`. Tapes therefore avoid texts whose first

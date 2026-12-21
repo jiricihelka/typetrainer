@@ -1,8 +1,12 @@
-# typetrainer — the sources panel (`Esc`, `f`, `Tab`): chips over the corpus's
-# languages and categories, busiest first. The cursor opens on `en`, so one
-# `Space` narrows the pool to plain-English texts: the image shows a lit,
-# bracketed chip under the cursor and the read-out counting what is left.
-Set Width 1000
+# typetrainer — the filters dropdown of the Recommender panel (`Tab` from
+# practice, plan `improved-config` round 3 M10/M11). The two vertical
+# filter lists fold behind a single *filters* row summarising them; `Down`
+# onto it and `Enter` opens the fold *into* the lists, the values
+# following the active set — busiest first, one per line. One `Space`
+# lights the value under the cursor: the languages list re-counts
+# over the admitted texts only, and the read-out names what is left. `s`/`l`
+# (save · manage) stand in the footer.
+Set Width 1250
 Set Height 620
 Set FontSize 14
 Set Padding 18
@@ -13,15 +17,14 @@ Set WaitTimeout 8s
 Type "./target/debug/typetrainer --id books/en/alice --mode whole --window-words 80"
 Enter
 Sleep 1.2s
-Escape
-Sleep 0.4s
-Type "f"
-Sleep 0.4s
 Tab
 Sleep 0.4s
+Down 6
+Sleep 0.3s
+Enter
+Sleep 0.3s
 Space
 Sleep 0.6s
 Screenshot "target/screenshots/04b-sources.png"
 
-Escape
 Type "q"

@@ -34,7 +34,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `notes/nix-workflow.md` | Practical flake / cargoHash / checks notes; probing a package needs `legacyPackages` | 2 | 2026-12-16 |
 | `notes/nixfmt.md` | bare `nix fmt` is broken on this toolchain; pass paths | 1 | 2026-12-15 |
 | `notes/rust-gotchas.md` | pinned-nightly traps: no `FRAC_1_E`, the `App` bool budget, doc examples in a bin crate | 0 | — |
-| `notes/screenshots.md` | the UI-judgement loop: `tools/screenshots.sh` → PNG → `read`; VHS 2.0 traps; tapes as key-map smoke tests | 1 | 2026-12-16 |
+| `notes/screenshots.md` | the UI-judgement loop: `tools/screenshots.sh` → PNG → `read`; VHS 2.0 traps; tapes as key-map smoke tests | 2 | 2026-12-20 |
 | `notes/corpus-curation.md` | Gutenberg/Bandcamp recipes, hygiene, typography-pass gotchas | 2 | 2026-12-15 |
 | `notes/corpus-scaffolding.md` | Why `[Verse 1]`-style lines are banned, the shape-based lint rule, and why code keeps two blank lines | 0 | — |
 | `notes/text-corpus.md` | MERGED 2026-12-16: text-corpus plan/log — corpus format, trials, filters, 108-text seed | 0 | — |
@@ -47,6 +47,7 @@ as `README.md` per the repo owner's preference; it plays the role of mtw's
 | `plans/history-binary.md` | PLAN **done** 2026-12-18 on `feat/history-binary` (3/3): TTH1 binary day-file store, one-shot v1 migration, dedup — awaits owner review/merge | 0 | — |
 | `plans/profiles.md` | PLAN **done** 2026-12-18, **merged** (PR #3): `-p/--profile` isolated data+config roots, `$TYPETRAINER_ROOT` layout root, `list-profiles`/`delete-profile`, create-prompt, file-override refusal | 0 | — |
 | `notes/improved-statistics.md` | MERGED 2026-12-19 (PR #4): improved-statistics plan/log — Stats tab, EWPM, hand-painted chart, by lang · by type chains, run menu · replay · viewers, named-slice ordering | 1 | 2026-12-19 |
-| `plans/named-slices.md` | PLAN: `feat/named-slices` — metadata slice trees (named nodes, char ranges), tree-bound autoslicer (nodes + sibling joins), stats split by named slices with partial (in-slice) wpm/acc, 108-text corpus tree authoring | 0 | — |
-| `plans/texts-tab.md` | PLAN: `feat/named-slices` — texts explorer tab (corpus ▸ Built in ▸ dir tree sidebar, metadata + preview page with slice map), stats Go-to crosslinks share the escape stack | 0 | — |
+| `notes/named-slices.md` | MERGED 2026-12-20 (PR #5): named-slices plan/log — metadata slice trees (named nodes, char ranges), tree-bound autoslicer (nodes + sibling joins), stats split by named slices with partial (in-slice) wpm/acc, 108-text corpus tree authoring | 0 | — |
+| `notes/texts-tab.md` | MERGED 2026-12-20 (PR #5): texts-tab plan/log — texts explorer tab (corpus ▸ Built in ▸ dir tree sidebar, metadata + preview page with tab-wide slice map), stats Go-to crosslinks share the escape stack | 0 | — |
+| `plans/improved-config.md` | PLAN **done** 2026-12-20 on `feat/improved-config` (4/4), awaits owner review/merge: config pages (Recommender, Text sets) + help window, set store gating the recommender, Esc quick menu, escape strip | 0 | — |
 | `plans/TEMPLATE.md` | Template for new plan files (feature workflow: AGENTS.md) | 0 | — |

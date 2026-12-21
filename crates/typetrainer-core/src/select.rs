@@ -3,26 +3,26 @@
 //!
 //! Two layers, deliberately different in kind. **Set filters** (`Filter`) are
 //! absolute: a category, language or id prefix either admits a text or does
-//! not. **Criteria** ([`RowSet`], one [`RecoConfig`] profile per kind) are
-//! never absolute: each is a slider (a target value) plus a [`Weight`]
-//! (`off · advice · preference · requirement`), and distance from the target
-//! only lowers a text's weight.
+//! not. **Criteria** ([`RowSet`], one working profile plus the named
+//! [`Profile`] bundles saved from it) are never absolute: each is a slider
+//! (a target value) plus a [`Weight`] (`off · advice · preference ·
+//! requirement`), and distance from the target only lowers a text's weight.
 //! A criterion at `requirement` still cannot exclude anything — if every text
 //! misses, the closest ones simply weigh most. That is what keeps a pick from
 //! ever failing while some text survives the set filters.
 
+pub mod sets;
+
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use sets::{TextSet, TextSets};
 
-use crate::corpus::{Corpus, Kind, TextEntry};
+use crate::corpus::{Corpus, TextEntry};
 
-/// Trial-window slider axis, in words: how much text one run shows.
-pub const WINDOW_MIN: usize = 20;
-/// Upper end of the trial-window slider axis.
-pub const WINDOW_MAX: usize = 200;
-/// Length slider axis, in words of practice text. The window and the
-/// length share the 20–200 axis so both sliders read and move the same way.
+/// Length slider axis, in words of practice text: the same number is
+/// both what the pick reaches for and what the run is cut to (round 2
+/// M7 merged the trial window into this row).
 pub const LENGTH_MIN: f64 = 20.0;
 /// Upper end of the length slider axis.
 pub const LENGTH_MAX: f64 = 200.0;
@@ -258,10 +258,10 @@ impl Dial {
     }
 }
 
-/// What a relevant text of **one kind** looks like: the five criteria the
-/// configuration screen tunes, four of which start off (the two
-/// model-driven ones start on, so a fresh user still gets a
-/// weakness-driven pick). [`RecoConfig`] keeps one row set per kind.
+/// What a relevant text looks like: the five criteria the configuration
+/// screen tunes, four of which start off (the two model-driven ones start
+/// on, so a fresh user still gets a weakness-driven pick). One row set is
+/// the working criteria; named [`Profile`] bundles save copies of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RowSet {
     /// Length of the practice run, in words.
@@ -407,20 +407,18 @@ impl RowSet {
             * difficulty.damp(avg_word_len, DIFFICULTY_SPAN)
     }
 
-    /// How long a practice run to offer: the length slider while it is on,
-    /// otherwise the trial window.
+    /// How long a practice run to offer: the `length` target, always —
+    /// the row's weight steers the *pick*, never the size of the slice
+    /// (plan `improved-config` round 2: the trial window merged into
+    /// this row).
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the clamped target is a word count inside 20..=200"
     )]
-    pub fn slice_budget(&self, window_words: usize) -> usize {
-        if self.length.weight.is_on() {
-            self.length_target().round() as usize
-        } else {
-            window_words.max(1)
-        }
+    pub fn slice_budget(&self) -> usize {
+        self.length_target().round() as usize
     }
 
     /// Bring slider targets back onto their axes. A file written under an
@@ -511,9 +509,9 @@ struct SavedRow {
     target: Option<f64>,
 }
 
-/// One profile's five rows, as the file spells them — the object under
-/// `profiles.prose` / `profiles.code`, and (flattened to the top level) the
-/// whole body of a v1 file.
+/// One bundle's five rows, as the file spells them — the object under
+/// `current.rows` and under each `profiles` entry, and (flattened to the
+/// top level) the whole body of a v1 file.
 #[derive(Debug, Clone, Copy, Serialize)]
 struct SavedSet {
     length: SavedRow,
@@ -543,53 +541,74 @@ impl From<&RowSet> for SavedSet {
     }
 }
 
-/// The two profiles side by side in the file.
-#[derive(Debug, Clone, Copy, Serialize)]
-struct SavedProfiles {
-    prose: SavedSet,
-    code: SavedSet,
+/// The file's `current` section (v4): the set gating the pool, the
+/// working criteria, and the filters put over that set.
+#[derive(Debug, Clone, Serialize)]
+struct SavedCurrent {
+    set: String,
+    rows: SavedSet,
+    #[serde(skip_serializing_if = "Sources::is_all")]
+    filters: Sources,
 }
 
-/// The v2 [`Settings`] file:
+/// One `profiles` entry (v4): a named save of the same bundle.
+#[derive(Debug, Clone, Serialize)]
+struct SavedProfile {
+    name: String,
+    set: String,
+    rows: SavedSet,
+    #[serde(skip_serializing_if = "Sources::is_all")]
+    filters: Sources,
+}
+
+/// The current [`Settings`] file (v4):
 ///
 /// ```json
-/// {"v":2,"profiles":{"prose":{"length":{"weight":"off","target":60}, …},
-///                    "code":{ … }},
-///  "sources":{"languages":["en"],"categories":["songs"]}}
+/// {"v":4,"current":{"set":"winter","rows":{"length":{"weight":"off","target":60}, …},
+///                   "filters":{"languages":["en"],"categories":["songs"]}},
+///  "profiles":[{"name":"winter focus","set":"winter","rows":{ … }}],
+///  "sets":[{"name":"winter","nodes":["songs/en"]}]}
 /// ```
 ///
 /// A separate type rather than the config's own derives, so the model rows
-/// can omit their target. Reading is *not* this type's job: the reader works
-/// on the raw JSON value, which is how it can offer both shapes — the flat
-/// v1 rows and the v2 `profiles` object — without `v` ever deciding. A
-/// missing row means the built-in default; an unknown key, a broken row or a
-/// newer version are ignored.
+/// can omit their target, and so the sections can stay out of the file
+/// while they hold nothing. Reading is *not* this type's job: the reader
+/// works on the raw JSON value, which is how it can offer every shape —
+/// the flat v1 rows, the v2/v3 `profiles` *object*, the v4 `profiles`
+/// *array* — without `v` ever deciding. A missing row means the built-in
+/// default; an unknown key, a broken row or a newer version are ignored.
 #[derive(Debug, Clone, Serialize)]
 struct Saved {
     v: u32,
-    profiles: SavedProfiles,
-    #[serde(skip_serializing_if = "Sources::is_all")]
-    sources: Sources,
-}
-
-impl From<RecoConfig> for Saved {
-    fn from(cfg: RecoConfig) -> Self {
-        Self {
-            v: RecoConfig::FILE_VERSION,
-            profiles: SavedProfiles {
-                prose: SavedSet::from(&cfg.prose),
-                code: SavedSet::from(&cfg.code),
-            },
-            sources: Sources::default(),
-        }
-    }
+    current: SavedCurrent,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    profiles: Vec<SavedProfile>,
+    /// The user's text sets; empty until one is made (and `default` is
+    /// never among them), so the section vanishes from a sets-free file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sets: Vec<TextSet>,
 }
 
 impl From<&Settings> for Saved {
     fn from(settings: &Settings) -> Self {
         Self {
-            sources: settings.sources.clone(),
-            ..Self::from(settings.config)
+            v: Settings::FILE_VERSION,
+            current: SavedCurrent {
+                set: settings.sets.active.clone(),
+                rows: SavedSet::from(&settings.rows),
+                filters: settings.sources.clone(),
+            },
+            profiles: settings
+                .profiles
+                .iter()
+                .map(|p| SavedProfile {
+                    name: p.name.clone(),
+                    set: p.set.clone(),
+                    rows: SavedSet::from(&p.rows),
+                    filters: p.filters.clone(),
+                })
+                .collect(),
+            sets: settings.sets.sets.clone(),
         }
     }
 }
@@ -624,160 +643,85 @@ fn read_set(obj: Option<&Value>) -> RowSet {
     set
 }
 
-/// Read a settings document of either shape: a `profiles` object opens the
-/// v2 reading, anything else is the flat v1 body — its rows are the prose
-/// profile, and `code` gets the built-in defaults (the owner had no code
-/// profile to have tuned). The `sources` section rides along with either.
-fn read_doc(doc: &Value) -> (RecoConfig, Sources) {
-    let config = match doc.get("profiles") {
-        Some(profiles) => RecoConfig {
-            prose: read_set(profiles.get("prose")),
-            code: read_set(profiles.get("code")),
-        },
-        None => RecoConfig {
-            prose: read_set(Some(doc)),
-            code: RowSet::default(),
-        },
+/// One `profiles` array entry (v4), tolerantly: a nameless entry is no
+/// entry at all; the rest defaults like every other section.
+fn read_profile(v: &Value) -> Option<Profile> {
+    let name = v.get("name").and_then(Value::as_str)?;
+    Some(Profile {
+        name: name.to_owned(),
+        set: v
+            .get("set")
+            .and_then(Value::as_str)
+            .unwrap_or(TextSets::DEFAULT)
+            .to_owned(),
+        rows: read_set(v.get("rows")),
+        filters: v
+            .get("filters")
+            .and_then(|f| serde_json::from_value::<Sources>(f.clone()).ok())
+            .unwrap_or_default(),
+    })
+}
+
+/// Read a settings document of any shape. The v4 file is decided by its
+/// `current` object: rows and filters come from it, and the `profiles`
+/// *array* is the saved list. A v2/v3 file's `profiles` **object** hands
+/// its prose rows to the working criteria — the code half is dropped with
+/// the two-kind mechanism (owner decision, plan `improved-config` round
+/// 2) — and the flat v1 body is the rows themselves. `sets` rides along
+/// with every shape; the gate is v4's `current.set`, else v3's top-level
+/// `active`, else `default`.
+fn read_doc(doc: &Value) -> (RowSet, Sources, Vec<Profile>, TextSets) {
+    let current = doc.get("current").filter(|v| v.is_object());
+    let (rows, gate, sources) = match current {
+        Some(current) => (
+            read_set(current.get("rows")),
+            current
+                .get("set")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            current
+                .get("filters")
+                .and_then(|f| serde_json::from_value::<Sources>(f.clone()).ok())
+                .unwrap_or_default(),
+        ),
+        None => (
+            match doc.get("profiles") {
+                Some(profiles) if profiles.is_object() => read_set(profiles.get("prose")),
+                _ => read_set(Some(doc)),
+            },
+            None,
+            doc.get("sources")
+                .and_then(|s| serde_json::from_value::<Sources>(s.clone()).ok())
+                .unwrap_or_default(),
+        ),
     };
-    let sources = doc
-        .get("sources")
-        .and_then(|s| serde_json::from_value::<Sources>(s.clone()).ok())
+    let profiles = doc
+        .get("profiles")
+        .filter(|v| v.is_array())
+        .map(|list| {
+            list.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(read_profile)
+                .collect()
+        })
         .unwrap_or_default();
-    (config, sources)
-}
-
-/// The criteria the configuration screen tunes, **one row set per kind**:
-/// prose and code fail under the fingers differently, so each candidate is
-/// scored against its kind's profile (`plans/source-selection.md`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct RecoConfig {
-    /// Rows for ordinary human-language texts.
-    pub prose: RowSet,
-    /// Rows for source code.
-    pub code: RowSet,
-}
-
-impl RecoConfig {
-    /// Format version written into the saved settings. Readers do not branch
-    /// on it — the presence of a `profiles` object decides the shape — but a
-    /// human opening the file sees what was written.
-    pub const FILE_VERSION: u32 = 2;
-
-    /// The profile a text of this kind is scored against.
-    #[must_use]
-    pub const fn for_kind(self, kind: Kind) -> RowSet {
-        match kind {
-            Kind::Prose => self.prose,
-            Kind::Code => self.code,
-        }
-    }
-
-    /// The slot a profile is committed back into.
-    pub fn for_kind_mut(&mut self, kind: Kind) -> &mut RowSet {
-        match kind {
-            Kind::Prose => &mut self.prose,
-            Kind::Code => &mut self.code,
-        }
-    }
-
-    /// One row set for both kinds: a configuration that does not tell
-    /// prose from code — what a fresh user has, and what a v1 file leaves
-    /// the untouched kind to be.
-    #[must_use]
-    pub const fn same(rows: RowSet) -> Self {
-        Self {
-            prose: rows,
-            code: rows,
-        }
-    }
-
-    /// Bring both profiles' slider targets back onto their axes.
-    pub fn clamp_axes(&mut self) {
-        self.prose.clamp_axes();
-        self.code.clamp_axes();
-    }
-
-    /// One line for the config screen and the manual: the shared summary
-    /// while both kinds are tuned the same, `prose … · code …` once they
-    /// diverge. Empty text means history alone.
-    #[must_use]
-    pub fn summary(&self) -> String {
-        if self.prose == self.code {
-            return self.prose.summary();
-        }
-        let side = |label: &str, rows: &RowSet| {
-            let rows = rows.summary();
-            if rows.is_empty() {
-                format!("{label} history")
-            } else {
-                format!("{label} {rows}")
-            }
-        };
-        format!(
-            "{} · {}",
-            side("prose", &self.prose),
-            side("code", &self.code)
-        )
-    }
-
-    /// Read saved settings. Tolerant by design — every row and section has a
-    /// default, and both file shapes load: the flat v1 body becomes the
-    /// prose profile (`code` stays built-in defaults), a v2 `profiles`
-    /// object fills both, and half a file applies exactly the half it holds.
-    ///
-    /// ```
-    /// # use typetrainer_core::select::{RecoConfig, Weight};
-    /// let v1 = RecoConfig::from_json(r#"{"v":1,"novelty":{"weight":"advice"}}"#)
-    ///     .expect("a v1 row is a whole file");
-    /// assert_eq!(v1.prose.novelty.weight, Weight::Advice);
-    /// assert_eq!(v1.code, RecoConfig::default().code, "code defaulted");
-    /// let v2 = RecoConfig::from_json(
-    ///     r#"{"v":2,"profiles":{"code":{"length":{"weight":"requirement","target":40}}}}"#,
-    /// )
-    /// .expect("half a v2 file half-applies");
-    /// assert_eq!(v2.code.length.weight, Weight::Requirement);
-    /// assert_eq!(v2.prose, RecoConfig::default().prose);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`serde_json::Error`] when `src` is not JSON at all — the caller shows
-    /// the note and practices on the defaults.
-    pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
-        let doc: Value = serde_json::from_str(src)?;
-        Ok(read_doc(&doc).0)
-    }
-
-    /// Render the profiles for disk, pretty-printed: the file is meant to be
-    /// read and hand-edited.
-    ///
-    /// ```
-    /// # use typetrainer_core::select::{Dial, RecoConfig, RowSet, Weight};
-    /// let cfg = RecoConfig {
-    ///     code: RowSet {
-    ///         novelty: Dial {
-    ///             weight: Weight::Requirement,
-    ///             target: 0.0,
-    ///         },
-    ///         ..RowSet::default()
-    ///     },
-    ///     ..RecoConfig::default()
-    /// };
-    /// let text = cfg.to_json().expect("names and numbers");
-    /// assert_eq!(RecoConfig::from_json(&text).expect("round trip"), cfg);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`serde_json::Error`] if the configuration cannot be written as JSON;
-    /// its fields are enum names and numbers, so in practice it does not fail.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&Saved::from(*self))
-    }
+    let sets = doc
+        .get("sets")
+        .and_then(|s| serde_json::from_value::<Vec<TextSet>>(s.clone()).ok())
+        .unwrap_or_default();
+    let active = gate.or_else(|| doc.get("active").and_then(Value::as_str).map(str::to_owned));
+    let active = active.unwrap_or_else(|| TextSets::DEFAULT.to_owned());
+    (
+        rows,
+        sources,
+        profiles,
+        TextSets { sets, active }.sanitized(),
+    )
 }
 
 /// Absolute predicates: which texts are in play at all. Everything about
-/// *how much* a text is wanted lives in [`RecoConfig`] instead.
+/// *how much* a text is wanted lives in the working [`RowSet`] instead.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
     /// Allowed category names; empty = all categories.
@@ -788,6 +732,11 @@ pub struct Filter {
     pub include: Vec<String>,
     /// Excluded id prefixes; wins over `include`.
     pub exclude: Vec<String>,
+    /// The active text set's node paths (plan `improved-config`): a text
+    /// survives only if one of them covers its id, exactly as
+    /// [`TextSet::contains`] counts. Empty gates nothing — the implicit
+    /// `default` set, and every run started without one.
+    pub set_nodes: Vec<String>,
 }
 
 impl Filter {
@@ -799,6 +748,9 @@ impl Filter {
             return false;
         }
         if !self.languages.is_empty() && !self.languages.contains(&entry.meta.language) {
+            return false;
+        }
+        if !self.set_nodes.is_empty() && !self.set_nodes.iter().any(|n| sets::covers(n, id)) {
             return false;
         }
         if !self.exclude.iter().any(|p| id.starts_with(p.as_str()))
@@ -854,7 +806,8 @@ impl Sources {
 
     /// This selection as a full [`Filter`] over the same id-prefix rules
     /// `base` carries — so counting corpus entries through it counts exactly
-    /// what the tab's read-out counts.
+    /// what the tab's read-out counts. The active set's gate rides along
+    /// too: what the recommender obeys is the gated pool.
     #[must_use]
     pub fn filter_over(&self, base: &Filter) -> Filter {
         Filter {
@@ -862,6 +815,7 @@ impl Sources {
             languages: self.languages.clone(),
             include: base.include.clone(),
             exclude: base.exclude.clone(),
+            set_nodes: base.set_nodes.clone(),
         }
     }
 
@@ -891,29 +845,58 @@ impl Sources {
     }
 }
 
-/// Everything the app persists in `recommendation.json`: the criteria the
-/// configuration screen tunes plus the pool the sources tab tunes. One type
-/// because one file holds both — the `sources` section simply rides along.
+/// A named bundle of recommender settings, saved by `s` and loaded by `l`
+/// on the Recommender page (plan `improved-config` round 2): the set that
+/// gates the pool, the five criterion rows, and the filters put over that
+/// set. A profile rides the file's `profiles` list; the working state the
+/// page edits lives directly on [`Settings`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Profile {
+    /// The name the save dialog typed — unique in the list.
+    pub name: String,
+    /// The text set gating the pool when the bundle was saved.
+    pub set: String,
+    /// The five criteria.
+    pub rows: RowSet,
+    /// The type/language filters over the set.
+    pub filters: Sources,
+}
+
+/// Everything the app persists in `recommendation.json` (v4): the working
+/// criteria and filters, the named profiles `s`/`l` save and load, and the
+/// named text sets the sets page curates (plan `improved-config`). One
+/// type because one file holds all three — each section simply rides along.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
-    /// The two per-kind profiles.
-    pub config: RecoConfig,
-    /// The pool selection.
+    /// The working criteria — what the Recommender page tunes.
+    pub rows: RowSet,
+    /// The working filters put over the gating set.
     pub sources: Sources,
+    /// The named profiles saved from the working state.
+    pub profiles: Vec<Profile>,
+    /// The user's text sets and which one gates the pool.
+    pub sets: TextSets,
 }
 
 impl Settings {
-    /// Read a whole saved file, as tolerantly as [`RecoConfig::from_json`]:
-    /// every row and section is defaulted, so a criteria-only file carries
-    /// no selection and a selection-only file carries default criteria —
-    /// in either file shape.
+    /// The format version written into the saved settings. Readers do not
+    /// branch on it — [`read_doc`] reads by shape — but a human opening the
+    /// file sees what was written. v2 added `sources`, v3 the `sets`, and
+    /// v4 replaced the two kind profiles with the `current` bundle plus
+    /// the `profiles` list (plan `improved-config` round 2).
+    pub const FILE_VERSION: u32 = 4;
+
+    /// Read a whole saved file, tolerantly: every row and section is
+    /// defaulted, any era's shape loads, and the v2/v3 prose rows become
+    /// the working criteria while the code half is dropped (round 2).
     ///
     /// ```
     /// # use typetrainer_core::select::Settings;
     /// let s = Settings::from_json(r#"{"sources":{"languages":["de"]}}"#)
     ///     .expect("one section is a whole file");
     /// assert_eq!(s.sources.languages, ["de"]);
-    /// assert!(s.config.to_json().is_ok(), "the criteria rode in as defaults");
+    /// assert_eq!(s.rows, Settings::default().rows, "criteria rode in as defaults");
+    /// assert!(s.sets.is_default(), "a v2 file has no gate");
     /// ```
     ///
     /// # Errors
@@ -921,19 +904,34 @@ impl Settings {
     /// [`serde_json::Error`] when `src` is not JSON at all.
     pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
         let doc: Value = serde_json::from_str(src)?;
-        let (config, sources) = read_doc(&doc);
-        Ok(Self { config, sources })
+        let (rows, sources, profiles, sets) = read_doc(&doc);
+        Ok(Self {
+            rows,
+            sources,
+            profiles,
+            sets,
+        })
     }
 
-    /// Render the whole file. The `sources` section is omitted while nothing
-    /// is selected, so a plain criteria file keeps its old, minimal shape.
+    /// Render the whole file. The `filters` and `profiles` sections are
+    /// omitted while they hold nothing, and the `sets` list while no set
+    /// exists, so a plain criteria file keeps a minimal shape.
     ///
     /// ```
-    /// # use typetrainer_core::select::{Settings, Sources};
+    /// # use typetrainer_core::select::{Profile, Settings, Sources, TextSet, TextSets};
     /// let s = Settings {
     ///     sources: Sources {
     ///         languages: vec!["en".into()],
     ///         categories: vec![],
+    ///     },
+    ///     profiles: vec![Profile {
+    ///         name: "winter focus".into(),
+    ///         set: "winter".into(),
+    ///         ..Profile::default()
+    ///     }],
+    ///     sets: TextSets {
+    ///         sets: vec![TextSet { name: "winter".into(), nodes: vec!["songs/en".into()] }],
+    ///         active: "winter".into(),
     ///     },
     ///     ..Settings::default()
     /// };
@@ -953,19 +951,19 @@ impl Settings {
 /// Pick one corpus entry: absolute filters, then weighted sampling of the
 /// survivors with `rng` (sampling *with* replacement — a text can repeat).
 ///
-/// Weights are each survivor's kind profile run through
-/// [`RowSet::shape_score`] ([`RecoConfig::for_kind`]): the model-driven
-/// criteria are not this function's business (they need a history, and the
-/// startup pick runs before one is read). If every survivor weighs the same
-/// the dart is uniform; if the weights somehow sum to nothing
-/// [`weighted_sample`] falls back to uniform, so selection never fails while
-/// some text survives the absolute filters. Returns `None` only when the
-/// absolute filters reject the whole corpus.
+/// Weights are each survivor run through [`RowSet::shape_score`] with the
+/// one working profile (round 2 M7: prose and code no longer score apart):
+/// the model-driven criteria are not this function's business (they need a
+/// history, and the startup pick runs before one is read). If every
+/// survivor weighs the same the dart is uniform; if the weights somehow sum
+/// to nothing [`weighted_sample`] falls back to uniform, so selection never
+/// fails while some text survives the absolute filters. Returns `None` only
+/// when the absolute filters reject the whole corpus.
 #[must_use]
 pub fn select<'c>(
     corpus: &'c Corpus,
     filter: &Filter,
-    config: &RecoConfig,
+    rows: &RowSet,
     rng: &mut impl Rng,
 ) -> Option<&'c TextEntry> {
     let survivors: Vec<&TextEntry> = corpus
@@ -978,11 +976,7 @@ pub fn select<'c>(
     }
     let weights: Vec<f64> = survivors
         .iter()
-        .map(|entry| {
-            config
-                .for_kind(entry.meta.kind())
-                .shape_score(entry.word_count, entry.avg_word_len)
-        })
+        .map(|entry| rows.shape_score(entry.word_count, entry.avg_word_len))
         .collect();
     let index = weighted_sample(&weights, rng)?;
     survivors.get(index).copied()

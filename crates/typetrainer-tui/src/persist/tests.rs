@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use typetrainer_core::engine::Session;
-use typetrainer_core::select::{Dial, RecoConfig, RowSet, Settings, Sources, Weight};
+use typetrainer_core::select::{Dial, RowSet, Settings, Sources, Weight};
 use typetrainer_core::trial::{Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord, ModeTag};
 
@@ -369,24 +369,22 @@ fn config_path_follows_the_history_rules() {
 fn criteria_round_trip_through_the_file() {
     let file = TempFile::with_ext("cfg", "json");
     let want = Settings {
-        config: RecoConfig {
-            prose: RowSet {
-                length: Dial {
-                    weight: Weight::Requirement,
-                    target: 120.0,
-                },
-                novelty: Dial {
-                    weight: Weight::Advice,
-                    target: 0.0,
-                },
-                ..RowSet::default()
+        rows: RowSet {
+            length: Dial {
+                weight: Weight::Requirement,
+                target: 120.0,
             },
-            ..RecoConfig::default()
+            novelty: Dial {
+                weight: Weight::Advice,
+                target: 0.0,
+            },
+            ..RowSet::default()
         },
         sources: Sources {
             languages: vec!["en".into()],
             categories: vec!["songs".into()],
         },
+        ..Settings::default()
     };
     save_settings_to(&file.0, &want).expect("write");
     let (got, note) = settings_at(Some(&file.0));
@@ -394,7 +392,7 @@ fn criteria_round_trip_through_the_file() {
     assert_eq!(note, None, "a readable file says nothing");
     let src = std::fs::read_to_string(&file.0).expect("read");
     assert!(
-        src.contains("\"v\": 2"),
+        src.contains("\"v\": 4"),
         "the file names its version: {src}"
     );
     assert!(src.contains('\n'), "pretty-printed for a human: {src}");
@@ -444,10 +442,9 @@ fn saving_creates_the_data_dir() {
 }
 
 #[test]
-fn a_v1_file_loads_into_the_prose_profile() {
-    // Every file written before per-kind profiles is flat rows — a v1 body
-    // read at startup must become the *prose* profile with code left at the
-    // built-ins, not junk and not a warning.
+fn a_v1_file_loads_into_the_working_rows() {
+    // Every file written before the profile list is flat rows — a v1 body
+    // read at startup becomes the working criteria, not junk and not a note.
     let file = TempFile::with_ext("cfgv1", "json");
     std::fs::write(
         &file.0,
@@ -457,13 +454,13 @@ fn a_v1_file_loads_into_the_prose_profile() {
     .expect("write a v1 file");
     let (got, note) = settings_at(Some(&file.0));
     assert_eq!(note, None, "the old shape is readable, not a note");
-    assert_eq!(got.config.prose.length.weight, Weight::Requirement);
-    assert_eq!(got.config.prose.length.target, 120.0);
-    assert_eq!(got.config.prose.novelty.weight, Weight::Advice);
+    assert_eq!(got.rows.length.weight, Weight::Requirement);
+    assert_eq!(got.rows.length.target, 120.0);
+    assert_eq!(got.rows.novelty.weight, Weight::Advice);
     assert_eq!(
-        got.config.code,
-        RecoConfig::default().code,
-        "the code profile starts at the built-ins"
+        got.rows.weakness,
+        Settings::default().rows.weakness,
+        "unmentioned rows start at the built-ins"
     );
     assert_eq!(got.sources.languages, ["de"], "the selection rode along");
 }

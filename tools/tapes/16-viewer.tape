@@ -30,8 +30,9 @@ Enter
 # The generous first sleep: this tape usually renders right after a
 # build, and `n` typed before the app is up derails every later block.
 Sleep 2.5s
-# Esc to config, `n` = the seeded dart onto the `Verse 1` node, Esc
-# back to practice — then one `Space` per line gap (one whitespace key
+# Esc opens the quick menu over the run, `n` = the seeded dart onto the
+# `Verse 1` node (the menu holds), Esc closes it back to typing — then
+# one `Space` per line gap (one whitespace key
 # writes the whole whitespace run; Type cannot carry a newline).
 Escape
 Sleep 0.5s
@@ -58,14 +59,16 @@ Type "q"
 Sleep 0.5s
 
 # The stats shell; the single stored run is what the run list selects.
-# (`Escape` first: the fresh instance opens ON practice, where `s` is a
-# typed keystroke, not the stats key — that key lives on the config tab.)
+# (`Tab` ×3: the fresh instance opens ON practice, and nothing crosses
+# tabs but `Tab` itself since round 2 took the `s` crosslinks away.)
 Type "./target/debug/typetrainer"
 Enter
 Sleep 2.5s
-Escape
+Tab
 Sleep 0.3s
-Type "s"
+Tab
+Sleep 0.3s
+Tab
 Sleep 0.8s
 
 # `t` — *to text*: the run's page opens on the Texts tab, the meta
@@ -124,10 +127,8 @@ Type "stirred amidst the trees of the garden,"
 Sleep 0.5s
 Ctrl+D
 Sleep 0.8s
-# Escape retires the results banner to config; `s` opens stats, where
-# the newest run — Dorian — is already the selected row.
-Escape
-Sleep 0.3s
+# The run is finished, so `s` answers from practice itself and opens
+# stats, where the newest run — Dorian — is already the selected row.
 Type "s"
 Sleep 0.8s
 # `t` crosses to Dorian's page, `s` `s` to *colours*: every top node in

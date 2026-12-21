@@ -1,6 +1,6 @@
 # Plan: Named slices — metadata-authored slice trees, tree-bound autoslicer, slice-split stats
 
-Status: planning 2026-12-19 (branch `feat/named-slices`)
+Status: done — merged 2026-12-20 (PR #5, `feat/named-slices`)
 Created: 2026-12-19
 
 ## Goal

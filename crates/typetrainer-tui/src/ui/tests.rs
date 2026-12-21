@@ -11,9 +11,10 @@ use ratatui::style::{Color, Modifier};
 
 use super::*;
 use crate::app::tests::{
-    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, named_app, replay_of, scope_of, stored_attempt,
+    CHAPTER, TWO_SLICES, corpus_with, head_tail_app, mixed_corpus, named_app, replay_of, scope_of,
+    stored_attempt,
 };
-use crate::app::{App, Layer, Overlay, Screen, SidebarTab};
+use crate::app::{App, ConfigPage, Layer, Screen, SetCol, SidebarTab};
 use crate::ui::theme::{Depth, Theme};
 
 fn app_fixture() -> App {
@@ -26,9 +27,8 @@ fn app_on(text: &str) -> App {
     App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -51,6 +51,16 @@ fn alt_key(code: KeyCode) -> KeyEvent {
 /// Render `app` into a fixed buffer and return all cell symbols as text.
 fn render(app: &App) -> String {
     buffer(app, 100, 20)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect()
+}
+
+/// Like [`render`], but four rows taller — tall enough for a config
+/// body under the location headline to keep all of its lines.
+fn render_config(app: &App) -> String {
+    buffer(app, 100, 24)
         .content()
         .iter()
         .map(ratatui::buffer::Cell::symbol)
@@ -89,7 +99,7 @@ fn footer_is_minimal_in_typing_mode() {
     // Typing mode shows only the route out — no F-key clutter.
     let app = app_fixture();
     let screen = render(&app);
-    assert!(screen.contains("[esc] config"), "{screen}");
+    assert!(screen.contains("[esc] menu"), "{screen}");
     assert!(!screen.contains("f2"), "no F-keys in typing mode");
     assert!(!screen.contains("f5"), "no F-keys in typing mode");
 }
@@ -553,7 +563,7 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
     let mut app = app_fixture();
     app.on_key(KeyCode::Char('h').into());
     app.on_key(KeyCode::Esc.into()); // to config — clock pauses
-    app.on_key(KeyCode::Enter.into()); // back to typing — still paused
+    app.on_key(KeyCode::Esc.into()); // back to typing — still paused
     let screen = render(&app);
     assert!(
         screen.contains("paused"),
@@ -567,16 +577,19 @@ fn paused_clock_is_hinted_until_the_first_keystroke() {
 }
 
 #[test]
-fn config_tab_lists_the_run_and_its_keys() {
+fn config_tab_shows_the_pages_and_the_focused_page() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
+    app.on_key(KeyCode::Tab.into());
     assert_eq!(app.screen, Screen::Config);
     let screen = render(&app);
-    assert!(screen.contains("next"), "lists next text hotkey:\n{screen}");
-    assert!(screen.contains("cycle mode"), "lists mode hotkey");
     assert!(
-        screen.contains("configuration"),
-        "lists the configuration hotkey"
+        screen.contains("▸ Recommender") && screen.contains("Text sets"),
+        "the page sidebar lists the pages:\n{screen}"
+    );
+    assert!(screen.contains("length"), "the page's gauges: {screen}");
+    assert!(
+        screen.contains("set — the named subset the pool is cut through"),
+        "the help window names the focused row:\n{screen}"
     );
     assert!(screen.contains("quit"), "lists quit hotkey");
     assert!(!screen.contains("reversed"), "the legend moved to help");
@@ -590,10 +603,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 43 rows: the whole manual panel (39 content lines since the texts
-    // tab joined it, plan `texts-tab`) plus the tab bar and footer must
-    // fit for the bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 43)).join("\n");
+    // 46 rows: the whole manual panel (42 content lines since the text
+    // sets page joined it, plan `improved-config`) plus the tab bar and
+    // footer must fit for the bottom lines to be on screen.
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -622,71 +635,76 @@ fn help_tab_is_the_manual_and_opens_from_config() {
 }
 
 #[test]
-fn reco_overlay_lists_the_window_and_the_five_criteria() {
+fn the_recommender_page_lists_the_five_criteria() {
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into()); // to config
-    app.on_key(KeyCode::Char('f').into()); // open the configuration screen
-    assert_eq!(app.overlay, Overlay::Reco);
+    app.on_key(KeyCode::Tab.into()); // to config — home page
     let screen = render(&app);
-    assert!(screen.contains("window"), "{screen}");
     assert!(screen.contains("length"), "{screen}");
     assert!(screen.contains("difficulty"), "{screen}");
     assert!(screen.contains("measured"), "{screen}");
     assert!(screen.contains("preference"), "{screen}");
     assert!(screen.contains("off"), "{screen}");
     assert!(screen.contains("60 words"), "{screen}");
-    assert!(screen.contains("nothing is excluded"), "{screen}");
+    assert!(screen.contains("Recommender options"), "{screen}");
     assert!(
-        screen.contains("▸ window"),
-        "cursor starts on the window row: {screen}"
+        screen.contains("▸ set"),
+        "cursor starts on the set row: {screen}"
     );
 }
 
 #[test]
 fn reco_rows_are_gauges_needle_and_stops() {
-    // M4: every row can be read as a shape — three needles (window, length,
+    // M4: every row can be read as a shape — two needles (length,
     // difficulty), weight ladders filled to the active stop, words carrying
     // the same values for any terminal.
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
-    let screen = render(&app);
+    app.on_key(KeyCode::Tab.into());
+    let screen = render_config(&app);
     assert_eq!(
         screen.matches('┼').count(),
-        3,
+        2,
         "one needle per targeted row:\n{screen}"
     );
     assert!(screen.contains("▰▰▱▱ preference"), "{screen}");
     assert!(screen.contains("▱▱▱▱ off"), "{screen}");
     // The top of the ladder lights every segment — nothing is unreachable.
     app.draft.rows.novelty.weight = Weight::Requirement;
-    let screen = render(&app);
+    let screen = render_config(&app);
     assert!(screen.contains("▰▰▰▰ requirement"), "{screen}");
 }
 
 #[test]
 fn reco_footer_and_help_follow_the_selection() {
-    // Browsing shows the cursor keys and no help line; selecting a row opens
-    // the row's help at the bottom of the window and swaps the footer to the
-    // edit keys (owner request, 2026-12-17).
+    // The footer names the keys that work (owner request, 2026-12-17);
+    // the help window under the body always names the row the cursor
+    // rests on — and swaps to the edit keys once `enter` selects it
+    // (plan `improved-config`). Round 2 M8: the cursor opens on the set
+    // row, so the walk starts there.
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
+    app.on_key(KeyCode::Tab.into());
+    let screen = render(&app);
+    assert!(screen.contains("[←→] cycle set"), "{screen}");
+    assert!(screen.contains("[esc] apply · back"), "{screen}");
+    assert!(screen.contains("[alt-↑↓] pages"), "{screen}");
+    assert!(
+        screen.contains("set — the named subset the pool is cut through"),
+        "the help window names the row under the cursor:\n{screen}"
+    );
+    app.on_key(KeyCode::Down.into()); // set row -> length row
     let screen = render(&app);
     assert!(screen.contains("[↑↓] row"), "{screen}");
     assert!(screen.contains("[enter] select"), "{screen}");
-    assert!(screen.contains("[esc] apply"), "{screen}");
     assert!(
-        !screen.contains("selected —"),
-        "nothing selected, no help:\n{screen}"
-    );
-    app.on_key(KeyCode::Down.into()); // onto the length row
-    app.on_key(KeyCode::Enter.into());
-    let screen = render(&app);
-    assert!(
-        screen.contains("selected — ↑/↓ relevance · ←/→ target words"),
+        screen.contains("length — the slice length the pick reaches for"),
         "{screen}"
     );
+    app.on_key(KeyCode::Enter.into()); // select the length row
+    let screen = render(&app);
+    assert!(
+        screen.contains("length — the slice length the pick reaches for"),
+        "{screen}"
+    );
+    assert!(screen.contains("selected — enter deselects"), "{screen}");
     assert!(screen.contains("[enter] deselect"), "{screen}");
     assert!(screen.contains("[←→] words"), "{screen}");
 }
@@ -737,9 +755,8 @@ fn a_timed_run_shows_its_leftovers_on_the_result_screen() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::TimeTrial { secs: 0 },
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -787,40 +804,36 @@ fn footer_shows_a_pending_store_warning() {
 }
 
 #[test]
-fn config_panel_reports_the_history_store() {
+fn the_manual_reports_the_history_store() {
+    // The store line left the config tab with plan `improved-config`;
+    // the manual carries it, and a pending load warning shows in the
+    // footer of every tab. (Height grew with the escape-strip section.)
     let mut app = app_fixture();
-    app.screen = Screen::Config;
-    let buf = buffer(&app, 100, 30);
-    let screen = lines(&buf).join("\n");
+    app.screen = Screen::Help;
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let buf = buffer(&app, 100, 30);
-    let screen = lines(&buf).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
 #[test]
-fn a_non_default_profile_names_itself_on_both_panels() {
+fn a_non_default_profile_names_itself_in_the_manual() {
     // The default profile renders exactly as before (plan `profiles`);
-    // only a named one inserts `profile <name> · ` before the path.
+    // only a named one inserts `profile <name> · ` before the path. The
+    // store line left the config tab with plan `improved-config`.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 38)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 38)).join("\n");
+    let screen = lines(&buffer(&app, 100, 56)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
-        "help must say which dataset the run touches: {screen}"
-    );
-    app.screen = Screen::Config;
-    let screen = lines(&buffer(&app, 100, 30)).join("\n");
-    assert!(
-        screen.contains("profile rust-drill ·"),
-        "so does the config store line: {screen}"
+        "the manual must say which dataset the run touches: {screen}"
     );
 }
 
@@ -1119,15 +1132,19 @@ fn results_screen_omits_the_why_line_without_a_story() {
 fn config_screen_shows_the_weighted_criteria() {
     let mut app = app_fixture();
     app.screen = Screen::Config;
+    app.seed_draft();
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
-        screen.contains("picks by weakness preference · speed preference"),
-        "{screen}"
+        screen.contains("▰▰▱▱ preference"),
+        "the two rows the default profile lights:\n{screen}"
     );
-    assert!(screen.contains("keyboard us-qwerty"), "{screen}");
     assert!(
-        screen.contains("recommendation configuration"),
-        "f legend: {screen}"
+        screen.contains("» Config > Recommender"),
+        "the location bar names the tab and the page:\n{screen}"
+    );
+    assert!(
+        screen.contains("profile unsaved · set default"),
+        "the headline names the working profile and its gate:\n{screen}"
     );
     assert!(!screen.contains("weakness drive"), "g is gone: {screen}");
 }
@@ -1143,107 +1160,175 @@ fn practice_title_marks_a_sliced_trial() {
     );
 }
 
-/// App over two `books/en` texts — enough for the chip counts to read `2`.
+/// App over two `books/en` texts — enough for the filter counts to read `2`.
 fn sources_app() -> App {
     App::with_rng(
         corpus_with(&[("one", "hello world"), ("two", "again hello")]),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/one"),
         rand::SeedableRng::seed_from_u64(7),
     )
     .expect("fixture")
 }
 
-fn open_f_screen(app: &mut App) {
+/// Park the app on the config tab, its draft re-seeded — the way
+/// `goto` leaves it, without the key travel (plan `improved-config`).
+fn open_config(app: &mut App) {
     app.screen = Screen::Config;
-    app.on_key(KeyCode::Char('f').into());
+    app.seed_draft();
+}
+
+/// Walk the Recommender panel's cursor from the set row onto the
+/// filters header, open the fold and step *into* the types list
+/// (round 2 M8: the filters are panel rows; round 3 M10: behind a
+/// dropdown; M11: `enter` lands inside the lists).
+fn onto_types(app: &mut App) {
+    open_config(app);
+    for _ in 0..super::super::app::Draft::FILTERS {
+        app.on_key(KeyCode::Down.into());
+    }
+    app.on_key(KeyCode::Enter.into()); // open the filters, into the types
+}
+
+/// The one-panel's rows need a taller canvas than the old `render`
+/// default; the body gives way first on a short terminal.
+fn wide(app: &App) -> String {
+    lines(&buffer(app, 100, 30)).join("\n")
 }
 
 #[test]
-fn the_f_screen_opens_on_the_criteria_panel_and_names_both_tabs() {
+fn the_page_opens_as_one_panel_with_set_sliders_and_filters() {
+    // Round 2 M8: the `p` walk is gone — set, criteria and the filters
+    // are rows of the same panel. Round 3 M10: the filter lists fold
+    // behind the filters header, which `enter` opens. The panel is
+    // taller now, so the fixture canvas grows with it.
     let mut app = app_fixture();
-    open_f_screen(&mut app);
-    let screen = render(&app);
-    assert!(screen.contains("recommendation configuration"), "{screen}");
-    assert!(screen.contains("criteria"), "mini tab row: {screen}");
-    assert!(screen.contains("sources"), "mini tab row: {screen}");
+    open_config(&mut app);
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(screen.contains("Recommender"), "{screen}");
+    assert!(
+        screen.contains("▸ set"),
+        "the gate row heads the panel: {screen}"
+    );
+    assert!(
+        screen.contains("filters"),
+        "the folded filters row: {screen}"
+    );
+    assert!(
+        screen.contains("all texts"),
+        "its summary reads while both lists are empty: {screen}"
+    );
+    assert!(
+        !screen.contains("languages"),
+        "the filter lists hide until opened: {screen}"
+    );
+    assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
 }
 
 #[test]
-fn sources_panel_renders_chips_with_counts_and_the_pool_readout() {
+fn enter_on_the_filters_header_opens_the_lists() {
     let mut app = sources_app();
-    open_f_screen(&mut app);
-    app.on_key(KeyCode::Tab.into());
-    let screen = render(&app);
+    open_config(&mut app);
+    for _ in 0..super::super::app::Draft::FILTERS {
+        app.on_key(KeyCode::Down.into());
+    }
+    app.on_key(KeyCode::Enter.into()); // opens the fold, stepping inside
+    let screen = wide(&app);
+    assert!(app.draft.filters_in, "enter steps into the lists");
+    assert!(screen.contains("types"), "the lists show: {screen}");
+    assert!(screen.contains("languages"), "{screen}");
+    // `←` steps back out to the header, which now carries the cursor
+    // and names the way shut in the footer.
+    app.on_key(KeyCode::Left.into());
+    let screen = wide(&app);
+    assert!(!app.draft.filters_in, "← steps out");
+    assert!(app.draft.filters_open, "stepping out keeps the fold open");
     assert!(
-        screen.contains("which texts may be offered"),
-        "panel title: {screen}"
+        screen.contains("▸ filters"),
+        "the cursor rests on the header: {screen}"
     );
     assert!(
-        screen.contains("languages") && screen.contains("categories"),
-        "group headers: {screen}"
+        screen.contains("[enter] close filters"),
+        "the footer names the way shut: {screen}"
     );
-    assert!(screen.contains("en 2"), "tallied chip: {screen}");
-    assert!(screen.contains("books 2"), "tallied chip: {screen}");
+}
+
+#[test]
+fn the_filter_lists_render_with_counts_and_the_pool_readout() {
+    let mut app = sources_app();
+    onto_types(&mut app);
+    let screen = wide(&app);
+    assert!(
+        screen.contains("Recommender options"),
+        "the panel names its category: {screen}"
+    );
+    assert!(
+        screen.contains("types") && screen.contains("languages"),
+        "list headings: {screen}"
+    );
+    assert!(screen.contains("en 2"), "tallied value: {screen}");
+    assert!(screen.contains("books 2"), "tallied value: {screen}");
     assert!(screen.contains("2 of 2 texts"), "readout: {screen}");
     assert!(
-        screen.contains("▸ en"),
-        "cursor marks the first chip: {screen}"
+        screen.contains("▸ books 2"),
+        "the cursor marks the list's first value: {screen}"
     );
     assert!(screen.contains("[space]"), "footer keys: {screen}");
     assert!(screen.contains("[a]"), "footer keys: {screen}");
 }
 
 #[test]
-fn a_lit_chip_gets_brackets_and_the_readout_shrinks() {
+fn a_lit_value_gets_brackets_and_the_readout_shrinks() {
     let mut app = App::with_rng(
         crate::app::tests::mixed_corpus(),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/one"),
         rand::SeedableRng::seed_from_u64(7),
     )
     .expect("fixture");
-    open_f_screen(&mut app);
-    app.on_key(KeyCode::Tab.into());
-    app.on_key(KeyCode::Char(' ').into()); // `en` on: leaves its four texts
-    let screen = render(&app);
+    onto_types(&mut app);
+    app.on_key(KeyCode::Char(' ').into()); // `songs` on: leaves its three texts
+    let screen = wide(&app);
     assert!(
-        screen.contains("▸[en 4]"),
-        "lit chip under the cursor: {screen}"
+        screen.contains("▸ [songs 3]"),
+        "lit value under the cursor: {screen}"
     );
-    assert!(screen.contains("4 of 5 texts"), "readout: {screen}");
+    assert!(screen.contains("3 of 5 texts"), "readout: {screen}");
     assert!(
-        screen.contains("empty group offers all"),
+        screen.contains("empty list offers all"),
         "the escape hatch is named on screen: {screen}"
     );
 }
 
 #[test]
-fn the_config_tab_legend_names_the_tab_row() {
+fn the_config_tab_footer_names_the_profile_keys() {
+    // Round 2 M8: `p` walked panels; the one panel answers `s`/`l`,
+    // which save and load the working profile.
     let mut app = app_fixture();
-    app.screen = Screen::Config;
+    open_config(&mut app);
     let screen = lines(&buffer(&app, 100, 30)).join("\n");
     assert!(
-        screen.contains("criteria ⇄ sources"),
-        "the f-screen keys belong to the tab row: {screen}"
+        screen.contains("[s] save") && screen.contains("[l] load"),
+        "the profile keys sit in the footer: {screen}"
     );
+    assert!(!screen.contains("[p] sources"), "`p` is gone: {screen}");
 }
 
 #[test]
-fn the_manual_covers_the_sources_panel() {
+fn the_manual_covers_the_single_panel() {
     let mut app = app_fixture();
     app.screen = Screen::Help;
     let screen = lines(&buffer(&app, 100, 32)).join("\n");
     assert!(
-        screen.contains("tab → sources · arrows chip · space toggle · a all"),
+        screen.contains("enter opens the type & language lists"),
         "the in-app manual is the only user documentation: {screen}"
     );
+    assert!(screen.contains("l manages saved ones"), "{screen}");
+    assert!(screen.contains("r renames · d deletes"), "{screen}");
 }
 
 #[test]
@@ -1251,9 +1336,8 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
     let mut app = App::with_rng(
         crate::app::tests::kinds_corpus(),
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("algorithms/c/sort"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -1276,10 +1360,12 @@ fn the_why_line_names_the_kind_when_the_pool_mixes() {
 }
 
 #[test]
-fn the_reco_panel_names_the_profile_and_k_flips_it() {
+fn the_recommender_headline_names_the_profile_and_its_set() {
+    // Round 2 M8: the page works on a named profile — the headline says
+    // which one and which set gates it. A save names it; an edit after
+    // that makes it unsaved again.
     let mut app = app_fixture();
-    app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('f').into());
+    app.on_key(KeyCode::Tab.into());
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -1287,11 +1373,10 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("recommendation configuration — prose"),
-        "the panel titles the profile it tunes:\n{screen}"
+        screen.contains("profile unsaved · set default"),
+        "a fresh start is an unsaved profile on the open pool:\n{screen}"
     );
-    assert!(screen.contains("profile"), "k is in the footer: {screen}");
-    app.on_key(KeyCode::Char('k').into());
+    app.profile_name = Some("focus".to_owned());
     let screen = buffer(&app, 100, 30)
         .content()
         .iter()
@@ -1299,9 +1384,124 @@ fn the_reco_panel_names_the_profile_and_k_flips_it() {
         .collect::<Vec<_>>()
         .join("");
     assert!(
-        screen.contains("recommendation configuration — code"),
-        "`k` flips the titled profile:\n{screen}"
+        screen.contains("profile focus · set default"),
+        "a loaded or saved profile is named:\n{screen}"
     );
+    // An edit, committed on the way out, costs the saved name.
+    app.on_key(KeyCode::Down.into()); // set row -> length row
+    app.on_key(KeyCode::Enter.into()); // select: off -> preference
+    app.on_key(KeyCode::Esc.into()); // apply and leave
+    assert_eq!(app.profile_name, None, "the edit left the saved name");
+    app.on_key(KeyCode::Tab.into()); // back onto the page
+    let screen = buffer(&app, 100, 30)
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(
+        screen.contains("profile unsaved · set default"),
+        "the headline reads the edit back as unsaved:\n{screen}"
+    );
+}
+
+/// A saved profile standing in for the dialog tests.
+fn saved_profile(name: &str, set: &str) -> typetrainer_core::select::Profile {
+    typetrainer_core::select::Profile {
+        name: name.to_owned(),
+        set: set.to_owned(),
+        rows: typetrainer_core::select::RowSet::default(),
+        filters: typetrainer_core::select::Sources::default(),
+    }
+}
+
+#[test]
+fn the_save_dialog_shows_the_name_and_the_overwrite_question() {
+    let mut app = app_fixture();
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('s').into());
+    let screen = render(&app);
+    assert!(screen.contains("save profile"), "dialog title: {screen}");
+    assert!(screen.contains("name:"), "the typed field: {screen}");
+    assert!(
+        screen.contains("[enter] save"),
+        "the footer follows: {screen}"
+    );
+    for c in "deep".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    let screen = render(&app);
+    assert!(
+        screen.contains("deep_"),
+        "the name rides the field: {screen}"
+    );
+    // A taken name asks once before overwriting.
+    app.profiles.push(saved_profile("deep", "default"));
+    app.on_key(KeyCode::Enter.into());
+    assert!(matches!(app.overlay, Overlay::ProfileSave { .. }));
+    let screen = render(&app);
+    assert!(
+        screen.contains("is saved already") && screen.contains("enter overwrites"),
+        "the overwrite question: {screen}"
+    );
+}
+
+#[test]
+fn the_load_dialog_lists_the_saved_profiles_with_their_gates() {
+    let mut app = app_fixture();
+    app.profiles.push(saved_profile("deep", "winter"));
+    app.profiles.push(saved_profile("light", "default"));
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('l').into());
+    let screen = render(&app);
+    assert!(screen.contains(" profiles "), "dialog title: {screen}");
+    assert!(
+        screen.contains("▸ deep"),
+        "cursor on the first row: {screen}"
+    );
+    assert!(
+        screen.contains("· set winter"),
+        "each row names its gate: {screen}"
+    );
+    assert!(
+        screen.contains("light"),
+        "every profile is listed: {screen}"
+    );
+    assert!(
+        screen.contains("[enter] load") && screen.contains("[r] rename"),
+        "the manager's keys sit in the footer: {screen}"
+    );
+    assert!(
+        screen.contains("r renames · d deletes"),
+        "and under the list: {screen}"
+    );
+    app.on_key(KeyCode::Down.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ light"),
+        "the list cursor walks: {screen}"
+    );
+}
+
+#[test]
+fn the_profile_manager_renders_the_rename_input() {
+    // Round 3 M10: `r` opens an inline rename under the list, its keys
+    // named both in the dialog and in the footer.
+    let mut app = app_fixture();
+    app.profiles.push(saved_profile("deep", "winter"));
+    app.on_key(KeyCode::Tab.into());
+    app.on_key(KeyCode::Char('l').into());
+    app.on_key(KeyCode::Char('r').into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("rename: deep_"),
+        "the input pre-types the old name: {screen}"
+    );
+    assert!(
+        screen.contains("esc cancels the rename"),
+        "the dialog names its keys: {screen}"
+    );
+    assert!(screen.contains("[enter] accept"), "footer: {screen}");
 }
 
 #[test]
@@ -1745,8 +1945,8 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics"),
-        "the navbar strip stays under it:\n{screen}"
+        screen.contains("» Replay"),
+        "the navbar strip stays under it, naming the walk out:\n{screen}"
     );
     assert_eq!(
         buf[(0, 1)].symbol(),
@@ -1783,8 +1983,8 @@ fn stats_clicks_land_on_the_rows_the_renderer_drew() {
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
         stats_hit(&app, area, (5, 24)),
-        Hit::Crumb(0),
-        "the escape strip's root crumb at the bottom is a button"
+        Hit::Nothing,
+        "a strip with nothing to unwind is inert at the root"
     );
     assert_eq!(
         stats_hit(&app, area, (1, 24)),
@@ -2030,8 +2230,8 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         "the metadata line names author, year, licence, kind and tags:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics"),
-        "the navbar strip stays under the view:\n{screen}"
+        screen.contains("» English"),
+        "the strip walks the stack the view floats on:\n{screen}"
     );
     // Round 5: the view owns the whole empty part of the screen — head-
     // line and body alike. Nothing of the stats page may peek through:
@@ -2052,20 +2252,21 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
 }
 
 #[test]
-fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
+fn the_location_line_names_the_place_and_the_strip_walks_it_back() {
     let mut app = stats_app();
     app.sidebar_tab = SidebarTab::Type;
+    app.stats_type.kind = Some("books".to_owned());
     app.nav.push(Layer::Text {
         id: "books/en/t".to_owned(),
         entry: 0,
     });
     let screen = render(&app);
     assert!(
-        screen.contains("» Statistics > t"),
+        screen.contains("» Statistics > Books > t"),
         "the top line is the location in the menu tree:\n{screen}"
     );
     assert!(
-        screen.contains("» Statistics │ t"),
+        screen.contains("» Books │ t"),
         "the bottom strip is the escape stack, pipes apart:\n{screen}"
     );
     assert!(
@@ -2079,16 +2280,20 @@ fn the_location_line_names_the_place_and_the_strip_click_pops_to_it() {
     );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     assert_eq!(
-        stats_hit(&app, area, (16, 24)),
-        Hit::Crumb(1),
-        "the tail crumb is its own button"
+        stats_hit(&app, area, (5, 24)),
+        Hit::Strip(0),
+        "the strip's first step is its own button"
     );
-    app.on_hit(Hit::Crumb(0));
+    app.on_hit(Hit::Strip(0));
     assert!(
         app.nav.is_empty(),
-        "the Statistics crumb pops the whole stack"
+        "clicking `Books` pops the page off the stack"
     );
-    assert_eq!(scope_of(&app), "books", "and lands at the tab's first row");
+    assert_eq!(
+        app.escape_strip(),
+        ["Books"],
+        "and the strip shrinks from the right by one"
+    );
 }
 
 #[test]
@@ -2130,6 +2335,9 @@ fn the_by_type_tab_lists_its_levels_and_the_strip_opens_it() {
 #[test]
 fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     let mut app = stats_app();
+    // Descend one facet first: the strip carries a step now, and it
+    // stays live beside the floating menu (plan `improved-config` M4).
+    app.on_key(alt_key(KeyCode::Right));
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
@@ -2150,7 +2358,7 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     );
     assert_eq!(
         stats_hit(&app, area, (5, 24)),
-        Hit::Crumb(0),
+        Hit::Strip(0),
         "the escape strip stays live beside the menu"
     );
     app.on_hit(Hit::MenuItem(1));
@@ -2539,9 +2747,8 @@ fn texts_tab_renders_tree_location_and_preview() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(7),
     )
@@ -2609,9 +2816,8 @@ fn the_texts_explorer_previews_the_selected_text() {
     let mut app = App::with_rng(
         corpus,
         typetrainer_core::select::Filter::default(),
-        typetrainer_core::select::RecoConfig::default(),
+        typetrainer_core::select::RowSet::default(),
         typetrainer_core::trial::TrialMode::Whole,
-        60,
         Some("books/en/t"),
         rand::SeedableRng::seed_from_u64(8),
     )
@@ -2680,20 +2886,334 @@ fn texts_clicks_open_rows_and_crumbs_step_back() {
     assert_eq!(app.texts_level(), 1, "a click opens Built in");
     app.on_hit(Hit::TextsRow(0)); // Books
     assert_eq!(app.texts_level(), 2);
-    // The crumb strip's second crumb (`Built in`) steps back to level 1.
-    let strip = texts_layout(shell_rows(area)[1]).crumbs;
-    let shown = visible_crumbs(&app, usize::from(strip.width));
+    // The strip's two items (`Built in`, `Books`) walk back to the
+    // item clicked; the deepest one names where you stand.
+    let strip = texts_layout(shell_rows(area)[1]).strip;
+    let shown = visible_strip(&app.escape_strip(), usize::from(strip.width));
     assert_eq!(
         shown,
-        vec![0, 1, 2],
-        "the path Texts > Built in > Books shows"
+        vec![0, 1],
+        "the walk Built in > Books shows: {:?}",
+        app.escape_strip()
     );
-    let col = 3 + "Texts".len() + 3; // leading " » ", crumb 0, one " │ "
+    let col = 3 + "Built in".len() + 3; // leading " » ", item 0, one " │ "
     assert_eq!(
         texts_hit(&app, area, (strip.x + col as u16, strip.y)),
-        Hit::TextsCrumb(1),
-        "the middle crumb answers under its label"
+        Hit::Strip(1),
+        "the deepest item answers under its label"
     );
-    app.on_hit(Hit::TextsCrumb(1));
+    app.on_hit(Hit::Strip(1));
+    assert_eq!(app.texts_level(), 2, "the deepest item asks for nothing");
+    app.on_hit(Hit::Strip(0));
     assert_eq!(app.texts_level(), 1, "the click steps back to Built in");
+}
+
+// ------------------------------------------------------------
+// The Text sets page (plan `improved-config` M2).
+// ------------------------------------------------------------
+
+/// An app on the sets page, its store still fresh.
+fn sets_fixture() -> App {
+    let mut app = App::with_rng(
+        mixed_corpus(),
+        typetrainer_core::select::Filter::default(),
+        typetrainer_core::select::RowSet::default(),
+        typetrainer_core::trial::TrialMode::Whole,
+        Some("books/en/one"),
+        rand::SeedableRng::seed_from_u64(5),
+    )
+    .expect("fixture");
+    open_config(&mut app);
+    app.config_nav.open(ConfigPage::TextSets);
+    app
+}
+
+/// The `fg` of the first membership-mark cell (`░▤▣`) on the rendered
+/// row whose text contains `needle` — for asserting the tree's
+/// colouring (plan `improved-config` M5) without pinning coordinates.
+fn mark_fg(buf: &Buffer, needle: &str) -> Option<Color> {
+    let (w, h) = (buf.area.width, buf.area.height);
+    for y in 0..h {
+        let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+        if row.contains(needle) {
+            for x in 0..w {
+                if matches!(buf[(x, y)].symbol(), "░" | "▤" | "▣") {
+                    return buf[(x, y)].style().fg;
+                }
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn tree_rows_are_coloured_by_membership() {
+    // M5 (owner): red for a part with nothing in the set, yellow for
+    // some, green for all — through the theme's grade, so ANSI
+    // terminals get the same three steps.
+    let mut app = sets_fixture();
+    app.on_key(KeyCode::Char('n').into());
+    for c in "part".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    app.on_key(KeyCode::Enter.into());
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs/en")
+        .expect("node");
+    app.on_key(KeyCode::Char(' ').into());
+    let buf = buffer(&app, 100, 30);
+    let th = &app.theme;
+    assert_eq!(
+        mark_fg(&buf, "en 2/2"),
+        Some(th.grade(1.0)),
+        "the chosen part is green"
+    );
+    assert_eq!(
+        mark_fg(&buf, "songs 2/3"),
+        Some(th.grade(0.5)),
+        "its parent reads partly in"
+    );
+    assert_eq!(
+        mark_fg(&buf, "de 0/1"),
+        Some(th.grade(0.0)),
+        "an untouched part is red"
+    );
+}
+
+#[test]
+fn a_folded_part_marks_itself_and_hides_its_rows() {
+    // M5: `enter` folds a part — its rows leave the tree and the mark
+    // flips `▾`→`▸`; a second `enter` opens it again.
+    let mut app = sets_fixture();
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs")
+        .expect("node");
+    app.on_key(KeyCode::Enter.into());
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("▸▣ songs"),
+        "the folded part marks itself:\n{screen}"
+    );
+    assert!(!screen.contains("funf"), "its rows are gone:\n{screen}");
+    app.on_key(KeyCode::Enter.into());
+    let screen = lines(&buffer(&app, 100, 30)).join("\n");
+    assert!(
+        screen.contains("▾▣ songs") && screen.contains("funf"),
+        "unfold restores the rows:\n{screen}"
+    );
+}
+
+#[test]
+fn the_strip_sits_full_width_and_the_sidebar_gives_up_its_glosses() {
+    // M5 (owner): the escape strip at the foot "in the same place as
+    // everywhere else" — starting at the left edge — and the page list
+    // is names only.
+    let app = sets_fixture();
+    let buf = buffer(&app, 100, 30);
+    let (w, h) = (buf.area.width, buf.area.height);
+    let row = |y: u16| -> String { (0..w).map(|x| buf[(x, y)].symbol()).collect() };
+    let strip = (0..h)
+        .find(|y| row(*y).contains("» Text sets"))
+        .expect("the strip row");
+    assert_eq!(
+        row(strip).find('»'),
+        Some(1),
+        "the strip starts at the left edge:\n{}",
+        row(strip)
+    );
+    let screen = lines(&buf).join("\n");
+    assert!(
+        !screen.contains("how the next pick"),
+        "the gloss lines are gone:\n{screen}"
+    );
+}
+
+#[test]
+fn the_sets_page_lists_the_store_and_lights_the_default_tree() {
+    let app = sets_fixture();
+    let screen = render(&app);
+    assert!(
+        screen.contains("▸ default"),
+        "the list cursor rests on default:\n{screen}"
+    );
+    assert!(
+        screen.contains("▣ books"),
+        "default's tree is fully lit: {screen}"
+    );
+    assert!(
+        screen.contains("│"),
+        "the tree sits beside the list: {screen}"
+    );
+    assert!(
+        screen.contains("read only"),
+        "and says it cannot be edited: {screen}"
+    );
+    assert!(
+        screen.contains("every text at once"),
+        "the help window names the focused row:\n{screen}"
+    );
+    assert!(
+        screen.contains("[n] new"),
+        "footer names the keys: {screen}"
+    );
+    assert!(
+        screen.contains("[a] activate"),
+        "footer names the keys: {screen}"
+    );
+}
+
+#[test]
+fn the_sets_page_paints_the_name_input_and_the_edited_set() {
+    let mut app = sets_fixture();
+    app.on_key(KeyCode::Char('n').into());
+    for c in "default".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    let screen = render_config(&app);
+    assert!(
+        screen.contains("new: default_"),
+        "letters are letters while naming:\n{screen}"
+    );
+    assert!(
+        screen.contains("naming a new set"),
+        "help follows: {screen}"
+    );
+    app.on_key(KeyCode::Enter.into());
+    let screen = render_config(&app);
+    assert!(
+        screen.contains("new: default_"),
+        "the refusal keeps the input open with its letters:\n{screen}"
+    );
+    assert!(
+        app.warning
+            .as_deref()
+            .is_some_and(|w| w.contains("cannot be named `default`")),
+        "the refusal warns (the footer clips it at this width)"
+    );
+    for _ in 0.."default".len() {
+        app.on_key(KeyCode::Backspace.into());
+    }
+    for c in "winter".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    app.on_key(KeyCode::Enter.into());
+    let screen = render_config(&app);
+    assert!(
+        screen.contains("▸ winter"),
+        "the cursor followed the fresh set:\n{screen}"
+    );
+    assert!(
+        screen.contains("░ books"),
+        "an empty set lights nothing: {screen}"
+    );
+    // Select a whole part and gate the pool with it.
+    app.config_nav.col = SetCol::Tree;
+    app.config_nav.tree_sel = app
+        .set_tree()
+        .iter()
+        .position(|n| n.path == "songs/en")
+        .expect("node");
+    app.on_key(KeyCode::Char(' ').into());
+    app.config_nav.col = SetCol::List;
+    app.on_key(KeyCode::Char('a').into());
+    let screen = render_config(&app);
+    assert!(
+        screen.contains("●"),
+        "the active row carries its mark:\n{screen}"
+    );
+    assert!(
+        screen.contains("▤ songs"),
+        "the parent reads partly in: {screen}"
+    );
+    assert!(
+        screen.contains("▣ en"),
+        "the selected part reads all in: {screen}"
+    );
+    assert!(
+        screen.contains("gates the pool right now"),
+        "the help names the gate:\n{screen}"
+    );
+}
+
+// ------------------------------------------------------------
+// The Practice quick menu (plan `improved-config` M3).
+// ------------------------------------------------------------
+
+#[test]
+fn the_quick_menu_floats_over_the_run_naming_pool_and_keys() {
+    let mut app = app_on("hello world\n\nsecond paragraph of the run");
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("menu — esc or enter to type on"),
+        "the popup names itself and its one exit:\n{screen}"
+    );
+    assert!(
+        screen.contains("every text"),
+        "the default pool reads as open:\n{screen}"
+    );
+    assert!(screen.contains("whole run"), "the mode is named:\n{screen}");
+    assert!(
+        screen.contains("n next text · p back · m mode · r restart"),
+        "the leftovers live here now:\n{screen}"
+    );
+    assert!(
+        screen.contains("[esc] type on"),
+        "the footer names the way out:\n{screen}"
+    );
+    assert!(
+        screen.contains("hello world"),
+        "the run stays visible behind the menu:\n{screen}"
+    );
+}
+
+#[test]
+fn the_quick_menu_names_the_active_set_as_the_pool() {
+    let mut app = app_fixture();
+    let mut sets = typetrainer_core::select::TextSets::default();
+    assert!(sets.add_set("winter"), "fixture set");
+    sets.active = "winter".to_owned();
+    app.set_sets(sets);
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("set `winter`"),
+        "the gate is named where the pool is:\n{screen}"
+    );
+}
+
+#[test]
+fn the_config_strip_peels_the_page_history() {
+    use crate::app::Hit;
+
+    // Plan `improved-config` M4: the config tab keeps the same strip
+    // row the shell tabs do, listing the pages pushed over the home.
+    let mut app = sets_fixture();
+    let screen = render(&app);
+    assert!(
+        screen.contains("» Text sets"),
+        "the strip holds the pushed page:\n{screen}"
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 100, 26);
+    let strip = config_layout(&app, shell_rows(area)[1]).strip;
+    assert_eq!(
+        config_hit(&app, area, (strip.x + 3, strip.y)),
+        Hit::Strip(0),
+        "the strip item is a button"
+    );
+    app.on_hit(Hit::Strip(0));
+    assert_eq!(
+        app.escape_strip(),
+        ["Text sets"],
+        "the deepest item names where you stand — it asks for nothing"
+    );
+    app.on_key(KeyCode::Esc.into());
+    assert!(app.escape_strip().is_empty(), "esc peels it onto the home");
+    assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
 }

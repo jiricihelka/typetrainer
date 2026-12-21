@@ -12,7 +12,7 @@
 //! Each layer normalizes over its own pool maximum, so a weight means the
 //! same thing whatever the corpus: `w_speed = 1` buys one full base weight of
 //! speed signal, on a corpus of code or of limericks. The terms arrive as
-//! plain numbers — `length`/`difficulty` from core's `RecoConfig::shape_terms`,
+//! plain numbers — `length`/`difficulty` from core's `RowSet::shape_terms`,
 //! the three weights in [`Prefs`] — so stats still never sees a core type.
 //! Nothing excludes: the `1` base and `cool` keep every slice in the running.
 //!
@@ -445,7 +445,7 @@ pub struct Candidate<'a> {
     /// `difficulty` criterion's contribution, same shape as [`Self::length`].
     pub difficulty: f64,
     /// The configuration's requirement damper for this slice
-    /// (`RecoConfig::shape_damp`): `1.0` unless a row is set to
+    /// (`RowSet::shape_damp`): `1.0` unless a row is set to
     /// `requirement` and the slice misses it, in which case well below `1`.
     /// Multiplies the metric — the soft filter that keeps a far miss in the
     /// pool but far behind any hit.

@@ -7,8 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
 use typetrainer_core::engine::Session;
 use typetrainer_core::select::{
-    DIFFICULTY_MAX, DIFFICULTY_MIN, Filter, LENGTH_MAX, LENGTH_MIN, RecoConfig, RowSet, Settings,
-    Sources, WINDOW_MAX, WINDOW_MIN, Weight, select, weighted_sample,
+    Filter, Profile, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
 use typetrainer_core::trial::{self, Slice, Trial, TrialMode};
 use typetrainer_stats::history::{Attempt, KeyRecord};
@@ -26,18 +25,43 @@ use crate::persist;
 use crate::ui::short::{kind_name, lang_name};
 use crate::ui::theme::Theme;
 
+mod config;
 mod texts;
 
+pub use config::{ConfigNav, ConfigPage, SetCol};
 pub use texts::{ExplorerNav, Peek, TextsRow, source_label};
 
-/// Which modal panel (if any) is on top of the current screen.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// Which modal panel (if any) is on top of the current screen. Carries
+/// the save/load dialogs' state (round 2 M8), so it is `Clone` but no
+/// longer `Copy`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Overlay {
     /// No panel open.
     #[default]
     None,
-    /// The recommendation configuration screen (`f` from the config screen).
-    Reco,
+    /// The Practice tab's `Esc` menu (plan `improved-config` M3): the
+    /// run's own keys over the typing screen, clock paused until the
+    /// first keystroke after it closes.
+    Quick,
+    /// The Recommender page's `s` dialog (round 2 M8): name the working
+    /// profile. `enter` saves; while `confirm` is set the name already
+    /// exists and a second `enter` overwrites it.
+    ProfileSave {
+        /// The name being typed.
+        buf: String,
+        /// The name exists — `enter` again overwrites.
+        confirm: bool,
+    },
+    /// The Recommender page's `l` profile manager (round 2 M8, grown
+    /// into a manager in round 3 M10): the saved profiles, `sel` the
+    /// list cursor; `r` opens an inline rename over the marked row.
+    ProfileLoad {
+        /// The row the list cursor rests on.
+        sel: usize,
+        /// The row being renamed and the name being typed (round 3
+        /// M10); `None` while the list itself has the keys.
+        rename: Option<(usize, String)>,
+    },
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -140,14 +164,15 @@ pub enum Hit {
     Selector(usize),
     /// The run list's row `n` of the window it is showing.
     Run(usize),
-    /// The escape strip's crumb `n` (the sidebar tab is always crumb `0`).
-    Crumb(usize),
+    /// The escape strip's item `n` (plan `improved-config` M4): one item
+    /// per `Esc` still pressed; clicking item `n` pops to that level.
+    Strip(usize),
     /// The Texts tree's row `n` of the window it is showing (plan
     /// `texts-tab`): opens like `Enter` does.
     TextsRow(usize),
-    /// The Texts tab's escape strip crumb `n` — crumb `0` is `Texts`
-    /// itself.
-    TextsCrumb(usize),
+    /// The Config tab's page sidebar row `n` (plan `improved-config`):
+    /// opens that page, the way `Alt+↑/↓` steps to it.
+    ConfigPage(usize),
     /// One of the sidebar's tabs (round 6): switch the list it
     /// shows, closing a text page first.
     Tab(SidebarTab),
@@ -563,46 +588,11 @@ impl Replay {
     }
 }
 
-/// Which half of the configuration overlay the keyboard is on: the gauge
-/// rows or the source chips. `Tab` walks between the two, mirroring the
-/// tab bar above.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum DraftPanel {
-    /// The window row and the five criteria gauges.
-    #[default]
-    Criteria,
-    /// The language and category chips selecting the pool.
-    Sources,
-}
-
-impl DraftPanel {
-    /// The panels, left to right in the overlay's mini tab row.
-    pub const PANELS: [Self; 2] = [Self::Criteria, Self::Sources];
-
-    /// The panel's word in the mini tab row.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Criteria => "criteria",
-            Self::Sources => "sources",
-        }
-    }
-
-    /// `Tab` / `Shift-Tab` inside the overlay: the next or previous panel.
-    #[must_use]
-    pub const fn shifted(self, forward: bool) -> Self {
-        let i = match self {
-            Self::Criteria => 0,
-            Self::Sources => 1,
-        };
-        Self::PANELS[(i + if forward { 1 } else { 0 }) % Self::PANELS.len()]
-    }
-}
-
-/// The chip universe of the sources panel, as [`App::source_chips`] builds
-/// it: tallied `(value, entry count)` with zero-count entries for selected
-/// values the corpus no longer holds. Owned so a panel draw or a key
-/// handler can hold it while it edits the draft.
+/// The chip universe of the Recommender page's filter rows, as
+/// [`App::source_chips`] builds them: tallied `(value, entry count)` with
+/// zero-count entries for selected values the active set no longer holds.
+/// Owned so a panel draw or a key handler can hold it while it edits the
+/// draft.
 #[derive(Debug, Default)]
 pub struct SourceChips {
     /// Language chips, busiest first.
@@ -612,64 +602,82 @@ pub struct SourceChips {
 }
 
 /// Editing state behind the configuration screen; committed on `Esc`.
-/// The screen tunes **one kind's profile** at a time — [`Draft::kind`]
-/// says which — and `k` flips to the other, both drafts riding along; a
-/// commit writes [`Draft::rows`] and [`Draft::other`] back into their
-/// slots of [`App::config`].
+/// The Recommender page is **one panel** (plan `improved-config` round 2
+/// M8): the active set, the five criteria, and the filters header behind
+/// which the two vertical filter lists fold (round 3 M10/M11) — one
+/// cursor walks the seven rows top-down, and the fold lives *inside* the
+/// filters row the way the tree lives inside the sets page. A commit
+/// writes [`Draft::rows`] and [`Draft::sources`] back into the App.
 #[derive(Debug, Clone)]
 pub struct Draft {
-    /// Draft window size in words — row 0, a trial parameter with no weight.
-    pub window_words: usize,
-    /// The five criteria of the kind being tuned, as drafted.
+    /// The five criteria, as drafted.
     pub rows: RowSet,
-    /// Which kind's profile the rows belong to.
-    pub kind: Kind,
-    /// The *other* kind's rows, held live so `k` can flip back and forth
-    /// without losing edits; `Esc` commits both slots.
-    pub other: RowSet,
-    /// The language/category chips being toggled on the sources panel.
+    /// The filter values being toggled on the two lists.
     pub sources: Sources,
-    /// Which half of the overlay the keys belong to.
-    pub panel: DraftPanel,
-    /// The cursor on the sources panel: an index into [`App::source_chips`]
-    /// flattened languages-first.
+    /// The filter value cursor: an index into the list named by
+    /// [`Draft::filters_col`], re-read modulo that list's length.
     pub chip: usize,
-    /// Which row the cursor is on: 0 is the window, 1..=5 the criteria in
-    /// [`RowSet::rows`] order.
+    /// Which row the cursor is on across the whole panel, 0-based and
+    /// always `0..Draft::ROWS`: [`Draft::SET`], then the five criteria
+    /// in [`RowSet::rows`] order, then [`Draft::FILTERS`].
     pub row: usize,
     /// Whether the row under the cursor is *selected* — `enter` toggles it,
-    /// and only a selected row answers the arrows: `↑`/`↓` move its
+    /// and only a selected criterion answers the arrows: `↑`/`↓` move its
     /// relevance, `←`/`→` its slider. Unselected, the arrows walk the cursor.
     pub edit: bool,
+    /// Whether the two filter lists are showing below the header
+    /// (round 3 M10). Runtime-only view state: re-seeded collapsed on
+    /// every visit, never persisted, never part of a profile.
+    pub filters_open: bool,
+    /// Whether the keyboard is *inside* the open lists or on the header
+    /// (round 3 M11) — the fold is a level of the cursor's path, not a
+    /// row; only meaningful while [`Draft::filters_open`].
+    pub filters_in: bool,
+    /// Which list the value cursor is on (round 3 M11) — the twin of the
+    /// sets page's list/tree columns.
+    pub filters_col: FiltersCol,
 }
 
-/// Consecutive shifted-letter misses that suggest the user has Caps Lock
-/// on (raw-mode terminals expose no real caps state, hence the heuristic).
-const CAPS_STREAK: u32 = 3;
-
-/// One plain `←`/`→` on the window and length sliders, in words: one
-/// character of the bar — the 20–200 axis over a bar of about that width —
-/// rounded to a nice number; `shift` a fifth of one, `ctrl` three.
-fn words_step(mods: KeyModifiers) -> u32 {
-    if mods.intersects(KeyModifiers::SHIFT) {
-        2
-    } else if mods.intersects(KeyModifiers::CONTROL) {
-        30
-    } else {
-        10
-    }
+/// Which of the two vertical filter lists inside the open fold holds the
+/// cursor (round 3 M11). Types first, languages below — stacked, as the
+/// sets page stacks its columns' rows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FiltersCol {
+    /// The categories the set's texts carry.
+    #[default]
+    Types,
+    /// The languages of the texts the types admit.
+    Languages,
 }
 
-/// The same bar arithmetic on the difficulty axis (3–9 characters per
-/// word): one plain step is half a character, `shift` a fifth of that and
-/// `ctrl` three steps.
-fn difficulty_step(mods: KeyModifiers) -> f64 {
-    if mods.intersects(KeyModifiers::SHIFT) {
-        0.1
-    } else if mods.intersects(KeyModifiers::CONTROL) {
-        1.5
-    } else {
-        0.5
+impl Draft {
+    /// The panel's row count: set, five criteria, the filters header.
+    /// The filter lists are no rows (round 3 M11) — the fold lives
+    /// inside the header, so the walk is seven wide open or shut.
+    pub const ROWS: usize = 7;
+    /// The row that names the active text set; `←`/`→` cycle it.
+    pub const SET: usize = 0;
+    /// The filters header: `enter` or `→` opens the lists and steps in,
+    /// `←` steps back out (and closes from the header), and its summary
+    /// names what the lists currently admit.
+    pub const FILTERS: usize = 6;
+
+    /// What the folded filters currently admit, in a phrase: the chosen
+    /// values by name (`songs · en`, types first), or `all texts` while
+    /// both lists are empty — the filters header's summary (round 3 M10).
+    #[must_use]
+    pub fn filters_summary(&self) -> String {
+        let picked: Vec<&str> = self
+            .sources
+            .categories
+            .iter()
+            .chain(&self.sources.languages)
+            .map(String::as_str)
+            .collect();
+        if picked.is_empty() {
+            return "all texts".to_owned();
+        }
+        picked.join(" · ")
     }
 }
 
@@ -695,22 +703,40 @@ pub struct WhyLine {
     pub len: usize,
 }
 
+/// Consecutive shifted-letter misses that suggest the user has Caps Lock
+/// on (raw-mode terminals expose no real caps state, hence the heuristic).
+const CAPS_STREAK: u32 = 3;
+
 pub struct App {
     pub corpus: Corpus,
     pub filter: Filter,
-    /// The chosen pool (the committed half of what the sources panel
-    /// toggles): `filter`'s language and category lists always mirror it,
-    /// while the CLI's id-prefix lists stay untouched by the tab.
+    /// The chosen pool (the committed half of what the panel's type and
+    /// language filter rows toggle): `filter`'s language and category
+    /// lists always mirror it, while the CLI's id-prefix lists stay
+    /// untouched by the tab.
     pub sources: Sources,
     /// What the user wants the next pick to look like (the committed half
-    /// of [`App::draft`]); `f` edits a draft of it.
-    pub config: RecoConfig,
-    pub window_words: usize,
+    /// of [`App::draft`]); the Recommender page edits a draft of it.
+    pub rows: RowSet,
+    /// The user's named text sets and which one gates the pool (plan
+    /// `improved-config`); the sets page edits it directly — its edits
+    /// commit at once, there is no draft.
+    pub sets: TextSets,
+    /// The named profiles read from disk, kept whole so a save never
+    /// drops them; `s`/`l` dialogs (round 2 M8) edit the list.
+    pub profiles: Vec<Profile>,
+    /// The name the working profile was last saved or loaded under;
+    /// `None` reads as *unsaved* in the headline. Every edit of the
+    /// working profile clears it (round 2 M8).
+    pub profile_name: Option<String>,
     pub mode: TrialMode,
     pub trial: Trial,
     pub session: Session,
     pub overlay: Overlay,
     pub screen: Screen,
+    /// Where the Config tab stands: the page stack and (M2) its pages'
+    /// cursors (plan `improved-config`).
+    pub config_nav: ConfigNav,
     /// The last drawn frame's area, set by the event loop: the key
     /// handler scrolls the Texts preview at the size the renderer wraps
     /// it at (plan `texts-tab`). Zero until the first frame.
@@ -806,17 +832,15 @@ impl App {
     pub fn new(
         corpus: Corpus,
         filter: Filter,
-        config: RecoConfig,
+        rows: RowSet,
         mode: TrialMode,
-        window_words: usize,
         preferred_id: Option<&str>,
     ) -> Option<Self> {
         Self::with_rng(
             corpus,
             filter,
-            config,
+            rows,
             mode,
-            window_words,
             preferred_id,
             SmallRng::seed_from_u64(dart_seed(std::env::var("TYPETRAINER_SEED").ok())),
         )
@@ -827,43 +851,43 @@ impl App {
     pub fn with_rng(
         corpus: Corpus,
         filter: Filter,
-        config: RecoConfig,
+        rows: RowSet,
         mode: TrialMode,
-        window_words: usize,
         preferred_id: Option<&str>,
         mut rng: SmallRng,
     ) -> Option<Self> {
         let entry = preferred_id
             .and_then(|id| corpus.find(id))
-            .or_else(|| select(&corpus, &filter, &config, &mut rng))?;
-        let trial = trial::build(entry, mode, window_words);
+            .or_else(|| select(&corpus, &filter, &rows, &mut rng))?;
+        let trial = trial::build(entry, mode, rows.slice_budget());
         let session = Session::new(trial.text.clone());
         // The pool the tab will show is the one the (already merged — CLI
         // flags plus saved file, see `main.rs`) filter carries.
         let sources = Sources::from_filter(&filter);
-        let kind = entry.meta.kind();
         Some(Self {
             corpus,
             filter,
             sources: sources.clone(),
-            config,
-            window_words,
+            rows,
+            sets: TextSets::default(),
+            profiles: Vec::new(),
+            profile_name: None,
             mode,
             trial,
             session,
             overlay: Overlay::default(),
             screen: Screen::default(),
+            config_nav: ConfigNav::default(),
             viewport: ratatui::layout::Rect::ZERO,
             draft: Draft {
-                window_words,
-                rows: config.for_kind(kind),
-                kind,
-                other: config.for_kind(kind.other()),
+                rows,
                 sources,
-                panel: DraftPanel::default(),
                 chip: 0,
                 row: 0,
                 edit: false,
+                filters_open: false,
+                filters_in: false,
+                filters_col: FiltersCol::default(),
             },
             history: Vec::new(),
             attempts: Vec::new(),
@@ -932,21 +956,44 @@ impl App {
     /// under the tab bar does.
     pub fn on_key(&mut self, key: KeyEvent) {
         match self.overlay {
-            Overlay::Reco => self.on_reco_key(key),
             Overlay::None => match self.screen {
                 Screen::Practice => self.on_practice_key(key),
-                Screen::Config => self.on_config_key(key.code),
+                Screen::Config => self.on_config_key(key),
                 Screen::Texts => self.on_texts_key(key),
                 Screen::Stats => self.on_stats_key(key),
                 Screen::Help => self.on_help_key(key.code),
             },
+            Overlay::Quick => self.on_quick_key(key),
+            Overlay::ProfileSave { .. } => self.on_profile_save_key(key),
+            Overlay::ProfileLoad { .. } => self.on_profile_load_key(key),
         }
     }
 
-    /// Leave typing for the config tab, pausing the session clock.
-    fn goto_config(&mut self) {
+    /// `Esc` on the Practice tab: the quick menu over the run (plan
+    /// `improved-config` M3). The clock pauses like any other detour;
+    /// the Config tab itself is one `Tab` away.
+    fn open_quick(&mut self) {
         self.session.pause();
-        self.screen = Screen::Config;
+        self.overlay = Overlay::Quick;
+    }
+
+    /// The quick menu's keys: `Esc`/`Enter` close it back to typing
+    /// (the clock stays paused until the first keystroke, exactly as
+    /// after any tab), `n`/`p`/`m`/`r` act on the run and keep the
+    /// menu open so it names the new text, and the shell's crosslinks
+    /// (`Tab`, `?`, `q`, `f`) still work over it.
+    fn on_quick_key(&mut self, key: KeyEvent) {
+        if self.shell_keys(key.code) {
+            return;
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Enter => self.overlay = Overlay::None,
+            KeyCode::Char('n') => self.next_text(),
+            KeyCode::Char('p') => self.prev_text(),
+            KeyCode::Char('m') => self.cycle_mode(),
+            KeyCode::Char('r') => self.restart_trial(),
+            _ => {}
+        }
     }
 
     /// Return to typing. The clock stays paused until the **first
@@ -964,12 +1011,26 @@ impl App {
     /// Crossing any other tab boundary leaves the stack behind, never
     /// carries it along.
     fn goto(&mut self, screen: Screen) {
+        // The quick menu belongs to the run it opened over: any tab
+        // change closes it (plan `improved-config` M3).
+        self.overlay = Overlay::None;
+        if self.screen == Screen::Config && screen != Screen::Config {
+            // Leaving the Recommender page with an edited draft still
+            // applies it (plan `improved-config`).
+            self.leave_recommender();
+        }
         let shared_pair = matches!(
             (self.screen, screen),
             (Screen::Stats | Screen::Texts, Screen::Stats | Screen::Texts)
         );
         if !shared_pair {
             self.nav.clear();
+        }
+        if screen == Screen::Config {
+            // A fresh visit to the tab rests on its home page, and the
+            // Recommender page shows the configuration in force.
+            self.config_nav = ConfigNav::default();
+            self.seed_draft();
         }
         if screen == Screen::Practice {
             self.goto_practice();
@@ -995,7 +1056,7 @@ impl App {
     /// never end with a mistake in it (`Session::try_finish`).
     fn on_practice_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc => self.goto_config(),
+            KeyCode::Esc => self.open_quick(),
             // The tab bar is reachable from typing: `Tab` is not a keystroke
             // here (a tab character is typed as `Ctrl-I` on most terminals, and
             // the corpus has none), so it navigates instead of doing nothing.
@@ -1003,7 +1064,8 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
             KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            KeyCode::Char('s') if self.session.is_finished() => self.goto(Screen::Stats),
+            // (Round 2 M6 removed the finished-run `s`→Stats — `Tab`
+            // walks there like everywhere else; `s` is now Config's.)
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -1024,39 +1086,6 @@ impl App {
         }
     }
 
-    /// Config-tab hotkeys: text/mode/restart/configuration, resume, quit. The
-    /// shell keys (`Tab`, `?`) work here as everywhere outside the overlays.
-    fn on_config_key(&mut self, code: KeyCode) {
-        match code {
-            KeyCode::Esc | KeyCode::Enter => self.goto_practice(),
-            KeyCode::Tab => self.cycle_tab(true),
-            KeyCode::BackTab => self.cycle_tab(false),
-            KeyCode::Char('?') => self.goto(Screen::Help),
-            KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('n') => self.next_text(),
-            KeyCode::Char('p') => self.prev_text(),
-            KeyCode::Char('m') => self.cycle_mode(),
-            KeyCode::Char('r') => self.restart_trial(),
-            KeyCode::Char('f') => {
-                let kind = self.trial_kind();
-                self.draft = Draft {
-                    window_words: self.window_words.clamp(WINDOW_MIN, WINDOW_MAX),
-                    rows: self.config.for_kind(kind),
-                    kind,
-                    other: self.config.for_kind(kind.other()),
-                    sources: self.sources.clone(),
-                    panel: DraftPanel::default(),
-                    chip: 0,
-                    row: 0,
-                    edit: false,
-                };
-                self.overlay = Overlay::Reco;
-            }
-            KeyCode::Char('s') => self.goto(Screen::Stats),
-            _ => {}
-        }
-    }
-
     /// Help-tab keys: reading, not editing — the same ways out as every other
     /// tab, plus the two overlays that are reachable from anywhere.
     fn on_help_key(&mut self, code: KeyCode) {
@@ -1065,7 +1094,6 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('s') => self.goto(Screen::Stats),
             _ => {}
         }
     }
@@ -1413,9 +1441,9 @@ impl App {
         usize::from(self.stats_lang.kind.is_some()) + usize::from(self.stats_lang.lang.is_some())
     }
 
-    /// The tab the strip and the crumb strip show: a text page belongs
-    /// to the tab it was opened from (round 10), so its crumbs and its
-    /// location read in that tab's order.
+    /// The tab the location bar and the escape strip show: a text page
+    /// belongs to the tab it was opened from (round 10), so its path
+    /// reads in that tab's order.
     #[must_use]
     pub fn tab_in_view(&self) -> SidebarTab {
         self.sidebar_tab
@@ -1519,22 +1547,16 @@ impl App {
         self.stats_scope = StatsScope::Row;
     }
 
-    /// The navigation bar at the foot of the Stats tab (round 14,
-    /// owner: "The navigator bar should not show the By Types or By
-    /// languages — that is clear from the type of text that follows. For
-    /// all runs it should show just 'Statistics'"): `Statistics` first,
-    /// then only what the chain has actually descended (kind then
-    /// language on by type, language then kind on by lang) and the open
-    /// text page's name — dictionary human names throughout. The tab
-    /// itself is no crumb; a root, inside the tab or one step out at
-    /// `all runs`, reads as the lone `Statistics`. It is also the
-    /// escape stack — clicking a crumb pops to it.
+    /// The descended part of the Stats chain (round 14, owner: "The
+    /// navigator bar should not show the By Types or By languages —
+    /// that is clear from the type of text that follows"): only what the
+    /// chain has actually descended (kind then language on by type,
+    /// language then kind on by lang) and the open text page's name —
+    /// dictionary human names throughout. [`App::location`] leads it
+    /// with the tab's own `Statistics`.
     #[must_use]
-    pub fn crumbs(&self) -> Vec<String> {
-        if self.screen == Screen::Texts {
-            return self.texts_crumbs();
-        }
-        let mut out = vec!["Statistics".to_owned()];
+    pub(crate) fn stats_path(&self) -> Vec<String> {
+        let mut out = Vec::new();
         let chain = self.chain();
         // The chain's facets read in descent order: by lang leads with
         // the language, by type with the kind.
@@ -1569,64 +1591,107 @@ impl App {
         )
     }
 
-    /// A breadcrumb click: pop to that crumb's depth — crumb 0 is
-    /// `Statistics`, the tab's root, crumb 1 its first descended facet,
-    /// crumb 2 the second; the open page is popped by any crumb above
-    /// it. The deepest crumb names where you already are, so it asks
-    /// for nothing.
-    pub fn goto_crumb(&mut self, i: usize) {
-        let crumbs = self.crumbs();
-        if i >= crumbs.len() || i == crumbs.len() - 1 {
-            return;
-        }
-        // Pop the page and whatever floated above it; at the root, pop
-        // the whole stack (a menu or view can sit there too).
-        match self
-            .nav
-            .iter()
-            .rposition(|layer| matches!(layer, Layer::Text { .. }))
-        {
-            Some(at) => self.nav.truncate(at),
-            None => self.nav.clear(),
-        }
-        match i {
-            0 => *self.chain_mut() = ChainNav::default(),
-            1 => {
-                // Drop the *second* descended facet, keep the first.
-                let lang_tab = self.sidebar_tab == SidebarTab::Lang;
-                let chain = self.chain_mut();
-                if lang_tab {
-                    chain.kind = None;
+    /// The escape strip (plan `improved-config` M4, replacing the crumb
+    /// mirror): one item per `Esc` still pressed to climb out of the
+    /// stack the tab in view is holding, bottom of the stack first —
+    /// the rightmost item is what the next `Esc` pops, and the strip
+    /// shrinks from the right as they go. A navigation action pushes
+    /// one onto the right; a tab switch resets it to the new tab's
+    /// stack (the strip reads the state, so it never needs pushing).
+    /// It names what `Esc` unwinds, never where the eye stands — that
+    /// is the top [`App::location`] bar's job. An empty strip means the
+    /// tab holds nothing above its own root.
+    #[must_use]
+    pub fn escape_strip(&self) -> Vec<String> {
+        match self.screen {
+            // The quick menu is the only thing `Esc` pops on Practice.
+            Screen::Practice => {
+                if self.overlay == Overlay::Quick {
+                    vec!["type on".to_owned()]
                 } else {
-                    chain.lang = None;
+                    Vec::new()
                 }
-                chain.sel[2] = 0;
             }
-            _ => {}
+            // The pages pushed over the tab's home, oldest first; an
+            // open save/load dialog floats above them all (round 2 M8).
+            Screen::Config => {
+                let mut items: Vec<String> = self
+                    .config_nav
+                    .stack
+                    .iter()
+                    .map(|page| page.label().to_owned())
+                    .collect();
+                match self.overlay {
+                    Overlay::ProfileSave { .. } => items.push("save".to_owned()),
+                    Overlay::ProfileLoad { .. } => items.push("load".to_owned()),
+                    _ => {}
+                }
+                items
+            }
+            Screen::Texts => self.texts_escape_steps(),
+            Screen::Stats => {
+                let mut out = self.stats_path();
+                // The leaf views float above the page; the run menu is
+                // not a place, so it never enters the strip.
+                match self.nav.last() {
+                    Some(Layer::Replay(_)) => out.push("Replay".to_owned()),
+                    Some(Layer::Viewer { .. }) => out.push("Text".to_owned()),
+                    _ => {}
+                }
+                out
+            }
+            Screen::Help => Vec::new(),
         }
-        self.stats_selected = 0;
-        self.stats_scope = StatsScope::Row;
+    }
+
+    /// A strip click (plan `improved-config` M4): pop levels until the
+    /// clicked item is the deepest one — the walk is the `Esc` walk,
+    /// one press at a time, so every level in between stays consistent.
+    /// The deepest item names where you already are, so it asks for
+    /// nothing; a press that would leave the tab ends the walk.
+    pub fn pop_strip(&mut self, i: usize) {
+        let from = self.screen;
+        // One iteration per item, plus room for the pops that carry no
+        // item of their own (a menu floating above the strip's levels).
+        let budget = self.escape_strip().len() + 2;
+        for _ in 0..budget {
+            if self.screen != from || self.escape_strip().len() <= i + 1 {
+                break;
+            }
+            self.on_key(KeyCode::Esc.into());
+        }
     }
 
     /// The *logical location* shown in the headline: `Statistics > English`,
     /// `Statistics > Poetry > English > The Tyger`, `Statistics > The
     /// Tyger > Slice 0-11`, `Statistics > All runs` one step out — the
-    /// crumb path (whose leading `Statistics` is this line's own first
-    /// word), then the highlighted row's name (the scope one level below
-    /// the chain) or the open page's slice, all in dictionary human
-    /// names (owner, 2026-12-19; round 14 dropped the redundant `By
-    /// Type`/`By lang` word — the names below say which tab it is). A
-    /// released scope (round 10: the root stepped back) stops at `All
-    /// runs`. The run menu is not a place, so it leaves the location at
-    /// the page below; replay and the text view append theirs. A plain
+    /// descended chain path (whose leading `Statistics` is this line's
+    /// own first word), then the highlighted row's name (the scope one
+    /// level below the chain) or the open page's slice, all in
+    /// dictionary human names (owner, 2026-12-19; round 14 dropped the
+    /// redundant `By Type`/`By lang` word — the names below say which
+    /// tab it is). A released scope (round 10: the root stepped back)
+    /// stops at `All runs`. The run menu is not a place, so it leaves
+    /// the location at the page below; replay and the text view append
+    /// theirs. The Config tab answers `Config > Recommender` or
+    /// `Config > Text sets` — the tab and its focused page. A plain
     /// label — escaping is the bottom strip's job.
     #[must_use]
     pub fn location(&self) -> Vec<String> {
         if self.screen == Screen::Texts {
             return self.texts_location();
         }
+        // The tab and the page whose body fills the right column —
+        // "where you are", while the strip below says "how out"
+        // (plan `improved-config`).
+        if self.screen == Screen::Config {
+            return vec![
+                "Config".to_owned(),
+                self.config_nav.top().label().to_owned(),
+            ];
+        }
         let mut parts = vec!["Statistics".to_owned()];
-        parts.extend(self.crumbs().into_iter().skip(1));
+        parts.extend(self.stats_path());
         if let Some((id, entry)) = self.stats_page() {
             if let Some((start, len)) = self.text_slice(id, entry) {
                 parts.push(match self.tree_of(id) {
@@ -2219,18 +2284,33 @@ impl App {
         self.set_selector_selected(next);
     }
 
-    /// A click on the Stats tab: a breadcrumb crumb pops to that depth, a
-    /// selector row selects (root) or drills (tree), a run row selects and
-    /// opens its menu. While the menu floats, every click either picks an
-    /// item or pops it.
+    /// A click: an escape-strip item pops to that level, a selector row
+    /// selects (root) or drills (tree), a run row selects and opens its
+    /// menu. While the menu floats, every click either picks an item or
+    /// pops it.
     pub fn on_hit(&mut self, hit: Hit) {
+        if self.screen == Screen::Config {
+            // The config tab clicks two things (plan `improved-config`):
+            // a page name in the sidebar opens it, applying an edited
+            // draft on the way out of the page, and a strip item peels
+            // the pushed pages back the way `Esc` does.
+            if let Hit::ConfigPage(i) = hit
+                && let Some(&page) = ConfigPage::PAGES.get(i)
+            {
+                self.leave_recommender();
+                self.config_nav.open(page);
+            } else if let Hit::Strip(i) = hit {
+                self.pop_strip(i);
+            }
+            return;
+        }
         if self.screen == Screen::Texts {
             // Texts tab (plan `texts-tab`): the tree opens rows with a
             // click the way `Enter` does, and the escape strip steps the
-            // explorer back to the crumb that was clicked.
+            // explorer back to the item that was clicked.
             match hit {
                 Hit::TextsRow(row) => self.texts_open_row(row),
-                Hit::TextsCrumb(i) => self.texts_goto_crumb(i),
+                Hit::Strip(i) => self.pop_strip(i),
                 _ => {}
             }
             return;
@@ -2252,19 +2332,19 @@ impl App {
             }
             return;
         }
-        // A full-body leaf (replay, viewer) only answers to the location
-        // bar — the lists behind it cannot be clicked through it.
+        // A full-body leaf (replay, viewer) only answers to the escape
+        // strip — the lists behind it cannot be clicked through it.
         if matches!(
             self.nav.last(),
             Some(Layer::Replay(_) | Layer::Viewer { .. })
         ) {
-            if let Hit::Crumb(i) = hit {
-                self.goto_crumb(i);
+            if let Hit::Strip(i) = hit {
+                self.pop_strip(i);
             }
             return;
         }
         match hit {
-            Hit::Crumb(i) => self.goto_crumb(i),
+            Hit::Strip(i) => self.pop_strip(i),
             Hit::Tab(tab) => self.select_tab(tab),
             Hit::Selector(row) => {
                 // A click highlights the row it lands on before acting,
@@ -2411,6 +2491,9 @@ impl App {
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Char('?') => self.goto(Screen::Help),
             KeyCode::Char('q') => self.should_quit = true,
+            // `f` reaches the Recommender page from every tab that owns
+            // these keys (plan `improved-config`); Practice is typing.
+            KeyCode::Char('f') => self.open_recommender(),
             _ => return false,
         }
         true
@@ -2591,18 +2674,10 @@ impl App {
         let Some(entry) = self.corpus.find(id) else {
             return;
         };
-        let budget = self.slice_budget_for(entry.meta.kind());
+        let budget = self.rows.slice_budget();
         self.trial = trial::build(entry, self.mode, budget);
         self.why = None;
         self.restart_trial();
-    }
-
-    /// The kind of the text the run is on (prose when the corpus lost it).
-    #[must_use]
-    pub fn trial_kind(&self) -> Kind {
-        self.corpus
-            .find(&self.trial.text_id)
-            .map_or(Kind::Prose, |entry| entry.meta.kind())
     }
 
     /// Whether the chosen pool still holds both kinds — then the why-line
@@ -2621,12 +2696,6 @@ impl App {
         prose && code
     }
 
-    /// How long a run of *this* kind to offer: its length criterion while it
-    /// is on, else the trial window (see [`RowSet::slice_budget`]).
-    fn slice_budget_for(&self, kind: Kind) -> usize {
-        self.config.for_kind(kind).slice_budget(self.window_words)
-    }
-
     /// The recommender's pick: named slice candidates of
     /// every surviving text, scored through the live model
     /// (`selection_weights`), sampled with the shared dart sampler.
@@ -2641,15 +2710,15 @@ impl App {
         };
         let mut cands: Vec<Candidate> = Vec::new();
         let mut slices: Vec<Slice> = Vec::new();
+        // One working profile scores every candidate and cuts every slice
+        // budget (round 2 M7: kinds no longer score apart).
+        let rows = self.rows;
+        let budget = rows.slice_budget();
         for entry in self.corpus.entries() {
             if !self.filter.passes(entry) {
                 continue;
             }
-            // The candidate belongs to its kind: the kind's profile scores
-            // it and its length row cuts the slice budget.
             let kind = entry.meta.kind();
-            let rows = self.config.for_kind(kind);
-            let budget = rows.slice_budget(self.window_words);
             for s in
                 trial::named_candidates(&entry.text, &entry.meta.slices, self.mode, band, budget)
             {
@@ -2676,8 +2745,9 @@ impl App {
         }
         let history = TextHistory::from_attempts(&self.attempts);
         let mut kernel = score::Kernel::new(&self.model, now);
+        // The kernel keeps its prefs per kind, but the one working profile
+        // now feeds both (the recommender stopped telling kinds apart).
         for kind in [Kind::Prose, Kind::Code] {
-            let rows = self.config.for_kind(kind);
             kernel.set_kind_prefs(
                 kind,
                 Prefs {
@@ -2728,287 +2798,28 @@ impl App {
         self.restart_trial();
     }
 
-    /// F3: walk back through the history of played texts.
+    /// `p` in the quick menu: walk back through the history of played texts.
     fn prev_text(&mut self) {
         if let Some(id) = self.history.pop() {
             self.load_entry(&id);
         }
     }
 
-    /// F4: whole -> 30s -> 60s -> 120s -> whole, re-cutting the same text.
+    /// `m` in the quick menu: whole -> 30s -> 60s -> 120s -> whole,
+    /// re-cutting the same text.
     fn cycle_mode(&mut self) {
         self.mode = self.mode.next();
         let id = self.trial.text_id.clone();
         self.load_entry(&id);
     }
 
-    /// Configuration screen keys: `↑`/`↓` walk the cursor over the rows,
-    /// `enter` selects the row under the cursor (a criterion that was off is
-    /// selected at `preference`) or deselects it, keeping its level. On a
-    /// selected row the arrows change meaning: `↑`/`↓` walk its five relevance
-    /// stops (`off · advice · preference · priority · requirement`), `←`/`→`
-    /// step its slider. `esc` applies and closes. Unselected, the slider keys
-    /// do nothing; the window row has no relevance, so there `↑`/`↓` always
-    /// walk the cursor.
-    fn on_reco_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Esc => self.commit_config(),
-            KeyCode::Tab => self.switch_panel(true),
-            KeyCode::BackTab => self.switch_panel(false),
-            _ if self.draft.panel == DraftPanel::Sources => self.on_sources_key(key),
-            KeyCode::Enter => self.toggle_select(),
-            KeyCode::Up | KeyCode::Down => {
-                let up = key.code == KeyCode::Up;
-                if self.draft.edit && self.criterion().is_some() {
-                    self.nudge_weight(up);
-                } else {
-                    self.move_cursor(up);
-                }
-            }
-            KeyCode::Left | KeyCode::Char('-') if self.draft.edit => {
-                self.nudge_value(false, key.modifiers);
-            }
-            KeyCode::Right | KeyCode::Char('+') if self.draft.edit => {
-                self.nudge_value(true, key.modifiers);
-            }
-            // The prose · code switch: a key, so both profiles are reachable
-            // without the mouse. `Esc` still commits only the panel open now.
-            KeyCode::Char('k') => self.switch_kind(),
-            _ => {}
-        }
-    }
-
-    /// `k`: switch which kind's profile the criteria panel is tuning. The
-    /// two drafts swap — edits made on either side survive the flip, and
-    /// the row cursor and selection ride along (both panels have the same
-    /// rows), so tuning prose then code then walking back loses nothing.
-    fn switch_kind(&mut self) {
-        self.draft.kind = self.draft.kind.other();
-        std::mem::swap(&mut self.draft.rows, &mut self.draft.other);
-    }
-
-    /// `Tab` / `Shift-Tab` inside the overlay: criteria gauges ⇄ source chips.
-    /// (The tab *bar* only owns these keys while no overlay is up.)
-    fn switch_panel(&mut self, forward: bool) {
-        self.draft.panel = self.draft.panel.shifted(forward);
-    }
-
-    /// Keys of the sources panel — everything but `Esc` and `Tab`, which
-    /// behave as everywhere in the overlay: the arrows walk the chip cursor,
-    /// `space`/`enter` toggle the chip under it, and `a` lights every chip or
-    /// clears them (`a` on a full board is the way back to *all*).
-    fn on_sources_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Up | KeyCode::Left => self.walk_chip(false),
-            KeyCode::Down | KeyCode::Right => self.walk_chip(true),
-            KeyCode::Enter | KeyCode::Char(' ') => self.toggle_chip(),
-            KeyCode::Char('a') => self.select_all_chips(),
-            _ => {}
-        }
-    }
-
-    /// The chip universe of the sources panel: the tallied values (busiest
-    /// first, as [`Corpus`] tallies them) plus any selected value the corpus
-    /// no longer holds — a selection whose texts are gone stays visible so it
-    /// can still be turned off (and `a` can reach it).
-    #[must_use]
-    pub fn source_chips(&self) -> SourceChips {
-        let with_chosen = |tally: Vec<(&str, usize)>, chosen: &[String]| -> Vec<(String, usize)> {
-            let mut out: Vec<(String, usize)> =
-                tally.into_iter().map(|(v, c)| (v.to_owned(), c)).collect();
-            for value in chosen {
-                if !out.iter().any(|(v, _)| v == value) {
-                    out.push((value.clone(), 0));
-                }
-            }
-            out
-        };
-        SourceChips {
-            languages: with_chosen(self.corpus.languages(), &self.draft.sources.languages),
-            categories: with_chosen(self.corpus.categories(), &self.draft.sources.categories),
-        }
-    }
-
-    /// `↑↓←→` on the sources panel: step the cursor, wrapping; always a
-    /// valid index into the flattened chip list.
-    fn walk_chip(&mut self, forward: bool) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            self.draft.chip = 0;
-            return;
-        }
-        self.draft.chip %= total;
-        self.draft.chip = if forward {
-            (self.draft.chip + 1) % total
-        } else {
-            (self.draft.chip + total - 1) % total
-        };
-    }
-
-    /// `space`/`enter` on a chip: flip that one value in its dimension.
-    fn toggle_chip(&mut self) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            return;
-        }
-        self.draft.chip %= total;
-        let (list, values, idx) = if self.draft.chip < chips.languages.len() {
-            (
-                &mut self.draft.sources.languages,
-                &chips.languages[..],
-                self.draft.chip,
-            )
-        } else {
-            let idx = self.draft.chip - chips.languages.len();
-            (
-                &mut self.draft.sources.categories,
-                &chips.categories[..],
-                idx,
-            )
-        };
-        let Some((value, _)) = values.get(idx) else {
-            return;
-        };
-        if let Some(at) = list.iter().position(|c| c == value) {
-            list.remove(at);
-        } else {
-            list.push(value.clone());
-        }
-    }
-
-    /// `a`: light every chip, or — from a full board — clear both dimensions
-    /// back to *all* (empty selections also mean all, so clearing is the
-    /// same pool, just spelled the minimal way).
-    fn select_all_chips(&mut self) {
-        let chips = self.source_chips();
-        let total = chips.languages.len() + chips.categories.len();
-        if total == 0 {
-            return;
-        }
-        let lit = |values: &[(String, usize)], list: &[String]| {
-            values.iter().all(|(v, _)| list.iter().any(|c| c == v))
-        };
-        let all_on = lit(&chips.languages, &self.draft.sources.languages)
-            && lit(&chips.categories, &self.draft.sources.categories);
-        if all_on {
-            self.draft.sources = Sources::default();
-        } else {
-            self.draft.sources.languages = chips.languages.iter().map(|(v, _)| v.clone()).collect();
-            self.draft.sources.categories =
-                chips.categories.iter().map(|(v, _)| v.clone()).collect();
-        }
-        self.draft.chip %= total;
-    }
-
-    /// `(offered, total)` — texts the *draft's* selection keeps in the pool,
-    /// out of everything the CLI's id-prefix flags leave. Counted through the
-    /// very [`Filter`] a commit would install, so the read-out is what the
-    /// recommender will obey.
-    #[must_use]
-    pub fn draft_pool(&self) -> (usize, usize) {
-        let base = Filter {
-            categories: Vec::new(),
-            languages: Vec::new(),
-            include: self.filter.include.clone(),
-            exclude: self.filter.exclude.clone(),
-        };
-        let total = self
-            .corpus
-            .entries()
-            .iter()
-            .filter(|e| base.passes(e))
-            .count();
-        let offered = self
-            .corpus
-            .entries()
-            .iter()
-            .filter(|e| self.draft.sources.filter_over(&base).passes(e))
-            .count();
-        (offered, total)
-    }
-
-    /// Unselected `↑`/`↓`: walk the cursor over the rows, wrapping.
-    fn move_cursor(&mut self, up: bool) {
-        let rows = self.draft.rows.rows().len() + 1;
-        self.draft.row = if up {
-            (self.draft.row + rows - 1) % rows
-        } else {
-            (self.draft.row + 1) % rows
-        };
-    }
-
-    /// The criterion the cursor is on (`None` on the window row).
-    fn criterion(&self) -> Option<usize> {
-        self.draft.row.checked_sub(1)
-    }
-
-    /// `enter`: select the row under the cursor — a criterion at `off` is
-    /// selected at `preference`, the smallest real want — or deselect it,
-    /// keeping whatever level it was at. Selecting the window row is legal:
-    /// it has no relevance, only the slider to edit.
-    fn toggle_select(&mut self) {
-        self.draft.edit = !self.draft.edit;
-        if self.draft.edit
-            && let Some(idx) = self.criterion()
-            && self.draft.rows.rows()[idx].1.weight == Weight::Off
-        {
-            self.draft.rows.set_weight(idx, Weight::Preference);
-        }
-    }
-
-    /// Selected `↑`/`↓`: one stop along the five relevance stops. Only
-    /// criteria have a relevance — the window row never reaches here.
-    fn nudge_weight(&mut self, up: bool) {
-        if let Some(idx) = self.criterion() {
-            let weight = self.draft.rows.rows()[idx].1.weight;
-            let next = if up { weight.next() } else { weight.prev() };
-            self.draft.rows.set_weight(idx, next);
-        }
-    }
-
-    /// Selected `←`/`→`: one step of the row's slider. A plain arrow moves
-    /// the needle one character of the bar, `shift` a fifth of one and `ctrl`
-    /// three — each axis rounds that bar arithmetic to nice numbers, so every
-    /// bar behaves the same way (owner key map, 2026-12-17). The window and
-    /// length rows share the 20–200 word axis; the model-driven rows have no
-    /// slider, only a relevance.
-    fn nudge_value(&mut self, up: bool, mods: KeyModifiers) {
-        match self.draft.row {
-            0 => {
-                let clamped = self.draft.window_words.clamp(WINDOW_MIN, WINDOW_MAX);
-                let step = words_step(mods) as usize;
-                self.draft.window_words = if up {
-                    clamped.saturating_add(step).min(WINDOW_MAX)
-                } else {
-                    clamped.saturating_sub(step).max(WINDOW_MIN)
-                };
-            }
-            1 => {
-                let step = f64::from(words_step(mods));
-                let target = self.draft.rows.length.target;
-                self.draft.rows.length.target =
-                    if up { target + step } else { target - step }.clamp(LENGTH_MIN, LENGTH_MAX);
-            }
-            2 => {
-                let step = difficulty_step(mods);
-                let target = self.draft.rows.difficulty.target;
-                self.draft.rows.difficulty.target = if up { target + step } else { target - step }
-                    .clamp(DIFFICULTY_MIN, DIFFICULTY_MAX);
-            }
-            _ => {}
-        }
-    }
-
-    /// Apply the drafted configuration and re-cut the current text; the next
-    /// pick (`n`, or `enter` on the end screen) is chosen with it.
+    /// Apply the drafted configuration **and** re-cut the current text —
+    /// `Esc` on the Recommender page, leaving for typing; the next pick
+    /// (`n`, or `enter` on the end screen) is chosen with it. A page or
+    /// tab switch that is not `Esc` only [`App::apply_draft`]s, so a
+    /// side trip to Stats never throws the run away.
     fn commit_config(&mut self) {
-        self.window_words = self.draft.window_words;
-        *self.config.for_kind_mut(self.draft.kind) = self.draft.rows;
-        *self.config.for_kind_mut(self.draft.kind.other()) = self.draft.other;
-        self.commit_sources();
-        self.overlay = Overlay::None;
+        self.apply_draft();
         let id = self.trial.text_id.clone();
         let still_offered = self
             .corpus
@@ -3021,6 +2832,19 @@ impl App {
             // has spoken, so the recommender picks from what is left.
             self.next_text();
         }
+    }
+
+    /// Write the draft into the committed configuration (the working
+    /// criteria and the pool selection) without touching the running
+    /// trial. The Recommender page's silent apply: any real edit leaves
+    /// the working profile no longer matching whatever was last saved,
+    /// so the name goes with it (round 2 M8).
+    pub(crate) fn apply_draft(&mut self) {
+        if self.draft_changed() {
+            self.profile_name = None;
+        }
+        self.rows = self.draft.rows;
+        self.commit_sources();
     }
 
     /// Install the draft's pool selection: `all`-shaped dimensions normalize
@@ -3038,6 +2862,9 @@ impl App {
                 languages: Vec::new(),
                 include: self.filter.include.clone(),
                 exclude: self.filter.exclude.clone(),
+                // The starvation count is over the gated pool: chips
+                // that empty the *set's* pool starve it just as much.
+                set_nodes: self.filter.set_nodes.clone(),
             };
             let offered = self
                 .corpus
@@ -3061,9 +2888,34 @@ impl App {
     #[must_use]
     pub fn settings(&self) -> Settings {
         Settings {
-            config: self.config,
+            rows: self.rows,
             sources: self.sources.clone(),
+            profiles: self.profiles.clone(),
+            sets: self.sets.clone(),
         }
+    }
+
+    /// Adopt the text sets loaded from disk (main, at startup — the app
+    /// constructor itself takes no sets, the file read happens outside it).
+    pub fn set_sets(&mut self, sets: TextSets) {
+        self.sets = sets;
+        self.sync_gate();
+    }
+
+    /// Adopt the saved profiles loaded from disk (main, at startup); the
+    /// `s`/`l` dialogs are the only later writers (round 2 M8).
+    pub fn set_profiles(&mut self, profiles: Vec<Profile>) {
+        self.profiles = profiles;
+    }
+
+    /// Mirror the active set into the pool filter (plan `improved-config`):
+    /// every enumeration of candidates runs through [`Filter::passes`], so
+    /// one sync moves the recommender, the read-outs and the starvation
+    /// counts at once. `default` mirrors to the empty gate — nothing is
+    /// cut. Call after any store change that can move the gate: activation,
+    /// deletion, and tree edits of the *active* set.
+    pub(crate) fn sync_gate(&mut self) {
+        self.filter.set_nodes.clone_from(&self.sets.active_nodes());
     }
 }
 

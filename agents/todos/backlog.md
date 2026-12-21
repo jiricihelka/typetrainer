@@ -97,13 +97,13 @@ Format: `- [ ] item` — check off when done, add date when finished.
   a typo kept and finished-around, `Ctrl-D` in a time trial), plus the new
   prompts on a real TTY (`-p newname` create-prompt, `delete-profile`
   type-the-name).
-- [ ] `feat/named-slices` — metadata slice trees: the autoslicer may only
+- [x] `feat/named-slices` — metadata slice trees: the autoslicer may only
   offer named nodes (+ contiguous sibling joins), the stats text page splits
   by the named slices with partial (in-slice) wpm/acc, all 108 corpus texts
-  ship authored trees — M1–M9 done on the branch (M9 = aggressive
-  re-slice pass: >50-word leaves split into ≥20-word parts), awaiting
-  owner review + merge; plan: `plans/named-slices.md`
-- [ ] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
+  ship authored trees — M1–M9 done (M9 = aggressive re-slice pass: >50-word
+  leaves split into ≥20-word parts); merged 2026-12-20 (PR #5);
+  log: `notes/named-slices.md`
+- [x] `texts-tab` (on `feat/named-slices`, owner: stay on the branch) —
   the Texts explorer tab: corpus tree sidebar, text page with meta card +
   slice-mapped preview, *Go to Text*/*Go to slice* crosslinks over a
   Stats↔Texts shared escape stack (`Layer::Link`) — M1–M4 + the owner's
@@ -112,8 +112,61 @@ Format: `- [ ] item` — check off when done, add date when finished.
   autoscrolls to the highlighted slice, crosslink escapes in one press;
   tape `17-texts`, help-screen
   section, tapes 13/14/16/17 re-aimed at the new crosslinks, full
-  gate), awaiting owner review + merge with
-  named-slices; plan: `plans/texts-tab.md`
+  gate); merged 2026-12-20 with named-slices (PR #5); log:
+  `notes/texts-tab.md`
+- [ ] `improved-config` (branch `feat/improved-config` off main, **all
+  ten milestones done 2026-12-21 — round 1 M1–M4, round 2 M5–M9, round
+  3 M10 — awaiting owner review + merge**) —
+  config tab as pages (Recommender replaces the `f` overlay, Text sets =
+  named corpus subsets gating the recommender) with a focused-option
+  help window; Practice `Esc` quick menu for the run leftovers; escape
+  strip replacing the crumb mirror on Texts/Stats/Config; sets pages
+  also walk on `PageUp`/`PageDown` (VHS cannot send Alt chords); tape
+  `18-config`, all tapes re-aimed at the quick-menu key paths; plan:
+  `plans/improved-config.md`. Round 2 (owner scope 2026-12-20): the
+  working profile is **one** — the window row merged into `length`
+  (`slice_budget`, clamped axis), the prose · code kind profiles retired
+  (per-kind normalisation stays in the stats kernel); profiles are named
+  save/load bundles (set + rows + filters) in `recommendation.json` v4,
+  read by **shape** not version, with `s`/`l` dialogs (overwrite asks
+  once, deleted set falls back to `default`); the Recommender is one
+  eight-row panel — set row (`←→` cycles, starvation-guarded), five
+  gauges, types · languages chips derived from the active set (chosen-
+  but-missing values ride at 0, set swaps prune); `s` unbound from every
+  Stats crosslink (`Tab` ×3 walks there), `k`/`p` and the draft panel
+  gone; tapes 04/04b re-aimed, `04c-kinds`→`04c-set`, new `19-profile`,
+  06/13/14/15/16 walk over with `Tab`; every PNG re-rendered + reviewed,
+  full gate incl. `nix flake check`. Round 3 (owner scope 2026-12-21,
+  M10): the chip rows fold behind a **filters** header (`enter` toggles
+  the two rows, summary `songs · en` / `all texts`, collapsed on every
+  visit); the page sidebar is one line per page; `l` is a **profile
+  manager** — `enter` loads, `r` renames in place (empty/taken refused,
+  working name follows), `d` deletes at once (emptied store closes the
+  dialog); static body titles `Recommender options` / `Text set
+  manager`. Tapes 04b/19 re-aimed (open the fold; new `19-rename`
+  shot), manual + docs re-aimed, every PNG re-rendered + reviewed, full
+  gate. M11 (owner 2026-12-21): the two chip rows became **stacked
+  vertical lists** (types first, languages below, one value per line —
+  the Text sets page's shape) folded inside the filters row; the board
+  answers the sets-page keys — `↑↓` value, `←→` cross types↔languages /
+  step out (`←` past the header closes the fold), `enter`/`→` on the
+  header opens *into* the lists, `space` toggles, `a` lights a list;
+  `Draft` trades the pseudo-rows for `filters_in` + `filters_col` and
+  the panel is always seven rows. Tapes 04b/19 re-aimed, manual + docs
+  re-aimed, every PNG re-rendered + reviewed, full gate.
+  Follow-ups found on the tape pass:
+- [ ] Footer warning truncates away on the sets page at tape width (the
+  long hint row fills the line, `pad_line`): refusal warnings never
+  render there (see `18-default.png`) — prune hint caps when
+  `app.warning` is set
+- [ ] The Recommender's filter-list and selected-row footers overflow ~100
+  columns outright (the round-2 `[s] save [l] load` made them longer):
+  the status right side collides mid-word ("quitwhole") on a 100-col
+  terminal — same `pad_line` family as the item above; the 04b/19/04
+  tapes went to 1250 px to render clean, terminals need the prune
+- [ ] `screenshots.sh` wipes the per-tape data dirs but never `$OUT`:
+  PNGs of deleted tapes linger (the retired `04c-kinds` shots did) —
+  prune `$OUT/*.png` whose tape is gone
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)

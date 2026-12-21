@@ -108,20 +108,31 @@ fn main() -> io::Result<()> {
         sources.categories.clone_from(&filter.categories);
     }
     sources.apply_to(&mut filter);
-    let Some(mut app) = app::App::new(
-        corpus,
-        filter,
-        settings.config,
-        cli.trial_mode(),
-        cli.window_words,
-        cli.id.as_deref(),
-    ) else {
+    // The active text set gates the pool from the very first pick (plan
+    // `improved-config`): the filter carries its node paths, and every
+    // later store change re-mirrors them (`App::sync_gate`).
+    filter.set_nodes = settings.sets.active_nodes();
+    // `--window-words` seeds the length row's target for this run
+    // (round 2 M7: the trial window merged into that row).
+    let mut rows = settings.rows;
+    if let Some(words) = cli.window_words {
+        rows.length.target = (words as f64).clamp(
+            typetrainer_core::select::LENGTH_MIN,
+            typetrainer_core::select::LENGTH_MAX,
+        );
+    }
+    let Some(mut app) = app::App::new(corpus, filter, rows, cli.trial_mode(), cli.id.as_deref())
+    else {
         match cli.id.as_deref() {
             Some(id) => eprintln!("typetrainer: no text matches id `{id}`"),
             None => eprintln!("typetrainer: no text matches the given filters"),
         }
         process::exit(2);
     };
+    // The text sets ride in after construction (the gate itself already
+    // reached the filter above, plan `improved-config`).
+    app.set_sets(settings.sets);
+    app.set_profiles(settings.profiles);
     let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;
     // The loop feeds `now` on every tick, but it draws the first frame
