@@ -165,6 +165,8 @@ pub struct Theme {
     table_date: Ink,
     table_tag: Ink,
     table_slice: Ink,
+    race_ahead: Ink,
+    race_ghost: Ink,
 }
 
 impl Theme {
@@ -189,6 +191,14 @@ impl Theme {
     const TABLE_DATE: Ink = Ink::new((116, 199, 236), Color::Blue); // 74c7ec
     const TABLE_TAG: Ink = Ink::new((148, 226, 213), Color::Green); // 94e2d5
     const TABLE_SLICE: Ink = Ink::new((225, 178, 190), Color::Red); // e1b2be
+    // The race's own inks (plan `improved-ui` M4): the ghost cursor and the
+    // text the recording reached wear the warn yellow — the one hue the
+    // practice screen never spends on typing state — while a char typed
+    // *ahead* of the recording darkens the correct green, so a lead reads
+    // as a lead. The 16-colour column keeps the roles apart (yellow vs
+    // green) exactly as the truecolour half does.
+    const RACE_AHEAD: Ink = Ink::new((80, 159, 103), Color::Green); // 509f67
+    const RACE_GHOST: Ink = Ink::new((249, 226, 175), Color::Yellow); // f9e2af
 
     /// The per-identifier hues (owner, round 10: "Text languages and
     /// types should also have their respective color"): a hash of the
@@ -233,6 +243,8 @@ impl Theme {
             table_date: Self::TABLE_DATE,
             table_tag: Self::TABLE_TAG,
             table_slice: Self::TABLE_SLICE,
+            race_ahead: Self::RACE_AHEAD,
+            race_ghost: Self::RACE_GHOST,
         }
     }
 
@@ -273,6 +285,37 @@ impl Theme {
     #[must_use]
     pub const fn ok(&self) -> Style {
         Style::new().fg(self.ok.at(self.depth))
+    }
+
+    /// A char typed *ahead* of the recording in a race (plan
+    /// `improved-ui` M4): the correct green darkened and bolded, so the
+    /// lead stands out from ordinary correct text without leaving its
+    /// family.
+    #[must_use]
+    pub const fn race_ahead(&self) -> Style {
+        Style::new()
+            .fg(self.race_ahead.at(self.depth))
+            .add_modifier(Modifier::BOLD)
+    }
+
+    /// The race's ghost: text the recording has reached but the hands
+    /// have not, and the recorded cursor itself when it sits far away
+    /// (plan `improved-ui` M4). Yellow — the one hue the practice screen
+    /// never spends on typing state.
+    #[must_use]
+    pub const fn race_ghost(&self) -> Style {
+        Style::new().fg(self.race_ghost.at(self.depth))
+    }
+
+    /// The recording's own cursor in a race, when it sits more than a
+    /// few chars from the live one (plan `improved-ui` M4): a reversed
+    /// yellow block, the mirror of the bold reversed live cursor, so the
+    /// two hands-in-motion are told apart at a glance.
+    #[must_use]
+    pub const fn race_cursor(&self) -> Style {
+        Style::new()
+            .fg(Color::Black)
+            .bg(self.race_ghost.at(self.depth))
     }
 
     /// Something the user should notice that is not a mistake: caps lock, a

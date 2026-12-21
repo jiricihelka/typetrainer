@@ -7,7 +7,7 @@
 # explorer with the only literal keys it answers — `Enter` opens the
 # highlighted row, so the walk follows the alphabetically-first path
 # Built in ▸ Algorithms ▸ Bash ▸ *Word Frequency*, whose page then
-# shows its meta card, its node rows and the slice map (`s`). Alt
+# shows its meta card, its node rows and the slice map (`v`). Alt
 # chords and the wheel are out of a tape's reach (tools/README.md), so
 # everything off the first row is a `TestBackend` story.
 Set Width 1250
@@ -67,7 +67,7 @@ Screenshot "target/screenshots/17-tree.png"
 
 # Three steps deeper still — Algorithms, Bash. The text row needs no
 # `Enter` to be readable: the selected text previews at once, the meta
-# card above the reading pane (the owner's review), and `s` rides its
+# card above the reading pane (the owner's review), and `v` rides its
 # slice map over the peek too (review round 2). `Enter` on the pair's
 # one text then opens its page with that map — its node rows join the
 # sidebar under the text row, the crumb strip appears at the foot.
@@ -76,35 +76,49 @@ Sleep 0.3s
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/17-preview.png"
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-peekmap.png"
 Enter
 Sleep 0.5s
 Screenshot "target/screenshots/17-page.png"
 
-# The page carries the peek's map in, and `s` cycles it on over the
+# The page carries the peek's map in, and `v` cycles it on over the
 # preview — a hue per sibling under the marker rules, then the two
 # together: the `Part` children one shade under their parent.
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-colors.png"
-Type "s"
+Type "v"
 Sleep 0.4s
 Screenshot "target/screenshots/17-both.png"
 
-# The crosslink: `Tab` to the stats list, and `s` on the stored run
-# *goes to slice* across tabs — the page of Fat Dracula opens with the
-# run's own node row lit and its first line scrolled up, the escape
-# strip holding the marker that leads back to this list. The slice map
-# of the text just read rides over too: it is a viewing mode, kept
-# across entries (the owner's review), so here it opens in `both`.
+# The crosslink: `Tab` to the stats list, `Enter` menus the stored run,
+# four steps down and `Enter` pick *Go to Slice* (the 2026-12-21
+# review's menu, which took the crosslinks off the plain keys) — the
+# page of Fat Dracula opens with the run's own node row lit and its
+# first line scrolled up, the escape strip holding the marker that leads
+# back to this list. The slice map of the text just read rides over too:
+# it is a viewing mode, kept across entries (the owner's review), so
+# here it opens in `both`.
 Tab
 Sleep 0.3s
-Type "s"
+Enter
+Sleep 0.4s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.15s
+Down
+Sleep 0.3s
+Enter
 Sleep 0.6s
 Screenshot "target/screenshots/17-crosslink.png"
 
+Escape
+Sleep 0.3s
 Escape
 Sleep 0.3s
 Type "q"

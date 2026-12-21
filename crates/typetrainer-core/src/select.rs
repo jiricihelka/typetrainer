@@ -561,10 +561,11 @@ struct SavedProfile {
     filters: Sources,
 }
 
-/// The current [`Settings`] file (v4):
+/// The current [`Settings`] file (v5):
 ///
 /// ```json
-/// {"v":4,"current":{"set":"winter","rows":{"length":{"weight":"off","target":60}, …},
+/// {"v":5,"slice_map":"colours",
+///  "current":{"set":"winter","rows":{"length":{"weight":"off","target":60}, …},
 ///                   "filters":{"languages":["en"],"categories":["songs"]}},
 ///  "profiles":[{"name":"winter focus","set":"winter","rows":{ … }}],
 ///  "sets":[{"name":"winter","nodes":["songs/en"]}]}
@@ -580,6 +581,10 @@ struct SavedProfile {
 #[derive(Debug, Clone, Serialize)]
 struct Saved {
     v: u32,
+    /// The viewer's saved slice map (plan `improved-ui` M1); out of the
+    /// file while it was never saved, like every other empty section.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slice_map: Option<String>,
     current: SavedCurrent,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     profiles: Vec<SavedProfile>,
@@ -593,6 +598,7 @@ impl From<&Settings> for Saved {
     fn from(settings: &Settings) -> Self {
         Self {
             v: Settings::FILE_VERSION,
+            slice_map: settings.slice_map.clone(),
             current: SavedCurrent {
                 set: settings.sets.active.clone(),
                 rows: SavedSet::from(&settings.rows),
@@ -669,8 +675,9 @@ fn read_profile(v: &Value) -> Option<Profile> {
 /// the two-kind mechanism (owner decision, plan `improved-config` round
 /// 2) — and the flat v1 body is the rows themselves. `sets` rides along
 /// with every shape; the gate is v4's `current.set`, else v3's top-level
-/// `active`, else `default`.
-fn read_doc(doc: &Value) -> (RowSet, Sources, Vec<Profile>, TextSets) {
+/// `active`, else `default`. The v5 `slice_map` is any shape's too — a
+/// name the viewer does not know reads as never saved.
+fn read_doc(doc: &Value) -> (RowSet, Sources, Vec<Profile>, TextSets, Option<String>) {
     let current = doc.get("current").filter(|v| v.is_object());
     let (rows, gate, sources) = match current {
         Some(current) => (
@@ -712,11 +719,16 @@ fn read_doc(doc: &Value) -> (RowSet, Sources, Vec<Profile>, TextSets) {
         .unwrap_or_default();
     let active = gate.or_else(|| doc.get("active").and_then(Value::as_str).map(str::to_owned));
     let active = active.unwrap_or_else(|| TextSets::DEFAULT.to_owned());
+    let slice_map = ["off", "markings", "colours", "both"]
+        .iter()
+        .find(|word| doc.get("slice_map").and_then(Value::as_str) == Some(**word))
+        .map(|word| (*word).to_owned());
     (
         rows,
         sources,
         profiles,
         TextSets { sets, active }.sanitized(),
+        slice_map,
     )
 }
 
@@ -862,9 +874,10 @@ pub struct Profile {
     pub filters: Sources,
 }
 
-/// Everything the app persists in `recommendation.json` (v4): the working
-/// criteria and filters, the named profiles `s`/`l` save and load, and the
-/// named text sets the sets page curates (plan `improved-config`). One
+/// Everything the app persists in `recommendation.json` (v5): the working
+/// criteria and filters, the named profiles `s`/`l` save and load, the
+/// named text sets the sets page curates (plan `improved-config`), and
+/// the text viewer's slice map (plan `improved-ui` M1). One
 /// type because one file holds all three — each section simply rides along.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
@@ -876,15 +889,21 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     /// The user's text sets and which one gates the pool.
     pub sets: TextSets,
+    /// The slice-map word the TUI saved for its text viewer — `off`,
+    /// `markings`, `colours` or `both` (plan `improved-ui` M1). Core
+    /// only stores the word; `None` = never saved, which the TUI reads
+    /// as *off*.
+    pub slice_map: Option<String>,
 }
 
 impl Settings {
     /// The format version written into the saved settings. Readers do not
     /// branch on it — [`read_doc`] reads by shape — but a human opening the
-    /// file sees what was written. v2 added `sources`, v3 the `sets`, and
-    /// v4 replaced the two kind profiles with the `current` bundle plus
-    /// the `profiles` list (plan `improved-config` round 2).
-    pub const FILE_VERSION: u32 = 4;
+    /// file sees what was written. v2 added `sources`, v3 the `sets`, v4
+    /// replaced the two kind profiles with the `current` bundle plus the
+    /// `profiles` list (plan `improved-config` round 2), and v5 added the
+    /// viewer's saved `slice_map` (plan `improved-ui` M1).
+    pub const FILE_VERSION: u32 = 5;
 
     /// Read a whole saved file, tolerantly: every row and section is
     /// defaulted, any era's shape loads, and the v2/v3 prose rows become
@@ -904,18 +923,20 @@ impl Settings {
     /// [`serde_json::Error`] when `src` is not JSON at all.
     pub fn from_json(src: &str) -> Result<Self, serde_json::Error> {
         let doc: Value = serde_json::from_str(src)?;
-        let (rows, sources, profiles, sets) = read_doc(&doc);
+        let (rows, sources, profiles, sets, slice_map) = read_doc(&doc);
         Ok(Self {
             rows,
             sources,
             profiles,
             sets,
+            slice_map,
         })
     }
 
     /// Render the whole file. The `filters` and `profiles` sections are
-    /// omitted while they hold nothing, and the `sets` list while no set
-    /// exists, so a plain criteria file keeps a minimal shape.
+    /// omitted while they hold nothing, the `sets` list while no set
+    /// exists, and `slice_map` while the viewer never saved one, so a
+    /// plain criteria file keeps a minimal shape.
     ///
     /// ```
     /// # use typetrainer_core::select::{Profile, Settings, Sources, TextSet, TextSets};

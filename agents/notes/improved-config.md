@@ -1,7 +1,7 @@
 # Plan: improved-config
 
-Status: M1–M10 implemented — Rounds 2 and 3 complete; branch awaits
-review and merge
+Status: **merged** 2026-12-21 (PR #6) — plan + log, kept as history
+(M1–M11, Rounds 1–3 complete)
 Created: 2026-12-20
 Branch: `feat/improved-config` (off `main` after `feat/named-slices` merged)
 

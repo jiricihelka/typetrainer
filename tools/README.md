@@ -50,6 +50,12 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   (the quick menu over the run) and then `q` (plan `improved-config`).
 - Relative paths (`./target/debug/typetrainer`, `target/screenshots/x.png`)
   because the VHS PTY inherits the script's cwd.
+- **A race needs two tempos**: `21-race` records the ghost itself at
+  `Set TypingSpeed 320ms`, then races it at the tape's own 60 ms, so the
+  lead (bold green ahead, the yellow recording trailing) is visible in
+  one frame. `r` on the stats list starts the race at once; `b` from its
+  quick menu lands back on that list, which is where the closing `q`
+  waits.
 - **Judge the fallback too**: `09-ansi-fallback.tape` re-runs the session of
   `02-typing.tape` with `Env COLORTERM ""`, so the same frame exists at both
   colour depths. Read the pair together — a palette change is only reviewed
@@ -74,12 +80,18 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   stanza gap's `\n\n` included; a second `Space` is a mistake that shifts the
   rest of the run (`15-slices` burned a render learning this).
 - **A fresh instance opens ON the practice tab**, where `s`, `n`, `f` are typed
-  keystrokes, not the navigation keys. Nothing crosses tabs from practice but
-  `Tab` itself — round 2 of `improved-config` took the finished-run `s`→stats
-  jump away, so a tape walks `Tab` three times (practice → config → texts →
-  stats) and `s` belongs to the Recommender page alone now (it opens the
-  profile save). `Escape` no longer opens config — it opens the quick
-  menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. Wait
+  keystrokes, not the navigation keys. Nothing crosses tabs from a *live* run
+  but `Tab` itself, so a tape walks `Tab` three times (practice → config →
+  texts → stats). `s` on a **finished** run's end screen jumps to stats
+  scoped to the typed text (`improved-config` round 2 took it away,
+  `improved-ui` M1 gave it back), `s` on the Texts tab jumps to stats at the
+  highlighted row, and `s` on the Recommender page opens the profile save;
+  `v` cycles the slice map everywhere. `Escape` no longer opens config — it
+  opens the quick
+  menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. A run
+  picked with `r` on the Texts page answers that menu with `b` where `n`/`p`
+  were, and its end screen's `enter` goes back to the text instead of the
+  next pick (`improved-ui` M3, `20-pick`). Wait
   generously after the launch `Enter` before the first key — a render that
   starts while the build tools are still settling gives the app more time to
   paint than the sleep promises.
@@ -87,7 +99,12 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
   (verified against a live menu, M13). Where a tape must move a selection,
   prefer the keys the app binds as literals — `j` / `k` walk the run menu,
-  `h` / `l` the sidebar tabs.
+  `h` / `l` the sidebar tabs. Bare `Down` / `Up` commands do reach the app
+  (`20-pick` walks the range picker with them).
+- **`Shift+arrow` cannot be sent either**: `Shift+` expects a *character*,
+  and `Shift+Down` fails the parse with "Expected shift character, got +"
+  (`20-pick`, M3). A second cursor kept on `Shift+↑/↓` is therefore a
+  `TestBackend` story; the tape shows only what plain keys can reach.
 - **`Alt` chords cannot be sent**: there is no `Key` command, and
   `Type "{alt+down}"` types the letters `{alt+down}` literally (their `l`
   even lands the stats tab on Texts — verified against a live app, M14).

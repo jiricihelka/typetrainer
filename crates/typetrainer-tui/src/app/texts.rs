@@ -7,8 +7,12 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::SliceNode;
 use typetrainer_core::trial;
+use typetrainer_stats::series;
 
-use super::{App, Layer, Screen, SliceMap, node_depth};
+use super::{
+    App, ChainNav, Layer, Overlay, RunOrigin, Screen, SidebarTab, SliceMap, StatsScope, node_depth,
+    node_has_subs,
+};
 use crate::ui::short::{kind_name, lang_name};
 
 /// The id of the built-in corpus — the explorer's only source row for
@@ -116,6 +120,97 @@ impl App {
         // The slice the run typed should head the preview it crossed
         // over to read.
         self.texts_follow();
+    }
+
+    /// `s` on the Texts tab (plan `improved-ui` M1): jump to Stats with
+    /// this row selected on the by-type chain — descended to the
+    /// deepest level the row names, the row itself the highlighted one
+    /// there, so its runs are the scoped list. A source row lands on
+    /// the kinds root. An item no run has finished yet has no stats to
+    /// show: the tab stays put and the footer says so. The nav stack
+    /// rides between the pair tabs (their `Tab` is one walk), so the
+    /// Texts context survives the jump whole.
+    pub(crate) fn goto_stats_row(&mut self, row: &TextsRow) {
+        let at =
+            |list: &[(String, usize)], want: &str| list.iter().position(|(name, _)| name == want);
+        let mut chain = ChainNav::default();
+        match row {
+            TextsRow::Source(_) => {}
+            TextsRow::Category(category) => {
+                let kinds = series::kinds(&self.attempts, self.sort);
+                let Some(k) = at(&kinds, category) else {
+                    return self.no_runs_yet(kind_name(category));
+                };
+                chain.sel[0] = k;
+            }
+            TextsRow::Lang(lang) => {
+                let Some(category) = self.explore.category.clone() else {
+                    return;
+                };
+                let langs = series::languages_in(&self.attempts, &category, self.sort);
+                let Some(l) = at(&langs, lang) else {
+                    return self.no_runs_yet(lang_name(lang));
+                };
+                let kinds = series::kinds(&self.attempts, self.sort);
+                chain.sel[0] = at(&kinds, &category).unwrap_or(0);
+                chain.kind = Some(category);
+                chain.sel[1] = l;
+            }
+            TextsRow::Text(_) | TextsRow::Slice(..) => {
+                // A slice row only exists on an open page: its text is
+                // the page's.
+                let id = match row {
+                    TextsRow::Text(id) => id.clone(),
+                    _ => match self.texts_page() {
+                        Some((id, _)) => id.clone(),
+                        None => return,
+                    },
+                };
+                let kind = series::category_of(&id);
+                let lang = series::language_of(&id);
+                let texts = series::texts_by(&self.attempts, Some(kind), Some(lang), self.sort);
+                let Some(t) = at(&texts, &id) else {
+                    let title = self.text_title(&id);
+                    return self.no_runs_yet(&title);
+                };
+                let kinds = series::kinds(&self.attempts, self.sort);
+                let langs = series::languages_in(&self.attempts, kind, self.sort);
+                chain.sel[0] = at(&kinds, kind).unwrap_or(0);
+                chain.sel[1] = at(&langs, lang).unwrap_or(0);
+                chain.kind = Some(kind.to_owned());
+                chain.lang = Some(lang.to_owned());
+                chain.sel[2] = t;
+            }
+        }
+        // Land: the by-type tab, a row scope, the chain as descended.
+        // A text page left open from an earlier visit would hide the
+        // chain under it, so it closes first.
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.sidebar_tab = SidebarTab::Type;
+        self.stats_scope = StatsScope::Row;
+        self.stats_selected = 0;
+        self.stats_type = chain;
+        self.goto(Screen::Stats);
+        // A slice row lands **on its stats page** with that slice's row
+        // focused (owner review 2026-12-21): the page carries the
+        // slice's partial numbers, and its run list is the slice's.
+        if let TextsRow::Slice(start, len) = row {
+            let id = match self.texts_page() {
+                Some((id, _)) => id.clone(),
+                None => return,
+            };
+            let entry = self.page_entry_for(&id, (*start, *len));
+            self.nav.push(Layer::Text { id, entry });
+        }
+    }
+
+    /// The footer's refusal of a jump onto a row the log has no runs
+    /// of — Stats reads the log, so there is nothing to land on (plan
+    /// `improved-ui` M1).
+    fn no_runs_yet(&mut self, name: &str) {
+        self.warning = Some(format!("no runs for {name} yet"));
     }
 
     /// Stand the explorer on the Texts tab at a corpus **directory**
@@ -488,9 +583,10 @@ impl App {
     /// The Texts tab's keyboard. `Alt` chords always steer the sidebar
     /// (like Stats); plain arrows scroll whatever preview shows — the
     /// open page or the text the explorer's cursor rests on. `Enter`/`o`
-    /// open the highlighted row, `Esc` steps back, `s` cycles the slice
-    /// map over the preview, and the shell keys (`Tab`, `?`, `q`) work
-    /// everywhere.
+    /// open the highlighted row, `Esc` steps back, `v` cycles the
+    /// app-wide slice map over the preview, `s` jumps to Stats scoped
+    /// to the row (plan `improved-ui` M1), and the shell keys (`Tab`,
+    /// `?`, `q`) work everywhere.
     pub(crate) fn on_texts_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::ALT) {
             self.on_texts_alt(key.code);
@@ -532,6 +628,18 @@ impl App {
                 let row = self.texts_selected();
                 self.texts_open_row(row);
             }
+            // `s` jumps to Stats with this row selected as the by-type
+            // chain row (plan `improved-ui` M1). A row nothing has been
+            // typed in has no stats to land on — stay and say so.
+            KeyCode::Char('s') => {
+                if let Some((row, _)) = self.texts_rows().get(self.texts_selected()).cloned() {
+                    self.goto_stats_row(&row);
+                }
+            }
+            // `r` practises what the page highlights (plan
+            // `improved-ui` M3): a slice row starts that slice at once,
+            // the text row opens the range picker over the nodes.
+            KeyCode::Char('r') => self.texts_practice(),
             _ if self.texts_preview().is_some() => self.on_preview_key(key.code),
             _ => {}
         }
@@ -564,15 +672,16 @@ impl App {
 
     /// The preview reader, live wherever a preview shows — an open page
     /// or the explorer's selected text: `↑/↓` and `PgUp/PgDn` scroll
-    /// (the renderer clamps to the wrapped text), `Home/End` jump, `s`
+    /// (the renderer clamps to the wrapped text), `Home/End` jump, `v`
     /// cycles the tab's slice map — one mode kept across entries
-    /// (review round 3) — and re-focuses the selected row under the
+    /// (review round 3) and across the app (plan `improved-ui` M1) —
+    /// and re-focuses the selected row under the
     /// rows the map adds or takes away.
     fn on_preview_key(&mut self, code: KeyCode) {
-        if code == KeyCode::Char('s') {
-            // One map for the whole tab: the cycle rides to the next
-            // entry, page or peek alike — and only a text with slices
-            // has anything to show.
+        if code == KeyCode::Char('v') {
+            // One map for the whole app (plan `improved-ui` M1): the
+            // cycle rides to the next entry, page or peek alike — and
+            // only a text with slices has anything to show.
             let id = match self.nav.last() {
                 Some(Layer::TextsPage { id, .. }) => Some(id.clone()),
                 _ => self.texts_preview().map(|(id, ..)| id),
@@ -696,6 +805,199 @@ impl App {
         out.dedup();
         out
     }
+
+    // — pick-to-practice (plan `improved-ui` M3) —
+
+    /// The range picker's rows: the text's named nodes flattened in
+    /// document order — the page sidebar's rows minus the text row —
+    /// each one an endpoint of the picked span. A text without a tree
+    /// offers the whole text as its one row.
+    #[must_use]
+    pub(crate) fn range_pick_rows(&self, id: &str) -> Vec<RangePickRow> {
+        let Some(entry) = self.corpus.find(id) else {
+            return Vec::new();
+        };
+        let mut nodes = Vec::new();
+        walk_nodes(&entry.meta.slices, &entry.text, &mut nodes);
+        let mut rows: Vec<RangePickRow> = nodes
+            .iter()
+            .filter_map(|(row, words)| match row {
+                TextsRow::Slice(s, l) => Some(RangePickRow {
+                    label: self.range_pick_label(id, *s, *l),
+                    start: *s,
+                    len: *l,
+                    words: *words,
+                }),
+                _ => None,
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(RangePickRow {
+                label: "whole text".to_owned(),
+                start: 0,
+                len: entry.text.chars().count(),
+                words: entry.word_count,
+            });
+        }
+        rows
+    }
+
+    /// A picker row's label: the named node's name indented per level,
+    /// its raw range when the tree lost it — [`App::texts_slice_label_at`]
+    /// with an explicit id, since the picker names rows for any text.
+    fn range_pick_label(&self, id: &str, start: usize, len: usize) -> String {
+        let raw = || format!("{start}-{}", start + len);
+        let Some(tree) = self.tree_of(id) else {
+            return raw();
+        };
+        match trial::resolve_slice_label(tree, start, len) {
+            Some(name) => {
+                format!(
+                    "{}{name}",
+                    "  ".repeat(node_depth(tree, start, len).unwrap_or(0))
+                )
+            }
+            None => raw(),
+        }
+    }
+
+    /// The char span `start..=` end picker rows cover. Document order
+    /// makes it continuous; nesting is guarded by the min/max of the
+    /// covered rows (a parent runs past the child its cursor reached).
+    #[must_use]
+    fn range_pick_span(&self, id: &str, start: usize, end: usize) -> Option<(usize, usize)> {
+        let rows = self.range_pick_rows(id);
+        let end = end.min(rows.len().saturating_sub(1));
+        let (a, b) = (start.min(end), start.max(end));
+        let lo = rows.get(a..=b)?.iter().map(|r| r.start).min()?;
+        let hi = rows[a..=b].iter().map(|r| r.start + r.len).max()?;
+        Some((lo, hi))
+    }
+
+    /// `r` on the text page (plan `improved-ui` M3): a slice row starts
+    /// that slice at once, the text row opens the range picker over the
+    /// nodes. A slice **with subslices** opens that same picker too,
+    /// its cursor standing on the slice's own row (owner review
+    /// 2026-12-21) — plain `enter` still runs the whole slice, while
+    /// the endpoints now reach any of its parts. Anywhere else — the
+    /// explorer, a directory — nothing can be practised here.
+    fn texts_practice(&mut self) {
+        let Some((id, entry)) = self.texts_page().map(|(id, entry)| (id.clone(), entry)) else {
+            return;
+        };
+        match self
+            .texts_page_rows(&id)
+            .get(entry)
+            .map(|(row, _)| row.clone())
+        {
+            Some(TextsRow::Slice(s, l)) if self.slice_has_subs(&id, s, l) => {
+                let start = self
+                    .range_pick_rows(&id)
+                    .iter()
+                    .position(|r| r.start == s && r.len == l)
+                    .unwrap_or(0);
+                self.overlay = Overlay::RangePick {
+                    id,
+                    start,
+                    end: start,
+                };
+            }
+            Some(TextsRow::Slice(s, l)) => self.start_pick_run(&id, s, s + l),
+            Some(TextsRow::Text(_)) if entry == 0 => {
+                self.overlay = Overlay::RangePick {
+                    id,
+                    start: 0,
+                    end: 0,
+                };
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the slice node `(start, len)` has subslices of its own —
+    /// the question that decides whether `r` runs it outright or offers
+    /// the picker (owner review 2026-12-21).
+    fn slice_has_subs(&self, id: &str, start: usize, len: usize) -> bool {
+        self.tree_of(id)
+            .is_some_and(|tree| node_has_subs(tree, start, len))
+    }
+
+    /// The picker's keys (plan `improved-ui` M3): `↑↓` move the start
+    /// cursor, `Shift+↑↓` the end — the span is inclusive and dragging
+    /// one endpoint across the other carries it along; `enter` starts
+    /// the run over the span, `esc` cancels back onto the page.
+    pub(crate) fn on_range_pick_key(&mut self, key: KeyEvent) {
+        let Overlay::RangePick { id, start, end } = self.overlay.clone() else {
+            return;
+        };
+        let last = self.range_pick_rows(&id).len().saturating_sub(1);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let (start, end) = match key.code {
+            KeyCode::Esc => {
+                self.overlay = Overlay::None;
+                return;
+            }
+            KeyCode::Enter => {
+                if let Some((lo, hi)) = self.range_pick_span(&id, start, end) {
+                    self.start_pick_run(&id, lo, hi);
+                }
+                return;
+            }
+            KeyCode::Up if shift => (start.min(end.saturating_sub(1)), end.saturating_sub(1)),
+            KeyCode::Down if shift => (start, (end + 1).min(last)),
+            KeyCode::Up => {
+                let s = start.saturating_sub(1);
+                (s, end.max(s))
+            }
+            KeyCode::Down => {
+                let s = (start + 1).min(last);
+                (s, end.max(s))
+            }
+            _ => return,
+        };
+        self.overlay = Overlay::RangePick { id, start, end };
+    }
+
+    /// Start practising chars `lo..hi` of the text (plan
+    /// `improved-ui` M3): the trial carries the span — labelled by the
+    /// existing resolver when it names one node — the origin remembers
+    /// the pick for the quick menu's `b`, and the keyboard returns to
+    /// practice, where the clock waits for the first keystroke.
+    pub(crate) fn start_pick_run(&mut self, id: &str, lo: usize, hi: usize) {
+        let Some(entry) = self.corpus.find(id) else {
+            return;
+        };
+        if hi <= lo {
+            return;
+        }
+        let slice = trial::Slice {
+            start: lo,
+            len: hi - lo,
+            words: span_words(&entry.text, lo, hi),
+        };
+        self.trial = trial::build_slice(entry, self.mode, slice);
+        self.why = None;
+        self.run_origin = RunOrigin::Pick;
+        self.restart_trial();
+        self.overlay = Overlay::None;
+        self.run_nav_return = self.nav.clone();
+        self.goto(Screen::Practice);
+    }
+}
+
+/// One selectable row of the range picker (plan `improved-ui` M3): a
+/// named slice node (or, for a tree-less text, the whole text) wearing
+/// its sidebar label and word count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RangePickRow {
+    /// The node's indented name, its raw range when the tree lost it.
+    pub label: String,
+    /// First char of the node's range.
+    pub start: usize,
+    /// Char length of the node's range.
+    pub len: usize,
+    /// Words inside the range.
+    pub words: usize,
 }
 
 /// The scroll one preview key asks for, `None` when the code is not a
@@ -722,6 +1024,24 @@ fn walk_nodes(list: &[SliceNode], text: &str, rows: &mut Vec<(TextsRow, usize)>)
         ));
         walk_nodes(&node.subs, text, rows);
     }
+}
+
+/// Words inside chars `lo..hi` of `text` — a whitespace-transition scan
+/// shared by the range picker's runs and the race's (`improved-ui`
+/// M3/M4), so a hand-picked span and a raced slice count alike.
+#[must_use]
+pub(crate) fn span_words(text: &str, lo: usize, hi: usize) -> usize {
+    text.chars()
+        .skip(lo)
+        .take(hi - lo)
+        .fold((0_usize, false), |(n, inside), c| {
+            if c.is_whitespace() {
+                (n, false)
+            } else {
+                (n + usize::from(!inside), true)
+            }
+        })
+        .0
 }
 
 /// The words inside one node's char range — a whitespace-transition

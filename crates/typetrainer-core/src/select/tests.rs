@@ -485,7 +485,7 @@ fn the_config_file_round_trips_and_defaults_tolerantly() {
     let text = want.to_json().expect("names and numbers");
     assert_eq!(Settings::from_json(&text).expect("round trip"), want);
     assert!(
-        text.contains("\"v\": 4"),
+        text.contains("\"v\": 5"),
         "the file names its version: {text}"
     );
 
@@ -696,6 +696,7 @@ fn settings_save_criteria_filters_and_profiles_in_one_file() {
             }],
             active: "winter".into(),
         },
+        slice_map: None,
     };
     let text = want.to_json().expect("plain names and numbers");
     assert_eq!(Settings::from_json(&text).expect("round trip"), want);
@@ -728,5 +729,35 @@ fn settings_save_criteria_filters_and_profiles_in_one_file() {
     assert!(
         !plain.contains("filters") && !plain.contains("profiles") && !plain.contains("sets"),
         "an unselected pool and empty lists write nothing new: {plain}"
+    );
+}
+
+#[test]
+fn the_saved_slice_map_round_trips_and_rejects_strangers() {
+    let want = Settings {
+        slice_map: Some("colours".into()),
+        ..Settings::default()
+    };
+    let text = want.to_json().expect("one word");
+    assert!(text.contains("colours"), "the map rides the file: {text}");
+    assert_eq!(Settings::from_json(&text).expect("round trip"), want);
+
+    // A file that never saved a map — everything written before v5 — has
+    // none, and a word the viewer does not know reads as never saved.
+    let old = Settings::from_json(r#"{"v":4,"slice_map":"rainbow"}"#).expect("junk word");
+    assert_eq!(old.slice_map, None);
+    assert_eq!(Settings::from_json("{}").expect("empty").slice_map, None);
+    assert_eq!(
+        Settings::from_json(r#"{"slice_map":"markings"}"#)
+            .expect("one section")
+            .slice_map
+            .as_deref(),
+        Some("markings")
+    );
+
+    let plain = Settings::default().to_json().expect("json");
+    assert!(
+        !plain.contains("slice_map"),
+        "never saved, not written: {plain}"
     );
 }

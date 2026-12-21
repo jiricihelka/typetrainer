@@ -5,7 +5,7 @@ use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
-use typetrainer_core::engine::Session;
+use typetrainer_core::engine::{KeyStamp, Session, ghost_pos, sliding_wpm};
 use typetrainer_core::select::{
     Filter, Profile, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
@@ -62,6 +62,38 @@ pub enum Overlay {
         /// M10); `None` while the list itself has the keys.
         rename: Option<(usize, String)>,
     },
+    /// The range picker `r` opens on a text page (plan `improved-ui`
+    /// M3): the text's slice rows listed, `start`..=`end` the chosen
+    /// span (`↑↓` the start cursor, `Shift+↑↓` the end), `enter` starts
+    /// the run, `esc` cancels. The recommender's splitting rules do not
+    /// apply — any span of nodes goes.
+    RangePick {
+        /// The picked text's corpus id.
+        id: String,
+        /// The row the start cursor rests on.
+        start: usize,
+        /// The row the end cursor rests on (inclusive).
+        end: usize,
+    },
+}
+
+/// Where the live run came from (plan `improved-ui` M3). The quick
+/// menu answers a non-Recommender run differently: `n`/`p` (the
+/// recommender's text-walk) are refused and `b` returns to the pick.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub enum RunOrigin {
+    /// The recommender's pick — the walk (`n`/`p`, `enter` on the end
+    /// screen) is in force.
+    #[default]
+    Recommender,
+    /// A slice span picked by hand on the Texts tab (plan
+    /// `improved-ui` M3).
+    Pick,
+    /// A race against a stored run (plan `improved-ui` M4): the
+    /// `Attempt` is the ghost — its keylog drives the recording cursor
+    /// the practice renderer chases. Always a whole run of the stored
+    /// slice; finishing records an ordinary attempt.
+    Race(Attempt),
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -242,7 +274,7 @@ pub enum StatsScope {
 /// count of descended fields — and both tabs reach their texts at the
 /// last level. An open text page sits above the whole chain, and each
 /// level remembers its own highlighted row.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ChainNav {
     /// The descended kind (by type's first level, by lang's second).
     pub kind: Option<String>,
@@ -283,11 +315,13 @@ pub enum Layer {
         /// The highlighted item into [`MenuTarget::items`].
         item: usize,
     },
-    /// The keystroke replay (a leaf view; the stack keeps what opened it).
+    /// The run-info page (a leaf view; the stack keeps what opened it) —
+    /// the replay animated over the run's text, chart and summary.
     Replay(Replay),
     /// The text shown plainly — all of it, or with the run's slice
     /// highlighted (the row menu's *View Text* / *View Slice*, or `o`
-    /// on a slice row).
+    /// on a slice row). The slice map drawn over it is the app-wide
+    /// [`App::texts_map`], not layer state (plan `improved-ui` M1).
     Viewer {
         /// The corpus id whose text is displayed.
         text_id: String,
@@ -299,10 +333,6 @@ pub enum Layer {
         meta: Option<typetrainer_core::corpus::Metadata>,
         /// The highlighted `(start, len)`; `None` = the whole text.
         slice: Option<(usize, usize)>,
-        /// Which slice map (plan `named-slices` M7/M8) is drawn over
-        /// the text. *View Slice* opens `Both`, *View Text* `Off`;
-        /// `s` cycles the states.
-        map: SliceMap,
         /// The first visible line of the wrapped text.
         scroll: u16,
     },
@@ -331,7 +361,8 @@ pub enum Layer {
 }
 
 /// How the text viewer overlays the slice tree (plan `named-slices`
-/// M8): what `s` cycles through, off → markings → colours → both.
+/// M8): what `v` cycles through, off → markings → colours → both. One
+/// mode app-wide, persisted (plan `improved-ui` M1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceMap {
     /// The plain reader.
@@ -347,7 +378,7 @@ pub enum SliceMap {
 }
 
 impl SliceMap {
-    /// The next state of the `s` cycle.
+    /// The next state of the `v` cycle.
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
@@ -370,7 +401,7 @@ impl SliceMap {
         matches!(self, Self::Colours | Self::Both)
     }
 
-    /// The footer's word for this state — what `s` switches *to*.
+    /// The footer's word for this state — what `v` switches *to*.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -380,16 +411,53 @@ impl SliceMap {
             Self::Both => "both",
         }
     }
+
+    /// The word [`Settings`] stores for this state
+    /// ([`typetrainer_core::select::Settings::slice_map`]).
+    ///
+    /// [`Settings`]: typetrainer_core::select::Settings
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Markings => "markings",
+            Self::Colours => "colours",
+            Self::Both => "both",
+        }
+    }
+
+    /// The state a saved word names; `None` and unknown words are the
+    /// reader default, as if the file had never seen a map.
+    #[must_use]
+    pub fn parse(word: Option<&str>) -> Self {
+        match word {
+            Some("markings") => Self::Markings,
+            Some("colours") => Self::Colours,
+            Some("both") => Self::Both,
+            _ => Self::Off,
+        }
+    }
 }
 
-/// The run menu's actions (round 10, owner: "The row interaction menu
-/// should have just options - Go to Text and Replay").
-pub const RUN_MENU_ITEMS: [&str; 2] = ["Go to Text", "Replay"];
+/// The run menu's actions (owner review 2026-12-21, plan `improved-ui`):
+/// the info page and the race lead, the two focus keys follow, and the
+/// two *Go to* jumps cross to the Texts tab. Each mirrors a hotkey on
+/// the run list (`w · r · s · S`), so the menu is the discoverable form
+/// of the same six moves.
+pub const RUN_MENU_ITEMS: [&str; 6] = [
+    "View Run Info",
+    "Race Against",
+    "Focus Text",
+    "Focus Slice",
+    "Go to Slice",
+    "Go to Text",
+];
 
 /// What a [`Layer::Menu`] popup is about, and which actions it offers
 /// (round 10, owner: the sidebar rows get an interaction menu on
-/// `Alt+Enter` — a language or kind has *Open*, a text adds *View
-/// Text*, a slice has *View Slice*).
+/// `Alt+Enter`; the 2026-12-21 review replaced *View Text* / *View
+/// Slice* with the *Go to* jumps — run info and the Texts page carry
+/// what the plain viewer used to).
 #[derive(Debug, Clone, PartialEq)]
 pub enum MenuTarget {
     /// One run of the list, its identity as id plus finish time.
@@ -410,8 +478,8 @@ impl MenuTarget {
     pub fn items(&self) -> &'static [&'static str] {
         match self {
             Self::Run { .. } => &RUN_MENU_ITEMS,
-            Self::Selector(SelectorRow::Slice(..)) => &["View Slice"],
-            Self::Selector(SelectorRow::Text(_)) => &["View Text", "Open"],
+            Self::Selector(SelectorRow::Slice(..)) => &["Open", "Go to Slice", "Go to Text"],
+            Self::Selector(SelectorRow::Text(_)) => &["Open", "Go to Text"],
             Self::Selector(_) => &["Open"],
         }
     }
@@ -459,10 +527,12 @@ pub enum Played {
 /// 1× is why the fast end exists; learning the rhythm wants the slow end.
 pub const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 
-/// A finished run, played back. The recorded keystrokes unroll against a
-/// clock the event loop feeds — `Session` is not involved, nothing is
-/// typed, and a replay is never recorded (owner: re-typing is a later,
-/// separate feature).
+/// A finished run, played back on its **run-info page** (plan
+/// `improved-ui` M2): the practiced text on the left with the keystrokes
+/// unrolling over it, the run's speed chart and summary on the right.
+/// The recorded keystrokes ride a clock the event loop feeds — `Session`
+/// is not involved, nothing is typed, and a replay is never recorded
+/// (owner: re-typing is a later, separate feature).
 #[derive(Debug, Clone)]
 pub struct Replay {
     /// The corpus id it was typed in, named on the panel even when the
@@ -471,6 +541,10 @@ pub struct Replay {
     /// The practiced slice, resolved from the corpus. `None` = that text is
     /// no longer installed, which the viewer says instead of crashing.
     pub text: Option<String>,
+    /// The stored run: the page's summary (words, chars, time, incorrect,
+    /// accuracy, net wpm) and the speed chart both read it (plan
+    /// `improved-ui` M2).
+    pub attempt: Attempt,
     /// Playback rate: 1.0 is the speed the run was typed at.
     pub speed: f64,
     /// Whether the clock advances on each frame.
@@ -486,17 +560,23 @@ pub struct Replay {
 
 impl Replay {
     /// A replay of a stored attempt; `text` is the slice it practiced
-    /// (`None` when the corpus no longer carries the text).
+    /// (`None` when the corpus no longer carries the text). It opens on
+    /// the **finished run, paused** (owner review 2026-12-21): the run
+    /// shown whole and coloured, the chart full — nothing greys until
+    /// `space` rewinds it and plays.
     #[must_use]
     pub fn new(attempt: &Attempt, text: Option<String>) -> Self {
+        let keys = attempt.keys.clone();
+        let t = keys.iter().map(|key| key.at).fold(0.0, f64::max);
         Self {
             text_id: attempt.text_id.clone(),
+            attempt: attempt.clone(),
             text,
             speed: 1.0,
-            playing: true,
+            playing: false,
             start: attempt.start,
-            keys: attempt.keys.clone(),
-            t: 0.0,
+            keys,
+            t,
         }
     }
 
@@ -586,6 +666,57 @@ impl Replay {
             .find(|key| key.at > self.t)
             .and_then(|key| key.pos.checked_sub(self.start))
     }
+
+    /// The summary's word count: the words of the practiced slice; a text
+    /// that left the corpus falls back to the WPM reading (five chars a
+    /// word, plan `improved-ui` M2).
+    #[must_use]
+    pub fn words(&self) -> usize {
+        match &self.text {
+            Some(text) => text.split_whitespace().count(),
+            None => self.attempt.len.div_ceil(5),
+        }
+    }
+
+    /// The summary's incorrect count: the keystrokes the recording marks
+    /// as misses (plan `improved-ui` M2).
+    #[must_use]
+    pub fn incorrect(&self) -> usize {
+        self.keys.iter().filter(|key| !key.ok).count()
+    }
+}
+
+/// The recorded run's speed trace as `(t, wpm)` points — the same reading
+/// as the practice chart ([`sliding_wpm`]'s 5 s sliding average of the
+/// correct keystrokes, sampled like [`Session::speed_series`]), asked of
+/// a stored keylog instead of a live session (plan `improved-ui` M2).
+/// `dur_s` is the run's length; an empty log or a zero duration — a line
+/// from before keystrokes were kept — has no trace and no points.
+#[must_use]
+pub fn run_wpm_series(keys: &[KeyRecord], dur_s: f64) -> Vec<(f64, f64)> {
+    if keys.is_empty() || dur_s <= 0.0 {
+        return Vec::new();
+    }
+    // The practice chart's own sampling: about 200 buckets, never finer
+    // than 0.05 s nor coarser than 0.25 s.
+    let step = (dur_s / 200.0).clamp(0.05, 0.25);
+    let stamps: Vec<KeyStamp> = keys
+        .iter()
+        .map(|key| KeyStamp {
+            at_secs: key.at,
+            pos: key.pos,
+            correct: key.ok,
+            typed: key.typed,
+        })
+        .collect();
+    let mut t = 0.0;
+    sliding_wpm(&stamps, 5.0, step, dur_s)
+        .into_iter()
+        .map(|wpm| {
+            t += step;
+            (t.min(dur_s), wpm)
+        })
+        .collect()
 }
 
 /// The chip universe of the Recommender page's filter rows, as
@@ -733,6 +864,17 @@ pub struct App {
     pub trial: Trial,
     pub session: Session,
     pub overlay: Overlay,
+    /// Where the live run came from (plan `improved-ui` M3): a run the
+    /// user picked by hand answers its quick menu and end screen
+    /// differently from the recommender's walk.
+    pub run_origin: RunOrigin,
+    /// The pair tabs' navigation stack as it stood when a hand-picked
+    /// run or a race set off (owner review 2026-12-21: "After a manual
+    /// run/race and returning to the menu, the escape stack should
+    /// persist"). `goto` clears the stack for the run itself, so the
+    /// way back is kept here and [`App::back_to_origin`] puts the whole
+    /// breadcrumb trail back; the recommender's runs never fill it.
+    pub(crate) run_nav_return: Vec<Layer>,
     pub screen: Screen,
     /// Where the Config tab stands: the page stack and (M2) its pages'
     /// cursors (plan `improved-config`).
@@ -768,10 +910,11 @@ pub struct App {
     /// directory and each level's remembered row (plan `texts-tab`) —
     /// the explorer's mirror of [`App::stats_lang`].
     pub explore: ExplorerNav,
-    /// The slice map the Texts tab rides over every preview (owner,
-    /// `texts-tab` review round 3): a *viewing mode*, kept as you
-    /// switch entries — one `s` cycle rides along to the next text,
-    /// page or crosslink. Stats' own viewers keep their per-view map.
+    /// The slice map every text preview rides on — the Texts tab's and
+    /// Stats' viewers alike (owner, `texts-tab` review round 3; one
+    /// app-wide mode since plan `improved-ui` M1): a *viewing mode*,
+    /// kept as you switch entries and screens, `v` cycles it, and the
+    /// settings file keeps it across runs.
     pub texts_map: SliceMap,
     /// Whether the run list follows the highlighted sidebar row or the
     /// whole log (round 10 — [`StatsScope`]).
@@ -876,6 +1019,8 @@ impl App {
             trial,
             session,
             overlay: Overlay::default(),
+            run_origin: RunOrigin::default(),
+            run_nav_return: Vec::new(),
             screen: Screen::default(),
             config_nav: ConfigNav::default(),
             viewport: ratatui::layout::Rect::ZERO,
@@ -966,6 +1111,7 @@ impl App {
             Overlay::Quick => self.on_quick_key(key),
             Overlay::ProfileSave { .. } => self.on_profile_save_key(key),
             Overlay::ProfileLoad { .. } => self.on_profile_load_key(key),
+            Overlay::RangePick { .. } => self.on_range_pick_key(key),
         }
     }
 
@@ -981,19 +1127,95 @@ impl App {
     /// (the clock stays paused until the first keystroke, exactly as
     /// after any tab), `n`/`p`/`m`/`r` act on the run and keep the
     /// menu open so it names the new text, and the shell's crosslinks
-    /// (`Tab`, `?`, `q`, `f`) still work over it.
+    /// (`Tab`, `?`, `q`, `f`) still work over it. A run the user picked
+    /// by hand (plan `improved-ui` M3) has no recommender walk to walk:
+    /// `n`/`p` are refused there and `b` quits the run back onto its
+    /// text's page.
     fn on_quick_key(&mut self, key: KeyEvent) {
         if self.shell_keys(key.code) {
             return;
         }
         match key.code {
             KeyCode::Esc | KeyCode::Enter => self.overlay = Overlay::None,
-            KeyCode::Char('n') => self.next_text(),
-            KeyCode::Char('p') => self.prev_text(),
+            KeyCode::Char('n') if matches!(self.run_origin, RunOrigin::Recommender) => {
+                self.next_text();
+            }
+            KeyCode::Char('p') if matches!(self.run_origin, RunOrigin::Recommender) => {
+                self.prev_text();
+            }
+            KeyCode::Char('b') => self.back_to_origin(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
             _ => {}
         }
+    }
+
+    /// `b` in the quick menu and `enter` on the end screen of a picked
+    /// or raced run (plan `improved-ui` M3, M4): the run is **quit** —
+    /// nothing is recorded, attempts land only when a run finishes — and
+    /// the app lands back where the run began: a pick returns to the
+    /// Texts page of its text (its slice focused when the run's range
+    /// names a node), a race to the Stats tab, whose list heads with
+    /// the run it was chasing (and now, if it was finished, with its
+    /// own record too). The Recommender's own runs have nowhere to be
+    /// returned to; the key does nothing for them (the end screen's
+    /// `enter` walks on).
+    pub(crate) fn back_to_origin(&mut self) {
+        if matches!(self.run_origin, RunOrigin::Recommender) {
+            return;
+        }
+        self.overlay = Overlay::None;
+        if !self.session.is_finished() {
+            self.restart_trial();
+        }
+        if let RunOrigin::Race(attempt) = &self.run_origin {
+            let attempt = attempt.clone();
+            // The escape stack the race took away (owner review
+            // 2026-12-21): the page walked into before the race is
+            // put back exactly as it stood, menu aside.
+            let saved = std::mem::take(&mut self.run_nav_return);
+            self.goto(Screen::Stats);
+            self.nav = saved;
+            // The list may have re-sorted under the fresh attempt:
+            // walk back to the same place by identity (owner review
+            // 2026-12-21), not the index left behind.
+            self.refocus_stats_after(&attempt);
+            return;
+        }
+        let saved = std::mem::take(&mut self.run_nav_return);
+        if !saved.is_empty() {
+            // A hand-picked run goes back to the very page its `r`
+            // stood on, the whole breadcrumb trail with it — the same
+            // persistence the race return gets.
+            self.session.pause();
+            self.screen = Screen::Texts;
+            self.nav = saved;
+            return;
+        }
+        let id = self.trial.text_id.clone();
+        let slice = (self.trial.start, self.trial.text.chars().count());
+        self.goto_texts_text(&id, Some(slice));
+    }
+
+    /// Where the recording of a race stands (plan `improved-ui` M4), as
+    /// an index into the **trial's** text — the ghost's whole-text
+    /// position offset by the slice's start, pinned to the end once the
+    /// log has played out. `None` unless the live run is a race; the
+    /// clock is the session's own, so pausing (a tab, the quick menu)
+    /// holds the recording beside you.
+    #[must_use]
+    pub fn race_ghost(&self) -> Option<usize> {
+        let RunOrigin::Race(attempt) = &self.run_origin else {
+            return None;
+        };
+        let at_s = self.session.elapsed_secs();
+        let whole = ghost_pos(attempt.keys.iter().map(|k| (k.at, k.pos)), at_s)
+            .unwrap_or(attempt.start + attempt.len);
+        Some(
+            whole
+                .saturating_sub(self.trial.start)
+                .min(self.trial.text.chars().count()),
+        )
     }
 
     /// Return to typing. The clock stays paused until the **first
@@ -1047,7 +1269,8 @@ impl App {
     }
 
     /// Practice keys: deliberately minimal — typing, backspace, and `Esc`.
-    /// On the end screen `Enter` jumps straight to the next text.
+    /// On the end screen `Enter` jumps straight to the next text and `t`/`s`
+    /// crosslink to the Texts and Stats tabs (plan `improved-ui` M1).
     ///
     /// No keystroke is silently refused while a run is live: `Enter` is the
     /// whitespace keystroke it looks like (it seals a line break the way a
@@ -1063,9 +1286,48 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
-            KeyCode::Enter if self.session.is_finished() => self.next_text(),
-            // (Round 2 M6 removed the finished-run `s`→Stats — `Tab`
-            // walks there like everywhere else; `s` is now Config's.)
+            KeyCode::Enter if self.session.is_finished() => {
+                // The end screen's `enter` walks the recommender on —
+                // unless the run was picked by hand, where it does what
+                // `b` does: back to the text the pick came from (plan
+                // `improved-ui` M3).
+                if matches!(self.run_origin, RunOrigin::Recommender) {
+                    self.next_text();
+                } else {
+                    self.back_to_origin();
+                }
+            }
+            // The results screen's crosslinks (plan `improved-ui` M1):
+            // `t` opens the practiced text on the Texts tab, focused on
+            // its first slice node (the plain text when it has none);
+            // `s` scopes the Stats by-type chain to that text — the run
+            // just finished leads its list. (Round 2 M6 once removed a
+            // finished-run `s`; the owner asked for it back, aimed at
+            // the text rather than the tab.)
+            KeyCode::Char('t') if self.session.is_finished() => {
+                let id = self.trial.text_id.clone();
+                let first = self
+                    .texts_page_rows(&id)
+                    .into_iter()
+                    .find_map(|(row, _)| match row {
+                        TextsRow::Slice(start, len) => Some((start, len)),
+                        _ => None,
+                    });
+                self.goto_texts_text(&id, first);
+            }
+            KeyCode::Char('s') if self.session.is_finished() => {
+                let id = self.trial.text_id.clone();
+                self.goto_stats_row(&TextsRow::Text(id));
+                // The way back the text page has always had (owner
+                // review 2026-12-21): a crosslink marker rides above
+                // the landed scope, so one `Esc` on Stats comes back
+                // to the graph that jumped.
+                if self.screen == Screen::Stats {
+                    self.nav.push(Layer::Link {
+                        from: Screen::Practice,
+                    });
+                }
+            }
             KeyCode::Enter => self.on_type('\n'),
             KeyCode::Char('d')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -1260,7 +1522,7 @@ impl App {
     /// order when there is one (a run counts for every node it overlaps,
     /// ancestors included), history's practiced slices otherwise
     /// (compatibility for tree-less corpora, plan `named-slices`).
-    fn page_rows(&self, id: &str) -> Vec<(SelectorRow, usize)> {
+    pub(crate) fn page_rows(&self, id: &str) -> Vec<(SelectorRow, usize)> {
         match self.tree_of(id) {
             Some(tree) => self.tree_rows(tree, id),
             None => self.slices_of(id),
@@ -1506,7 +1768,8 @@ impl App {
     /// page row — a named node of the text's tree, or a practiced slice
     /// when it has none. A selection past the end (the log changed under
     /// the page) falls back to the text.
-    fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
+    #[must_use]
+    pub(crate) fn text_slice(&self, id: &str, selected: usize) -> Option<(usize, usize)> {
         if selected == 0 {
             return None;
         }
@@ -1517,6 +1780,18 @@ impl App {
                 SelectorRow::Slice(start, len) => Some((start, len)),
                 _ => None,
             })
+    }
+
+    /// The page entry `k > 0` stands on the `k-1`th row of
+    /// [`App::page_rows`] — the inverse of [`App::text_slice`], for code
+    /// that knows a slice and needs the row to focus (the focus keys,
+    /// the race return, the crosslink landing). A range that names no
+    /// row of the page settles on the text row.
+    fn page_entry_for(&self, id: &str, slice: (usize, usize)) -> usize {
+        self.page_rows(id)
+            .into_iter()
+            .position(|(row, _)| row == SelectorRow::Slice(slice.0, slice.1))
+            .map_or(0, |at| at + 1)
     }
 
     /// The sidebar's highlighted row: the text page's own focus when one
@@ -1632,10 +1907,13 @@ impl App {
             Screen::Stats => {
                 let mut out = self.stats_path();
                 // The leaf views float above the page; the run menu is
-                // not a place, so it never enters the strip.
+                // not a place, so it never enters the strip. A marker
+                // from another tab's jump names the way back (results'
+                // `s`, owner review 2026-12-21).
                 match self.nav.last() {
-                    Some(Layer::Replay(_)) => out.push("Replay".to_owned()),
+                    Some(Layer::Replay(_)) => out.push("Run info".to_owned()),
                     Some(Layer::Viewer { .. }) => out.push("Text".to_owned()),
+                    Some(&Layer::Link { from }) => out.push(format!("back to {}", from.label())),
                     _ => {}
                 }
                 out
@@ -1714,7 +1992,7 @@ impl App {
             parts.extend(named);
         }
         match self.nav.last() {
-            Some(Layer::Replay(_)) => parts.push("Replay".to_owned()),
+            Some(Layer::Replay(_)) => parts.push("Run info".to_owned()),
             Some(Layer::Viewer { .. }) => parts.push("Text".to_owned()),
             _ => {}
         }
@@ -1884,7 +2162,7 @@ impl App {
     }
 
     /// `Enter` on a highlighted run, or a click on its row: open its
-    /// actions popup — *Go to Text* and *Replay* (round 10, owner).
+    /// actions popup — *Go to Text* and *Run info* (round 10, owner).
     fn open_run_menu(&mut self) {
         let runs = self.stats_runs();
         let Some(attempt) = runs
@@ -1905,8 +2183,9 @@ impl App {
     /// `Alt+Enter` on the sidebar (round 10, owner: "Alt + enter should
     /// open the interaction menu for the currently selected element in
     /// the left bar"): a popup of what the highlighted row can do —
-    /// *Open* for a kind or language, *View Text* and *Open* for a text,
-    /// *View Slice* for a slice. `o`/`Alt+→` keep opening the row
+    /// *Open* for a kind or language, *Open* and *Go to Text* for a
+    /// text, *Open*, *Go to Slice* and *Go to Text* for a slice (owner
+    /// review 2026-12-21). `o`/`Alt+→` keep opening the row
     /// directly; plain `Enter` belongs to the run list's menu while the
     /// scope has runs.
     fn open_selector_menu(&mut self) {
@@ -1951,32 +2230,45 @@ impl App {
                     return;
                 };
                 match item {
-                    0 => self.goto_texts_text(&attempt.text_id, None),
-                    1 => {
+                    0 => {
                         let replay = Replay::new(&attempt, self.slice_text(&attempt));
                         self.nav.push(Layer::Replay(replay));
                     }
+                    1 => self.race_attempt(&attempt),
+                    2 => self.focus_stats_text(&attempt.text_id),
+                    3 => self.focus_stats_slice(&attempt),
+                    4 => {
+                        self.goto_texts_text(&attempt.text_id, Some((attempt.start, attempt.len)));
+                    }
+                    5 => self.goto_texts_text(&attempt.text_id, None),
                     _ => {}
                 }
             }
             MenuTarget::Selector(row) => {
                 self.nav.pop();
                 match (row, item) {
-                    // *View Text*: the plain reader of the whole text,
-                    // pushed above where the menu was.
-                    (SelectorRow::Text(id), 0) => {
-                        let text = self.text_of(&id);
-                        self.nav.push(Layer::Viewer {
-                            meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
-                            text_id: id,
-                            text,
-                            slice: None,
-                            map: SliceMap::Off,
-                            scroll: 0,
-                        });
+                    // *Go to Text* crosses to the Texts tab on the
+                    // row's text; *Go to Slice* focuses the row's own
+                    // node there (owner review 2026-12-21 — these two
+                    // replace the old *View Text* / *View Slice*, run
+                    // info and the Texts page carrying what the plain
+                    // reader used to).
+                    (SelectorRow::Text(id), 1) => self.goto_texts_text(&id, None),
+                    (SelectorRow::Slice(start, len), 1) => {
+                        let Some((id, _)) = self.stats_page() else {
+                            return;
+                        };
+                        let id = id.clone();
+                        self.goto_texts_text(&id, Some((start, len)));
                     }
-                    // *Open* — and the slice's only action, *View
-                    // Slice* — is what the row's own open keys do, so it
+                    (SelectorRow::Slice(..), 2) => {
+                        let Some((id, _)) = self.stats_page() else {
+                            return;
+                        };
+                        let id = id.clone();
+                        self.goto_texts_text(&id, None);
+                    }
+                    // *Open* is what the row's own open keys do, so it
                     // runs through the same door, at the row's current
                     // index.
                     (row, _) => {
@@ -2044,12 +2336,12 @@ impl App {
                     return;
                 };
                 let id = id.clone();
+                self.texts_map = SliceMap::Both;
                 self.nav.push(Layer::Viewer {
                     meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
                     text_id: id.clone(),
                     text: self.text_of(&id),
                     slice: Some((start, len)),
-                    map: SliceMap::Both,
                     scroll: 0,
                 });
             }
@@ -2127,7 +2419,13 @@ impl App {
     /// chain (round 10: by lang walks its own chain, it no longer hops
     /// into by type), a text opens its page, a slice opens its view.
     fn sidebar_forward(&mut self) {
-        if self.stats_page().is_some() {
+        // A page's `Alt+→` opens its highlighted row (owner review
+        // 2026-12-21: with `v` retired this is the page's view toggle —
+        // a slice row opens its reader, the text row is already in
+        // view). Only when the page is the topmost layer: a Texts layer
+        // above belongs to the other tab, and Stats shows its root.
+        let page_top = matches!(self.nav.last(), Some(Layer::Text { .. }));
+        if self.stats_page().is_some() && !page_top {
             return;
         }
         let row = self.selector_selected();
@@ -2135,35 +2433,192 @@ impl App {
     }
 
     /// The selection hotkeys (round 12, owner: "Add hotkeys in the
-    /// statistics menu: `v` opens the view text/slice view of the item
-    /// selected on the left bar, if text/slice is not selected, does
-    /// nothing. `w` starts the replay of the selected row. `t` jumps to
-    /// the text of the selected row. `s` jumps to the slice of the
-    /// selected row"). `v` reads the highlighted sidebar row; `w`, `t`
-    /// and `s` run, jump to the text of, and jump to the slice of the
-    /// selected run — the same actions the run menu offers, without the
-    /// menu. `true` when the char was one of them.
+    /// statistics menu"; re-aimed by the 2026-12-21 review, which
+    /// dropped `v` — run info and the *Go to* jumps carry its jobs):
+    /// `w` opens the selected run's info page, `r` races it, `t` jumps
+    /// to the highlighted slice's node — else the selected run's text —
+    /// on the Texts tab, and `s` / `S` focus the sidebar on the
+    /// selected run's text · slice. The same actions the run menu
+    /// offers, without the menu. `true` when the char was one of them.
     fn on_selection_hotkey(&mut self, c: char) -> bool {
         match c {
-            'v' => self.view_selected_row(),
             'w' => self.replay_selected_run(),
-            't' | 's' => {
+            // `r` races the run (plan `improved-ui` M4).
+            'r' => self.race_selected_run(),
+            // `t` follows the sidebar (owner review 2026-12-21): a
+            // selected slice row crosses to the Texts tab focused on
+            // that node; otherwise the selected run's text opens there.
+            't' => {
+                let slice = self
+                    .stats_page()
+                    .and_then(|(id, entry)| self.text_slice(id, entry).map(|s| (id.clone(), s)));
+                if let Some((id, (start, len))) = slice {
+                    self.goto_texts_text(&id, Some((start, len)));
+                } else {
+                    let Some(attempt) = self.selected_run() else {
+                        return true;
+                    };
+                    self.goto_texts_text(&attempt.text_id, None);
+                }
+            }
+            // `s` / `S` focus the sidebar on the selected run's text ·
+            // slice — staying on Stats (owner review 2026-12-21; the
+            // old crosslink lives on as the run menu's *Go to Slice*).
+            's' => {
                 let Some(attempt) = self.selected_run() else {
                     return true;
                 };
-                // The jumps cross to the Texts tab (plan `texts-tab`):
-                // the stats stack stays below the marker, so `Esc`
-                // returns along the way the jump came.
-                let slice = if c == 't' {
-                    None
-                } else {
-                    Some((attempt.start, attempt.len))
+                self.focus_stats_text(&attempt.text_id);
+            }
+            'S' => {
+                let Some(attempt) = self.selected_run() else {
+                    return true;
                 };
-                self.goto_texts_text(&attempt.text_id, slice);
+                self.focus_stats_slice(&attempt);
             }
             _ => return false,
         }
         true
+    }
+
+    /// `s` on a record (owner review 2026-12-21): focus the sidebar on
+    /// the record's text **in the current tab** — the chain descends by
+    /// identity, so a list that re-sorted underneath still lands on the
+    /// right rows, and the text row stands highlighted with its runs as
+    /// the scoped list. No tab crossing, no page: one `Alt+←` per level
+    /// walks back out.
+    pub(crate) fn focus_stats_text(&mut self, id: &str) {
+        self.descend_chain_to(id);
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.stats_scope = StatsScope::Row;
+        let row = self
+            .selector_rows()
+            .iter()
+            .position(|(r, _)| *r == SelectorRow::Text(id.to_owned()))
+            .unwrap_or(0);
+        self.set_selector_selected(row);
+    }
+
+    /// `Shift+S` on a record: the [`App::focus_stats_text`] descent,
+    /// then the text's **page** opens with the record's own slice row
+    /// focused; a range that names no row of the page settles on the
+    /// text row.
+    pub(crate) fn focus_stats_slice(&mut self, attempt: &Attempt) {
+        self.descend_chain_to(&attempt.text_id);
+        if self.stats_page().is_some() {
+            self.close_text_page();
+        }
+        self.stats_scope = StatsScope::Row;
+        let entry = self.page_entry_for(&attempt.text_id, (attempt.start, attempt.len));
+        self.nav.push(Layer::Text {
+            id: attempt.text_id.clone(),
+            entry,
+        });
+        self.stats_selected = 0;
+    }
+
+    /// Walk the **active tab's** chain down to `id`'s text by identity:
+    /// the kind and language names come off the id itself, and each
+    /// level's remembered row is the position of the name it names in
+    /// the list as it stands now.
+    fn descend_chain_to(&mut self, id: &str) {
+        let kind = series::category_of(id).to_owned();
+        let lang = series::language_of(id).to_owned();
+        let pos = |list: &[(String, usize)], want: &str| {
+            list.iter().position(|(name, _)| name == want).unwrap_or(0)
+        };
+        let mut chain = ChainNav {
+            kind: Some(kind.clone()),
+            lang: Some(lang.clone()),
+            ..ChainNav::default()
+        };
+        chain.sel[2] = pos(
+            &series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort),
+            id,
+        );
+        match self.sidebar_tab {
+            SidebarTab::Type => {
+                chain.sel[0] = pos(&series::kinds(&self.attempts, self.sort), &kind);
+                chain.sel[1] = pos(
+                    &series::languages_in(&self.attempts, &kind, self.sort),
+                    &lang,
+                );
+                self.stats_type = chain;
+            }
+            SidebarTab::Lang => {
+                chain.sel[0] = pos(&series::languages(&self.attempts, self.sort), &lang);
+                chain.sel[1] = pos(&series::kinds_in(&self.attempts, &lang, self.sort), &kind);
+                self.stats_lang = chain;
+            }
+        }
+    }
+
+    /// Where a raced run returns to (owner review 2026-12-21): **the
+    /// same place, not the same index** — its finish added a run to the
+    /// log, so a list ordered by run count may have shuffled beneath
+    /// the cursor. Every chain level re-points at the row its name
+    /// still names, the text row is re-found by id, a page's entry
+    /// re-focuses the raced slice, and the run list lands on the run
+    /// that was raced.
+    fn refocus_stats_after(&mut self, attempt: &Attempt) {
+        let pos = |list: &[(String, usize)], want: &str| {
+            list.iter().position(|(name, _)| name == want).unwrap_or(0)
+        };
+        // by type: kinds ▸ languages ▸ texts; by lang: the same pair
+        // the other way round. Levels without a remembered name keep
+        // their row — the root lists hold no identity to lose.
+        let type_chain = &self.stats_type;
+        let (tk, tl) = (type_chain.kind.clone(), type_chain.lang.clone());
+        if let Some(kind) = tk {
+            self.stats_type.sel[0] = pos(&series::kinds(&self.attempts, self.sort), &kind);
+            if let Some(lang) = tl {
+                self.stats_type.sel[1] = pos(
+                    &series::languages_in(&self.attempts, &kind, self.sort),
+                    &lang,
+                );
+                self.stats_type.sel[2] = pos(
+                    &series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort),
+                    &attempt.text_id,
+                );
+            }
+        }
+        let lang_chain = &self.stats_lang;
+        let (ll, lk) = (lang_chain.lang.clone(), lang_chain.kind.clone());
+        if let Some(lang) = ll {
+            self.stats_lang.sel[0] = pos(&series::languages(&self.attempts, self.sort), &lang);
+            if let Some(kind) = lk {
+                self.stats_lang.sel[1] =
+                    pos(&series::kinds_in(&self.attempts, &lang, self.sort), &kind);
+                self.stats_lang.sel[2] = pos(
+                    &series::texts_by(&self.attempts, Some(&kind), Some(&lang), self.sort),
+                    &attempt.text_id,
+                );
+            }
+        }
+        // A page on the raced text re-focuses its entry on the raced
+        // slice; one on any other text is this tab's own browsing and
+        // its rows never moved.
+        let raced_page = self
+            .stats_page()
+            .is_some_and(|(id, _)| *id == attempt.text_id);
+        if raced_page {
+            let entry = self.page_entry_for(&attempt.text_id, (attempt.start, attempt.len));
+            if let Some(Layer::Text { entry: at, .. }) = self
+                .nav
+                .iter_mut()
+                .rev()
+                .find(|l| matches!(l, Layer::Text { .. }))
+            {
+                *at = entry;
+            }
+        }
+        self.stats_selected = self
+            .stats_runs()
+            .iter()
+            .position(|a| a.text_id == attempt.text_id && a.finished_at == attempt.finished_at)
+            .unwrap_or(0);
     }
 
     /// `o` / `Shift+O` (round 14, owner: "All the elements in the left
@@ -2210,46 +2665,7 @@ impl App {
         runs.get(at).map(|attempt| (*attempt).clone())
     }
 
-    /// `v`: the plain reader for the highlighted sidebar row — the
-    /// whole text or the slice, whatever the row is. A facet row (or
-    /// `all runs`) answers with nothing.
-    fn view_selected_row(&mut self) {
-        match self
-            .selector_rows()
-            .get(self.selector_selected())
-            .map(|(row, _)| row.clone())
-        {
-            Some(SelectorRow::Text(id)) => {
-                let text = self.text_of(&id);
-                self.nav.push(Layer::Viewer {
-                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
-                    text_id: id,
-                    text,
-                    slice: None,
-                    map: SliceMap::Off,
-                    scroll: 0,
-                });
-            }
-            Some(SelectorRow::Slice(start, len)) => {
-                let Some((id, _)) = self.stats_page() else {
-                    return;
-                };
-                let id = id.clone();
-                let text = self.text_of(&id);
-                self.nav.push(Layer::Viewer {
-                    meta: self.corpus.find(&id).map(|entry| entry.meta.clone()),
-                    text_id: id,
-                    text,
-                    slice: Some((start, len)),
-                    map: SliceMap::Both,
-                    scroll: 0,
-                });
-            }
-            _ => {}
-        }
-    }
-
-    /// `w`: replay the selected run, the menu's *Replay* without the
+    /// `w`: the selected run's info page, the menu's *Run info* without the
     /// menu.
     fn replay_selected_run(&mut self) {
         let Some(attempt) = self.selected_run() else {
@@ -2257,6 +2673,56 @@ impl App {
         };
         let replay = Replay::new(&attempt, self.slice_text(&attempt));
         self.nav.push(Layer::Replay(replay));
+    }
+
+    /// `r` on a run row (plan `improved-ui` M4): race it. The trial is
+    /// the recorded slice — always a **whole** run of it, whoever typed
+    /// it in a time trial — and the attempt becomes the ghost the
+    /// practice screen colours against. Finishing records an ordinary
+    /// attempt; `b` (or `enter` after the graph) returns to Stats. A
+    /// text that left the corpus has nothing to type — the footer says
+    /// so; a text that grew or shrank since is clamped to what it holds.
+    fn race_selected_run(&mut self) {
+        let Some(attempt) = self.selected_run() else {
+            return;
+        };
+        self.race_attempt(&attempt);
+    }
+
+    /// The race itself — `r` and the run menu's *Race Against* share
+    /// this door. A menu popped open under the jump would otherwise
+    /// float over Stats on the way back; the race retires it.
+    fn race_attempt(&mut self, attempt: &Attempt) {
+        while matches!(self.nav.last(), Some(Layer::Menu { .. })) {
+            self.nav.pop();
+        }
+        let Some(entry) = self.corpus.find(&attempt.text_id) else {
+            self.warning = Some("that run's text is not in the corpus".to_owned());
+            return;
+        };
+        let chars = entry.text.chars().count();
+        let start = attempt.start.min(chars);
+        let len = attempt.len.min(chars - start);
+        if len == 0 {
+            self.warning = Some("that run's slice is empty in this text".to_owned());
+            return;
+        }
+        self.mode = TrialMode::Whole;
+        self.trial = trial::build_slice(
+            entry,
+            TrialMode::Whole,
+            trial::Slice {
+                start,
+                len,
+                words: texts::span_words(&entry.text, start, start + len),
+            },
+        );
+        self.why = None;
+        self.run_origin = RunOrigin::Race(attempt.clone());
+        self.restart_trial();
+        self.overlay = Overlay::None;
+        self.run_nav_return = self.nav.clone();
+        self.goto(Screen::Practice);
     }
 
     /// Pop the text page and anything floating above it.
@@ -2512,6 +2978,15 @@ impl App {
         }
         match code {
             KeyCode::Esc => {
+                // A marker from another tab's jump (the results' `s`
+                // lands on Stats above one, owner review 2026-12-21):
+                // one `Esc` rides back the way the jump came, the same
+                // unit escape the Texts tab gives its pages.
+                if let Some(&Layer::Link { from }) = self.nav.last() {
+                    self.nav.pop();
+                    self.screen = from;
+                    return;
+                }
                 if !self.sidebar_back() {
                     self.goto_practice();
                 }
@@ -2524,7 +2999,7 @@ impl App {
                     self.open_run_menu();
                 }
             }
-            KeyCode::Char(c @ ('v' | 'w' | 't' | 's')) => {
+            KeyCode::Char(c @ ('w' | 't' | 's' | 'S' | 'r')) => {
                 self.on_selection_hotkey(c);
             }
             KeyCode::Char('o') => self.cycle_sort(false),
@@ -2590,13 +3065,15 @@ impl App {
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
                 self.nav.pop();
             }
-            // The slice map of plan `named-slices` M7/M8: `s` cycles
-            // the map states over the text.
-            KeyCode::Char('s') => {
-                if let Some(Layer::Viewer { map, meta, .. }) = self.nav.last_mut()
+            // The slice map of plan `named-slices` M7/M8: `v` cycles
+            // the map states over the text — and it is the app-wide
+            // mode (plan `improved-ui` M1), the same one the Texts
+            // preview shows and the settings file keeps.
+            KeyCode::Char('v') => {
+                if let Some(Layer::Viewer { meta, .. }) = self.nav.last()
                     && meta.as_ref().is_some_and(|m| !m.slices.is_empty())
                 {
-                    *map = map.next();
+                    self.texts_map = self.texts_map.next();
                 }
             }
             _ => {
@@ -2786,6 +3263,7 @@ impl App {
         let Some((id, slice, why)) = self.pick_candidate() else {
             return;
         };
+        self.run_origin = RunOrigin::Recommender;
         let previous = self.trial.text_id.clone();
         let Some(entry) = self.corpus.find(&id) else {
             return;
@@ -2801,6 +3279,7 @@ impl App {
     /// `p` in the quick menu: walk back through the history of played texts.
     fn prev_text(&mut self) {
         if let Some(id) = self.history.pop() {
+            self.run_origin = RunOrigin::Recommender;
             self.load_entry(&id);
         }
     }
@@ -2884,7 +3363,9 @@ impl App {
     }
 
     /// The whole persisted picture right now — what the event loop diffs
-    /// against the file and rewrites when it moved (`persist`).
+    /// against the file and rewrites when it moved (`persist`). The
+    /// viewer's slice map rides along (plan `improved-ui` M1), so a `v`
+    /// cycle is a change like any other.
     #[must_use]
     pub fn settings(&self) -> Settings {
         Settings {
@@ -2892,7 +3373,15 @@ impl App {
             sources: self.sources.clone(),
             profiles: self.profiles.clone(),
             sets: self.sets.clone(),
+            slice_map: Some(self.texts_map.as_str().to_owned()),
         }
+    }
+
+    /// Adopt the slice map loaded from disk (main, at startup; plan
+    /// `improved-ui` M1). `None` and unknown words are the reader's
+    /// `Off`, so a first run — or a file from before v5 — starts plain.
+    pub fn set_slice_map(&mut self, word: Option<&str>) {
+        self.texts_map = SliceMap::parse(word);
     }
 
     /// Adopt the text sets loaded from disk (main, at startup — the app
@@ -2925,6 +3414,17 @@ struct FlatNode {
     start: usize,
     len: usize,
     doc: usize,
+}
+
+/// Whether the node covering exactly `start..start+len` has subslices —
+/// the question `r` asks before running a slice outright (owner review
+/// 2026-12-21): a slice with parts of its own offers the range picker
+/// instead of running the whole thing.
+fn node_has_subs(list: &[SliceNode], start: usize, len: usize) -> bool {
+    list.iter().any(|node| {
+        (node.start == start && node.len == len && !node.subs.is_empty())
+            || node_has_subs(&node.subs, start, len)
+    })
 }
 
 /// Depth of the node covering exactly `start..start+len` (root nodes are

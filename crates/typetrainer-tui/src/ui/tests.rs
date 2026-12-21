@@ -451,6 +451,59 @@ fn a_wrong_space_is_marked_with_a_block_in_the_text() {
 }
 
 #[test]
+fn a_mistake_sets_the_whole_practice_border_on_fire() {
+    // Owner review 2026-12-21: "when in practise and you make a mistake,
+    // the whole practise window border should be red, so you cannot miss
+    // it" — the whole rule, not one glyph, and it dims again the moment
+    // nothing wrong stands behind the cursor.
+    let mut app = app_on("aa bb");
+    let red = app.theme.error().fg;
+    let rule = |buf: &Buffer| -> (usize, usize) {
+        let rows = lines(buf);
+        let y = rows
+            .iter()
+            .position(|l| l.contains("╭ practice "))
+            .expect("the practice panel's title row");
+        let y = u16::try_from(y).expect("row fits u16");
+        let painted: Vec<u16> = (0..buf.area().width)
+            .filter(|&x| {
+                buf[(x, y)]
+                    .symbol()
+                    .chars()
+                    .next()
+                    .is_some_and(|c| "─╭╮".contains(c))
+            })
+            .collect();
+        let hot = painted.iter().filter(|&&x| fg(buf, x, y) == red).count();
+        (painted.len(), hot)
+    };
+    let calm = buffer(&app, 60, 14);
+    let (painted, hot) = rule(&calm);
+    assert!(painted > 40, "the top rule stretches across the panel");
+    assert_eq!(hot, 0, "a clean run keeps the quiet rule");
+    app.on_key(KeyCode::Char('x').into()); // the wrong first key
+    let (painted, hot) = rule(&buffer(&app, 60, 14));
+    assert_eq!(hot, painted, "the whole rule burns red under a mistake");
+    app.on_key(KeyCode::Backspace.into());
+    assert_eq!(
+        rule(&buffer(&app, 60, 14)).1,
+        0,
+        "deleting the key calms it"
+    );
+    // A mistake *behind* correct text shouts just the same — the border
+    // is about what is still wrong, not where the cursor stands.
+    type_all(&mut app, "ax");
+    assert_eq!(rule(&buffer(&app, 60, 14)).1, painted, "still wrong");
+    app.on_key(KeyCode::Backspace.into());
+    app.on_key(KeyCode::Char('a').into());
+    assert_eq!(
+        rule(&buffer(&app, 60, 14)).1,
+        0,
+        "the fix dims the border again"
+    );
+}
+
+#[test]
 fn a_stray_space_at_a_letter_is_marked_in_the_word_bar() {
     // The mirror case: a space typed where a letter belongs. The bar echoes
     // typed keys, and a coloured empty space would show nothing — the block
@@ -550,6 +603,27 @@ fn miss_panel_expands_to_show_every_misspelled_word() {
 }
 
 #[test]
+fn the_finished_footer_offers_the_crosslinks() {
+    // Plan `improved-ui` M1: the end screen's footer teaches `t` and
+    // `s` next to the `enter` that walks on.
+    let mut app = app_on("hello world");
+    type_all(&mut app, "hello world");
+    assert!(app.session.is_finished(), "fixture types clean");
+    let screen = render(&app);
+    assert!(
+        screen.contains("[t] this text") && screen.contains("[s] its stats"),
+        "the end screen names its crosslinks:\n{screen}"
+    );
+    app.on_key(KeyCode::Enter.into()); // on to the next text…
+    assert!(!app.session.is_finished(), "a fresh run is live");
+    let screen = render(&app);
+    assert!(
+        !screen.contains("[t] this text"),
+        "the hints belong to the end screen only:\n{screen}"
+    );
+}
+
+#[test]
 fn caps_lock_hint_appears_in_footer() {
     let mut app = app_fixture();
     for c in "HEL".chars() {
@@ -603,10 +677,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 46 rows: the whole manual panel (42 content lines since the text
-    // sets page joined it, plan `improved-config`) plus the tab bar and
+    // 57 rows: the whole manual panel (53 content lines since the race
+    // colour note joined it, plan `improved-ui` M4) plus the tab bar and
     // footer must fit for the bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 58)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -810,10 +884,10 @@ fn the_manual_reports_the_history_store() {
     // footer of every tab. (Height grew with the escape-strip section.)
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 58)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 58)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
@@ -824,13 +898,13 @@ fn a_non_default_profile_names_itself_in_the_manual() {
     // store line left the config tab with plan `improved-config`.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 58)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 58)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
         "the manual must say which dataset the run touches: {screen}"
@@ -1841,11 +1915,11 @@ fn every_row_selector_marks_its_row_with_the_arrow() {
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
-        screen.contains(" ▸ Go to Text"),
+        screen.contains(" ▸ View Run Info"),
         "the chosen menu item:\n{screen}"
     );
     assert!(
-        screen.contains("   Replay"),
+        screen.contains("   Race Against"),
         "the quiet menu item:\n{screen}"
     );
 }
@@ -1853,23 +1927,32 @@ fn every_row_selector_marks_its_row_with_the_arrow() {
 #[test]
 fn the_footer_names_only_the_hotkeys_that_work_now() {
     // Owner, 2026-12-19 (round 12): "In the bottom bar show always only
-    // hotkeys that work with the current selection."
+    // hotkeys that work with the current selection." The 2026-12-21
+    // review re-aimed the strip: `v` is gone, `s`/`S` focus the sidebar.
     let app = stats_app();
     let screen = render(&app);
     assert!(
-        screen.contains("[w] replay")
+        screen.contains("[w] run info")
             && screen.contains("[t] to text")
-            && screen.contains("[s] to slice"),
+            && screen.contains("[s] focus text")
+            && screen.contains("[S] focus slice")
+            && screen.contains("[r] race it"),
         "a run is selected, so the run keys show:\n{screen}"
     );
     assert!(
         !screen.contains("[v]"),
-        "a language row cannot be read, so no v:\n{screen}"
+        "the plain reader left the stats tab:\n{screen}"
     );
-    // `s` crosses to the texts page of the run's slice (plan
-    // `texts-tab`) — and the page's own keys show there.
+    // `s` stays on Stats, focusing the sidebar on the run's text; the
+    // *Go to* jumps are what cross over — `t` lands on the Texts page,
+    // and the page's own keys show there.
     let mut app = stats_app();
+    for _ in 0..3 {
+        app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
+    }
     app.on_key(KeyCode::Char('s').into());
+    assert_eq!(app.screen, Screen::Stats, "focus text stays put");
+    app.on_key(KeyCode::Char('t').into());
     assert_eq!(app.screen, Screen::Texts);
     let screen = render(&app);
     assert!(
@@ -1881,7 +1964,7 @@ fn the_footer_names_only_the_hotkeys_that_work_now() {
     bare.screen = Screen::Stats;
     let screen = render(&bare);
     assert!(
-        !screen.contains("[w] replay"),
+        !screen.contains("[w] run info"),
         "nothing to replay:\n{screen}"
     );
 }
@@ -1894,15 +1977,15 @@ fn the_run_menu_wears_the_runs_table_hues() {
     let buf = buffer(&app, 100, 26);
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     let right = stats_layout(shell_rows(area)[1]).right;
-    let menu = menu_rect(right, 2).inner(ratatui::layout::Margin::new(1, 1));
-    // Round 10's two-item menu wears one ink — the tag sage of the table
+    let menu = menu_rect(right, 6).inner(ratatui::layout::Margin::new(1, 1));
+    // Round 10's menu wears one ink — the tag sage of the table
     // its run came from — and the chosen item is that colour in bold.
     assert_eq!(fg(&buf, menu.x + 2, menu.y), app.theme.table_tag().fg);
     assert!(bold(&buf, menu.x + 2, menu.y), "the first item is chosen");
     assert_eq!(
         fg(&buf, menu.x + 2, menu.y + 1),
         app.theme.table_tag().fg,
-        "Replay"
+        "Race Against"
     );
     assert!(!bold(&buf, menu.x + 2, menu.y + 1), "not chosen");
 }
@@ -1936,8 +2019,7 @@ fn the_year_chart_keeps_its_plot_where_it_was() {
 fn the_replay_fills_the_screen_above_the_navbar() {
     let mut app = stats_app();
     app.on_key(KeyCode::Enter.into());
-    app.on_key(KeyCode::Down.into());
-    app.on_key(KeyCode::Enter.into()); // the menu's second item: replay
+    app.on_key(KeyCode::Enter.into()); // the menu's first item: run info
     let buf = buffer(&app, 100, 26);
     let screen = lines(&buf).join("\n");
     assert!(
@@ -1945,7 +2027,7 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» Replay"),
+        screen.contains("» Run info"),
         "the navbar strip stays under it, naming the walk out:\n{screen}"
     );
     assert_eq!(
@@ -2149,15 +2231,15 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
         KeyRecord::correct(2.2, 7),
     ];
     app.on_key(KeyCode::Enter.into());
-    app.on_key(KeyCode::Down.into());
-    app.on_key(KeyCode::Enter.into()); // the menu's second item: replay
-    app.on_replay_tick(1.6);
+    app.on_key(KeyCode::Enter.into()); // the menu's first item — opens on the finished run
     let screen = render(&app);
     assert!(
-        screen.contains(" replay · t "),
+        screen.contains(" run info · t "),
         "the viewer names the run:\n{screen}"
     );
     assert!(screen.contains("1×"), "and the rate:\n{screen}");
+    // The page opens **finished and paused** (2026-12-21 review): every
+    // keystroke already played, nothing greyed out.
     assert!(
         screen.contains("aa×bb"),
         "the wrong space wears the gap mark:\n{screen}"
@@ -2173,6 +2255,18 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
     assert!(
         !screen.contains(" languages ") && !screen.contains("date"),
         "the replay is its own page: the stats list stays hidden:\n{screen}"
+    );
+    // The first `space` on the finished run rewinds and plays — the run
+    // begins again from its first keystroke; the next one pauses.
+    app.on_key(KeyCode::Char(' ').into());
+    assert_eq!(
+        replay_of(&app).expect("open").at(),
+        0.0,
+        "space on the finished run rewinds"
+    );
+    assert!(
+        !render(&app).contains("paused"),
+        "and the first space plays"
     );
     app.on_key(KeyCode::Char(' ').into());
     let screen = render(&app);
@@ -2192,10 +2286,9 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
 fn replay_of_a_vanished_text_says_so() {
     let mut app = stats_app();
     app.on_key(KeyCode::Enter.into()); // the newest run: songs/en/u, not installed
-    app.on_key(KeyCode::Down.into());
-    app.on_key(KeyCode::Enter.into()); // its menu's second item: replay
+    app.on_key(KeyCode::Enter.into()); // its menu's first item: run info
     let screen = render(&app);
-    assert!(screen.contains("replay · u"), "{screen}");
+    assert!(screen.contains("run info · u"), "{screen}");
     assert!(screen.contains("not in the corpus any more"), "{screen}");
 }
 
@@ -2218,12 +2311,15 @@ fn the_text_page_is_its_own_page_and_shows_the_metadata() {
         app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
     }
     app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
-    app.on_key(KeyCode::Enter.into()); // View Text
+    app.on_key(KeyCode::Enter.into()); // Open — the page
+    app.on_key(alt_key(KeyCode::Down)); // its practiced slice
+    app.on_key(alt_key(KeyCode::Enter)); // the slice row's menu
+    app.on_key(KeyCode::Enter.into()); // Open — the slice's reader
     let buf = buffer(&app, 100, 20);
     let screen = lines(&buf).join("\n");
     assert!(
-        screen.contains(" text · t "),
-        "the page names the text it shows:\n{screen}"
+        screen.contains(" text · t · slice 0-11 "),
+        "the reader names the text and the range it shows:\n{screen}"
     );
     assert!(
         screen.contains("Ada Lovelace · 1843 · cc0-1.0 · books · #fixture"),
@@ -2341,13 +2437,16 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     app.on_key(KeyCode::Enter.into());
     let screen = render(&app);
     assert!(
-        screen.contains(" ▸ Go to Text"),
+        screen.contains(" ▸ View Run Info"),
         "the first item is chosen, arrow and all:\n{screen}"
     );
-    assert!(screen.contains("   Replay"), "menu item Replay:\n{screen}");
+    assert!(
+        screen.contains("   Race Against"),
+        "menu item Race Against:\n{screen}"
+    );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     let right = stats_layout(shell_rows(area)[1]).right;
-    let menu = menu_rect(right, 2).inner(ratatui::layout::Margin::new(1, 1));
+    let menu = menu_rect(right, 6).inner(ratatui::layout::Margin::new(1, 1));
     assert_eq!(
         stats_hit(&app, area, (menu.x + 1, menu.y)),
         Hit::MenuItem(0)
@@ -2361,30 +2460,30 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
         Hit::Strip(0),
         "the escape strip stays live beside the menu"
     );
-    app.on_hit(Hit::MenuItem(1));
+    app.on_hit(Hit::MenuItem(0));
     assert!(
         matches!(app.top_layer(), Some(Layer::Replay(_))),
-        "Replay opens above the menu, which waits below"
+        "View Run Info opens above the menu, which waits below"
     );
-    assert!(matches!(app.nav[0], Layer::Menu { item: 1, .. }));
+    assert!(matches!(app.nav[0], Layer::Menu { item: 0, .. }));
 }
 
 #[test]
 fn the_text_viewer_shows_the_text_with_the_slice_named() {
+    // The page's slice reader (2026-12-21: `Alt+→` opens it — the `v`
+    // hotkey and the *View* menu items retired with run info and the
+    // *Go to* jumps taking over).
     let mut app = stats_app();
     for _ in 0..3 {
         app.on_key(alt_key(KeyCode::Right)); // english ▸ books ▸ the text
     }
-    app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
-    app.on_key(KeyCode::Enter.into()); // View Text
+    app.on_key(alt_key(KeyCode::Right)); // open the page
+    app.on_key(alt_key(KeyCode::Down)); // the practiced slice row
+    app.on_key(alt_key(KeyCode::Right)); // open its reader
     let screen = render(&app);
     assert!(
-        screen.contains(" text · t "),
-        "the title names the text:\n{screen}"
-    );
-    assert!(
-        !screen.contains("slice 0-11"),
-        "the whole text wears no slice note:\n{screen}"
+        screen.contains(" text · t · slice 0-11 "),
+        "the title names the text and the range:\n{screen}"
     );
     for paragraph in ["aa bb", "cc dd", "ee ff"] {
         assert!(
@@ -2392,20 +2491,16 @@ fn the_text_viewer_shows_the_text_with_the_slice_named() {
             "paragraph {paragraph}:\n{screen}"
         );
     }
-    // The viewer answers `v` too — the menu's *View Text* as a plain
-    // key (round 12) — and `s` now crosses to the Texts tab with the
-    // run's slice (plan `texts-tab`): the page opens, its location
-    // names the range the run typed.
+    // `t` over the highlighted slice crosses to the Texts tab (2026-12-21
+    // review): the page opens on the run's text, the range names no node
+    // of this tree-less text so the preview rests on the text itself.
     app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('v').into()); // the row's View Text
-    let screen = render(&app);
     assert!(
-        screen.contains(" text · t "),
-        "`v` reads the selected row:\n{screen}"
+        matches!(app.top_layer(), Some(Layer::Text { .. })),
+        "esc pops the reader back onto the page"
     );
-    app.on_key(KeyCode::Esc.into());
-    app.on_key(KeyCode::Char('s').into()); // the run's slice, across tabs
-    assert_eq!(app.screen, Screen::Texts, "s jumps to the texts tab");
+    app.on_key(KeyCode::Char('t').into()); // the slice's Go to Text
+    assert_eq!(app.screen, Screen::Texts, "t jumps to the texts tab");
     let screen = render(&app);
     assert!(
         screen.contains("preview · t"),
@@ -2420,9 +2515,9 @@ fn the_viewer_says_when_the_text_has_vanished() {
     app.on_key(alt_key(KeyCode::Right)); // english
     app.on_key(alt_key(KeyCode::Down)); // its `songs` kind
     app.on_key(alt_key(KeyCode::Right)); // the kind's texts
-    app.on_key(alt_key(KeyCode::Right)); // open the vanished `u`
-    app.on_key(alt_key(KeyCode::Enter)); // the text row's menu
-    app.on_key(KeyCode::Enter.into()); // View Text
+    app.on_key(alt_key(KeyCode::Right)); // open the vanished `u` — its page
+    app.on_key(alt_key(KeyCode::Down)); // the practiced range it left behind
+    app.on_key(alt_key(KeyCode::Right)); // open its reader
     let screen = render(&app);
     assert!(screen.contains(" text · u "), "{screen}");
     assert!(
@@ -2569,24 +2664,35 @@ fn the_runs_column_reads_shorts_the_sidebar_reads_names() {
 }
 #[test]
 fn the_viewer_cycles_the_map_through_four_states() {
-    // Plan `named-slices` M8: `s` walks the viewer off → markings →
-    // colours → both → off — rules, hues, both, neither — and every
-    // state is still just a reader, never a navigation.
+    // Plan `named-slices` M8: inside the reader `v` walks the map
+    // off → markings → colours → both → off — rules, hues, both,
+    // neither — and every state is still just a reader, never a
+    // navigation. A slice row opens the reader on **both** (2026-12-21:
+    // through `Alt+→`, since the `v` hotkey retired).
     let mut app = named_app("aa bb\n\ncc dd", TWO_SLICES);
     app.screen = Screen::Stats;
     app.nav.push(Layer::Text {
         id: "books/en/one".to_owned(),
         entry: 0,
     });
-    app.on_key(KeyCode::Char('v').into()); // View Text — the plain reader
+    app.on_key(alt_key(KeyCode::Down)); // the first slice row
+    app.on_key(alt_key(KeyCode::Right)); // open its reader — greeting in both
     let th = app.theme;
     let aa = th.slice_ink(&[0]);
     let cc = th.slice_ink(&[1]);
+    let buf = buffer(&app, 100, 20);
+    let full = lines(&buf).join("\n");
     assert!(
-        !lines(&buffer(&app, 100, 20)).join("\n").contains("── P1"),
-        "the reader opens as plain as it ever was"
+        full.contains("── P1 ") && ink_of(&buf, "a") == aa,
+        "a slice opens on both:\n{full}"
     );
-    app.on_key(KeyCode::Char('s').into()); // markings
+    app.on_key(KeyCode::Char('v').into()); // off
+    let buf = buffer(&app, 100, 20);
+    assert!(
+        !lines(&buf).join("\n").contains("── P1") && ink_of(&buf, "a") == Color::Reset,
+        "the first `v` comes home to plain"
+    );
+    app.on_key(KeyCode::Char('v').into()); // markings
     let buf = buffer(&app, 100, 20);
     let marked = lines(&buf).join("\n");
     assert!(
@@ -2594,7 +2700,7 @@ fn the_viewer_cycles_the_map_through_four_states() {
         "markings show the rules:\n{marked}"
     );
     assert_eq!(ink_of(&buf, "a"), Color::Reset, "markings paint nothing");
-    app.on_key(KeyCode::Char('s').into()); // colours
+    app.on_key(KeyCode::Char('v').into()); // colours
     let buf = buffer(&app, 100, 20);
     let hued = lines(&buf).join("\n");
     assert!(!hued.contains("── P1"), "colours show no rules:\n{hued}");
@@ -2604,18 +2710,12 @@ fn the_viewer_cycles_the_map_through_four_states() {
         "the first node wears the ring's first hue"
     );
     assert_eq!(ink_of(&buf, "d"), cc, "its sibling the next");
-    app.on_key(KeyCode::Char('s').into()); // both
+    app.on_key(KeyCode::Char('v').into()); // both again
     let buf = buffer(&app, 100, 20);
     let full = lines(&buf).join("\n");
     assert!(
         full.contains("── P1 ") && ink_of(&buf, "a") == aa,
-        "both at once:\n{full}"
-    );
-    app.on_key(KeyCode::Char('s').into()); // off again
-    let buf = buffer(&app, 100, 20);
-    assert!(
-        !lines(&buf).join("\n").contains("── P1") && ink_of(&buf, "a") == Color::Reset,
-        "the cycle comes home to plain"
+        "both at once, the cycle comes full circle:\n{full}"
     );
     assert!(
         matches!(app.top_layer(), Some(Layer::Viewer { .. })),
@@ -2630,7 +2730,7 @@ fn a_viewed_slice_opens_in_both_wearing_hue_and_bold() {
     // bold in their own hue while the sibling next door reads in the
     // next one, unbold (M8).
     let mut app = head_tail_app(); // open on the `Head` row
-    app.on_key(KeyCode::Char('v').into()); // View Slice
+    app.on_key(alt_key(KeyCode::Right)); // Open — the reader greets in *both*
     let buf = buffer(&app, 100, 20);
     let screen = lines(&buf).join("\n");
     assert!(
@@ -2677,9 +2777,8 @@ fn nested_nodes_overpaint_their_parent_deeper() {
         id: "books/en/one".to_owned(),
         entry: 0,
     });
-    app.on_key(KeyCode::Char('v').into());
-    app.on_key(KeyCode::Char('s').into()); // markings
-    app.on_key(KeyCode::Char('s').into()); // colours
+    app.on_key(alt_key(KeyCode::Down)); // the first slice row
+    app.on_key(alt_key(KeyCode::Right)); // open its reader — colours on
     let th = app.theme;
     let buf = buffer(&app, 100, 20);
     assert_ne!(
@@ -2702,24 +2801,27 @@ fn nested_nodes_overpaint_their_parent_deeper() {
 #[test]
 fn a_treeless_text_ignores_the_slice_key() {
     let mut app = app_on("hello world"); // no `slices` at all
+    app.attempts
+        .push(stored_attempt("books/en/t", 1_000, 30.0, Vec::new()));
     app.screen = Screen::Stats;
     app.nav.push(Layer::Text {
         id: "books/en/t".to_owned(),
         entry: 0,
     });
-    app.on_key(KeyCode::Char('v').into());
+    app.on_key(alt_key(KeyCode::Down)); // the practiced range it left behind
+    app.on_key(alt_key(KeyCode::Right)); // open its reader
     let before = lines(&buffer(&app, 100, 20)).join("\n");
-    app.on_key(KeyCode::Char('s').into());
-    app.on_key(KeyCode::Char('s').into());
+    app.on_key(KeyCode::Char('v').into());
+    app.on_key(KeyCode::Char('v').into());
     let after = lines(&buffer(&app, 100, 20)).join("\n");
-    assert_eq!(before, after, "no tree means `s` is inert");
+    assert_eq!(before, after, "no tree means `v` is inert");
     assert!(
         !after.contains("marks") && !after.contains("colours"),
         "no tree, and no footer promise of a map:\n{after}"
     );
     assert!(
         matches!(app.top_layer(), Some(Layer::Viewer { .. })),
-        "`s` on a tree-less text reads right through"
+        "the range's reader reads right through"
     );
 }
 
@@ -2788,10 +2890,10 @@ fn texts_tab_renders_tree_location_and_preview() {
         "meta carries kind, language and licence"
     );
     assert!(screen.contains("#fixture"), "meta carries the tags");
-    // Focus the second node and switch the slice map on (`s`): markers
+    // Focus the second node and switch the slice map on (`v`): markers
     // appear over the text, and the location names the slice.
     app.on_key(alt_key(KeyCode::Down));
-    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    app.on_key(KeyEvent::from(KeyCode::Char('v')));
     let screen = render(&app);
     assert!(
         screen.contains("── P1") || screen.contains("── P2"),
@@ -2844,20 +2946,20 @@ fn the_texts_explorer_previews_the_selected_text() {
         "the way-in note only owns the column without a selection: {screen}"
     );
     assert!(
-        screen.contains("[s] marks"),
+        screen.contains("[v] marks"),
         "the footer teaches the slice map over a peek: {screen}"
     );
     // The slice map works over the selection too (review round 2):
-    // `s` rides the marker rules over the peek, and the next footer
+    // `v` rides the marker rules over the peek, and the next footer
     // word names the state after that.
-    app.on_key(KeyEvent::from(KeyCode::Char('s')));
+    app.on_key(KeyEvent::from(KeyCode::Char('v')));
     let screen = render(&app);
     assert!(
         screen.contains("── P1") && screen.contains("── P2"),
         "the selected text maps its slices without entering: {screen}"
     );
     assert!(
-        screen.contains("[s] colours"),
+        screen.contains("[v] colours"),
         "the footer follows the cycle: {screen}"
     );
     // A directory row gives the note back.
@@ -3216,4 +3318,306 @@ fn the_config_strip_peels_the_page_history() {
     app.on_key(KeyCode::Esc.into());
     assert!(app.escape_strip().is_empty(), "esc peels it onto the home");
     assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
+}
+
+// — improved-ui M2: the run-info page —
+
+#[test]
+fn the_run_info_page_lays_out_text_speed_and_summary() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = stats_app();
+    app.stats_selected = 2; // the run `replay_viewer_paints…` reads: a `t`
+    let idx = app.attempts.len() - 4;
+    app.attempts[idx].keys = (0..40usize)
+        .map(|i| KeyRecord::correct(i as f64 * 0.05, i % 11))
+        .collect();
+    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // the menu's first item — opens finished
+    let buf = buffer(&app, 140, 34);
+    let screen = lines(&buf).join("\n");
+    assert!(
+        screen.contains(" run info · t "),
+        "the page names the run:\n{screen}"
+    );
+    assert!(
+        screen.contains("speed · net"),
+        "the chart titles its net pace:\n{screen}"
+    );
+    for word in ["words", "chars", "time", "incorrect", "accuracy"] {
+        assert!(screen.contains(word), "the summary lists {word}:\n{screen}");
+    }
+    assert!(
+        screen.contains("2.0 s") && screen.contains("90.0%"),
+        "the run's time and accuracy, from the stored record:\n{screen}"
+    );
+    // The page opens on the **finished, paused** run (2026-12-21 review):
+    // every keystroke already played, so no cursor waits over greyed
+    // text — the first char reads played.
+    assert!(
+        !buf[(2, 2)]
+            .style()
+            .add_modifier
+            .contains(Modifier::REVERSED),
+        "the finished page greets with nothing greyed out:\n{screen}"
+    );
+
+    // The whole trace stands filled from the first frame, and the replay's
+    // accent overlay rides it to the end while the clock rests at the
+    // finish. The first `space` rewinds: at zero the overlay is clean and
+    // the cursor waits at the first char; a second later the played
+    // stretch glows again (M2).
+    let accent = app.theme.chart_avg().fg;
+    let dots = |buf: &Buffer| {
+        (84..136u16)
+            .flat_map(|x| (3..20u16).map(move |y| (x, y)))
+            .filter(|&(x, y)| {
+                let symbol = buf[(x, y)].symbol();
+                fg(buf, x, y) == accent
+                    && symbol
+                        .chars()
+                        .next()
+                        .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+            })
+            .count()
+    };
+    assert!(
+        dots(&buf) > 0,
+        "the chart stands full on the finished page:\n{screen}"
+    );
+    app.on_key(KeyCode::Char(' ').into());
+    let rewind = buffer(&app, 140, 34);
+    assert_eq!(
+        dots(&rewind),
+        0,
+        "space rewinds and the accent is clean again:\n{}",
+        lines(&rewind).join("\n")
+    );
+    assert!(
+        rewind[(2, 2)]
+            .style()
+            .add_modifier
+            .contains(Modifier::REVERSED | Modifier::BOLD),
+        "the cursor waits at the first char after the rewind:\n{}",
+        lines(&rewind).join("\n")
+    );
+    app.on_replay_tick(1.0);
+    let played = buffer(&app, 140, 34);
+    assert!(
+        dots(&played) > 0,
+        "a second in, the played stretch glows:\n{}",
+        lines(&played).join("\n")
+    );
+}
+
+#[test]
+fn a_run_without_keystrokes_charts_nothing_but_still_summarises() {
+    // A line from before keystrokes were kept: the chart says so, the
+    // summary and the text still read (plan `improved-ui` M2).
+    let mut app = stats_app();
+    app.stats_selected = 2;
+    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Enter.into()); // View Run Info
+    let screen = render(&app);
+    assert!(
+        screen.contains("no keystrokes"),
+        "the chart bows out:\n{screen}"
+    );
+    assert!(
+        screen.contains("accuracy") && screen.contains("90.0%"),
+        "the summary is the record's own numbers anyway:\n{screen}"
+    );
+}
+
+// — improved-ui M3: the range picker and the picked run's menu —
+
+fn shift_key(code: KeyCode) -> KeyEvent {
+    let mut key = KeyEvent::from(code);
+    key.modifiers = KeyModifiers::SHIFT;
+    key
+}
+
+#[test]
+fn the_picker_marks_the_span_between_its_cursors() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    app.on_key(KeyCode::Char('r').into());
+    app.on_key(KeyCode::Down.into()); // start on P1
+    app.on_key(shift_key(KeyCode::Down)); // end on P2
+    let screen = render(&app);
+    assert!(
+        screen.contains(" pick a range · one "),
+        "the page names the text:\n{screen}"
+    );
+    assert!(
+        screen.contains("C1") && screen.contains("P1") && screen.contains("P2"),
+        "the node list mirrors the page sidebar:\n{screen}"
+    );
+    assert!(
+        screen.contains("▸") && screen.contains("▪"),
+        "the two cursors:\n{screen}"
+    );
+    assert!(
+        screen.contains("enter runs 2 slices · 4 words"),
+        "the foot counts the span:\n{screen}"
+    );
+    assert!(
+        screen.contains("[↑/↓] start") && screen.contains("[shift-↑/↓] end"),
+        "the footer teaches the two cursors:\n{screen}"
+    );
+}
+
+#[test]
+fn the_quick_menu_swaps_the_walk_for_the_way_back() {
+    // A picked run: the panel and the footer trade `n`/`p` for `b`.
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    app.on_key(KeyCode::Char('r').into());
+    app.on_key(KeyCode::Enter.into()); // the C1 span starts
+    app.on_key(KeyCode::Esc.into()); // the quick menu over it
+    let screen = render(&app);
+    assert!(
+        screen.contains("b back to the text"),
+        "the way out:\n{screen}"
+    );
+    assert!(
+        !screen.contains("n next text"),
+        "no walk over a pick:\n{screen}"
+    );
+    assert!(
+        screen.contains("[b] back to the text"),
+        "the footer too:\n{screen}"
+    );
+    assert!(!screen.contains("[n] next text"), "and no [n]:\n{screen}");
+
+    // The recommender's own run keeps the walk and shows no `b`.
+    let back = app_fixture();
+    let mut recommender = back;
+    recommender.on_key(KeyCode::Esc.into());
+    let screen = render(&recommender);
+    assert!(
+        screen.contains("n next text · p back"),
+        "the walk stays:\n{screen}"
+    );
+    assert!(!screen.contains("[b]"), "nothing to go back to:\n{screen}");
+}
+
+#[test]
+fn the_finished_pick_says_enter_goes_back() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((0, 5)));
+    app.on_key(KeyCode::Char('r').into()); // P1 at once
+    for c in "aa bb".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    assert!(app.session.is_finished());
+    let screen = render(&app);
+    assert!(
+        screen.contains("[enter] back to the text"),
+        "the end screen walks home, not on:\n{screen}"
+    );
+    assert!(
+        !screen.contains("[enter] next text"),
+        "no walk promised:\n{screen}"
+    );
+    assert!(
+        screen.contains("[t] this text") && screen.contains("[s] its stats"),
+        "the crosslinks stay:\n{screen}"
+    );
+}
+
+// — improved-ui M4: the race reading and its labels —
+
+/// The three race inks, asserted straight off the style rule (the
+/// screen's ghost comes off a real clock, so the renderer is tested at
+/// the seam the clock feeds).
+#[test]
+fn the_race_paints_the_lead_and_the_gap_and_the_ghost_cursor() {
+    // Ahead of the recording: text typed past the ghost darkens.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "abcde"); // hands at 5, all correct
+    let th = &app.theme;
+    assert_eq!(
+        race_style(&app.session, 4, 2, th).fg,
+        app.theme.race_ahead().fg,
+        "a char typed ahead of the recording wears the lead ink"
+    );
+    assert!(
+        race_style(&app.session, 4, 2, th)
+            .add_modifier
+            .contains(Modifier::BOLD),
+        "the lead is heavier than plain correct text"
+    );
+    assert_eq!(
+        race_style(&app.session, 0, 2, th).fg,
+        app.theme.ok().fg,
+        "text the recording also reached stays plain correct"
+    );
+
+    // Behind the recording: a gap it crossed but the hands did not.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "a"); // hands at 1, ghost at 5
+    assert_eq!(
+        race_style(&app.session, 3, 5, th).fg,
+        app.theme.race_ghost().fg,
+        "the recording reached this pending char — it reads as the gap"
+    );
+    assert_eq!(
+        race_style(&app.session, 7, 5, th).fg,
+        app.theme.faint().fg,
+        "ahead of the recording, untyped text is still just faint"
+    );
+
+    // The recorded cursor: a yellow block once it sits far from the live one.
+    let st = race_style(&app.session, 6, 6, th);
+    assert_eq!(
+        st.bg,
+        app.theme.race_cursor().bg,
+        "the far recorded cursor shows as a block of its own"
+    );
+    // Nearer than the threshold it merges with the hands — no block.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "abcd"); // hands at 4, ghost at 6 (2 away)
+    assert_ne!(
+        race_style(&app.session, 6, 6, &app.theme).bg,
+        app.theme.race_cursor().bg,
+        "a nearby recorded cursor is not drawn as a block"
+    );
+}
+
+/// A race says so in its headline, and its quick menu names the way
+/// back as the stats list, not the text.
+#[test]
+fn a_race_is_labelled_as_a_race_back_to_the_stats() {
+    use typetrainer_stats::history::KeyRecord;
+    let mut app = app_on("hello world");
+    app.attempts.push(crate::app::tests::stored_attempt(
+        "books/en/t",
+        2_000_000_000,
+        60.0,
+        vec![KeyRecord::correct(0.0, 0)],
+    ));
+    app.screen = Screen::Stats;
+    app.on_key(KeyCode::Char('r').into());
+    assert_eq!(app.screen, Screen::Practice);
+    let screen = render(&app);
+    assert!(
+        screen.contains("Race · t"),
+        "the headline wears the race: {screen}"
+    );
+
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("b back to the stats"),
+        "the menu names the list it returns to:\n{screen}"
+    );
+    assert!(
+        !screen.contains("n next text"),
+        "no walk over a race:\n{screen}"
+    );
+    assert!(
+        screen.contains("[b] back to the stats"),
+        "the footer agrees:\n{screen}"
+    );
 }

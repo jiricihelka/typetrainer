@@ -133,6 +133,9 @@ fn main() -> io::Result<()> {
     // reached the filter above, plan `improved-config`).
     app.set_sets(settings.sets);
     app.set_profiles(settings.profiles);
+    // The viewer's slice map, wherever `v` left it last run (plan
+    // `improved-ui` M1); nothing saved is the plain reader.
+    app.set_slice_map(settings.slice_map.as_deref());
     let (attempts, history_warning) = persist::load_history(profile);
     app.attempts = attempts;
     // The loop feeds `now` on every tick, but it draws the first frame

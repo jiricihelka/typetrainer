@@ -1,5 +1,6 @@
 # typetrainer — the stats tab (walked with `Tab` ×3) with history, its run
-# menu, a run replay and the *Go to Text* crosslink to the Texts tab.
+# menu, a run's info page (plan `improved-ui` M2) and the *Go to Text*
+# crosslink to the Texts tab.
 #
 # Two finished runs are recorded first, both of the Bixby dedication — 14
 # characters a tape can type twice. They are time trials, so a clean
@@ -42,30 +43,36 @@ Tab
 Sleep 0.8s
 Screenshot "target/screenshots/13-stats.png"
 
-# The highlighted (slowest) run's menu — two actions (plan
-# improved-statistics round 10): Go to Text, Replay.
+# The highlighted (slowest) run's menu — the six actions of the
+# 2026-12-21 review: View Run Info, Race Against, Focus Text, Focus
+# Slice, Go to Slice, Go to Text.
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/13-menu.png"
 
-# `j` Enter picks Replay (the second item) and catches it mid-keystroke.
-# The replay is its own page now: the list does not stand behind it.
-Type "j"
-Sleep 0.2s
+# Enter picks the first item: the run's own info page. It opens on the
+# finished run — the text fully coloured, its speed chart filled (the
+# end screen's style) — and `space` rewinds and plays, so this shot
+# catches the run mid-keystroke: the played stretch lit in the accent
+# hue, the text colouring in behind the cursor. It is its own page: the
+# list does not stand behind it.
 Enter
-Sleep 1.4s
-Screenshot "target/screenshots/13-replay.png"
+Sleep 0.4s
+Type " "
+Sleep 0.9s
+Screenshot "target/screenshots/13-runinfo.png"
 
-# Esc pops the replay back onto its menu, Esc retires the menu. The
-# run keys `t`/`s` (round 12) cross to the Texts tab since plan
-# `texts-tab`: *Go to slice* opens the run's text as its own page —
-# the meta card above the preview, the node rows under the text row in
-# the sidebar — above a marker that keeps the way back to this list.
+# Esc pops the info page back onto its menu, Esc retires the menu. Then
+# `t` — the run key for *to text* — crosses to the Texts tab: the run's
+# text as its own page (the meta card above the preview, the node rows
+# under the text row in the sidebar), above a marker that keeps the way
+# back to this list. (`s` and `S` stay on Stats: they focus the sidebar
+# on the run's text and slice.)
 Escape
 Sleep 0.3s
 Escape
 Sleep 0.3s
-Type "s"
+Type "t"
 Sleep 0.5s
 Screenshot "target/screenshots/13-showtext.png"
 
