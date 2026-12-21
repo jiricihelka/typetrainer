@@ -62,6 +62,33 @@ pub enum Overlay {
         /// M10); `None` while the list itself has the keys.
         rename: Option<(usize, String)>,
     },
+    /// The range picker `r` opens on a text page (plan `improved-ui`
+    /// M3): the text's slice rows listed, `start`..=`end` the chosen
+    /// span (`↑↓` the start cursor, `Shift+↑↓` the end), `enter` starts
+    /// the run, `esc` cancels. The recommender's splitting rules do not
+    /// apply — any span of nodes goes.
+    RangePick {
+        /// The picked text's corpus id.
+        id: String,
+        /// The row the start cursor rests on.
+        start: usize,
+        /// The row the end cursor rests on (inclusive).
+        end: usize,
+    },
+}
+
+/// Where the live run came from (plan `improved-ui` M3). The quick
+/// menu answers a non-Recommender run differently: `n`/`p` (the
+/// recommender's text-walk) are refused and `b` returns to the pick.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum RunOrigin {
+    /// The recommender's pick — the walk (`n`/`p`, `enter` on the end
+    /// screen) is in force.
+    #[default]
+    Recommender,
+    /// A slice span picked by hand on the Texts tab (plan
+    /// `improved-ui` M3).
+    Pick,
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -817,6 +844,10 @@ pub struct App {
     pub trial: Trial,
     pub session: Session,
     pub overlay: Overlay,
+    /// Where the live run came from (plan `improved-ui` M3): a run the
+    /// user picked by hand answers its quick menu and end screen
+    /// differently from the recommender's walk.
+    pub run_origin: RunOrigin,
     pub screen: Screen,
     /// Where the Config tab stands: the page stack and (M2) its pages'
     /// cursors (plan `improved-config`).
@@ -961,6 +992,7 @@ impl App {
             trial,
             session,
             overlay: Overlay::default(),
+            run_origin: RunOrigin::default(),
             screen: Screen::default(),
             config_nav: ConfigNav::default(),
             viewport: ratatui::layout::Rect::ZERO,
@@ -1051,6 +1083,7 @@ impl App {
             Overlay::Quick => self.on_quick_key(key),
             Overlay::ProfileSave { .. } => self.on_profile_save_key(key),
             Overlay::ProfileLoad { .. } => self.on_profile_load_key(key),
+            Overlay::RangePick { .. } => self.on_range_pick_key(key),
         }
     }
 
@@ -1066,19 +1099,47 @@ impl App {
     /// (the clock stays paused until the first keystroke, exactly as
     /// after any tab), `n`/`p`/`m`/`r` act on the run and keep the
     /// menu open so it names the new text, and the shell's crosslinks
-    /// (`Tab`, `?`, `q`, `f`) still work over it.
+    /// (`Tab`, `?`, `q`, `f`) still work over it. A run the user picked
+    /// by hand (plan `improved-ui` M3) has no recommender walk to walk:
+    /// `n`/`p` are refused there and `b` quits the run back onto its
+    /// text's page.
     fn on_quick_key(&mut self, key: KeyEvent) {
         if self.shell_keys(key.code) {
             return;
         }
         match key.code {
             KeyCode::Esc | KeyCode::Enter => self.overlay = Overlay::None,
-            KeyCode::Char('n') => self.next_text(),
-            KeyCode::Char('p') => self.prev_text(),
+            KeyCode::Char('n') if matches!(self.run_origin, RunOrigin::Recommender) => {
+                self.next_text();
+            }
+            KeyCode::Char('p') if matches!(self.run_origin, RunOrigin::Recommender) => {
+                self.prev_text();
+            }
+            KeyCode::Char('b') => self.back_to_origin(),
             KeyCode::Char('m') => self.cycle_mode(),
             KeyCode::Char('r') => self.restart_trial(),
             _ => {}
         }
+    }
+
+    /// `b` in the quick menu and `enter` on the end screen of a picked
+    /// run (plan `improved-ui` M3): the run is **quit** — nothing is
+    /// recorded, attempts land only when a run finishes — and the app
+    /// lands back where the pick began: the Texts tab page of the run's
+    /// text, its slice focused when the run's range names a node. The
+    /// Recommender's own runs have nowhere to be returned to; the key
+    /// does nothing for them (the end screen's `enter` walks on).
+    pub(crate) fn back_to_origin(&mut self) {
+        if matches!(self.run_origin, RunOrigin::Recommender) {
+            return;
+        }
+        self.overlay = Overlay::None;
+        if !self.session.is_finished() {
+            self.restart_trial();
+        }
+        let id = self.trial.text_id.clone();
+        let slice = (self.trial.start, self.trial.text.chars().count());
+        self.goto_texts_text(&id, Some(slice));
     }
 
     /// Return to typing. The clock stays paused until the **first
@@ -1149,7 +1210,17 @@ impl App {
             KeyCode::Tab => self.cycle_tab(true),
             KeyCode::BackTab => self.cycle_tab(false),
             KeyCode::Backspace => self.session.on_backspace(),
-            KeyCode::Enter if self.session.is_finished() => self.next_text(),
+            KeyCode::Enter if self.session.is_finished() => {
+                // The end screen's `enter` walks the recommender on —
+                // unless the run was picked by hand, where it does what
+                // `b` does: back to the text the pick came from (plan
+                // `improved-ui` M3).
+                if matches!(self.run_origin, RunOrigin::Recommender) {
+                    self.next_text();
+                } else {
+                    self.back_to_origin();
+                }
+            }
             // The results screen's crosslinks (plan `improved-ui` M1):
             // `t` opens the practiced text on the Texts tab, focused on
             // its first slice node (the plain text when it has none);
@@ -2896,6 +2967,7 @@ impl App {
         let Some((id, slice, why)) = self.pick_candidate() else {
             return;
         };
+        self.run_origin = RunOrigin::Recommender;
         let previous = self.trial.text_id.clone();
         let Some(entry) = self.corpus.find(&id) else {
             return;
@@ -2911,6 +2983,7 @@ impl App {
     /// `p` in the quick menu: walk back through the history of played texts.
     fn prev_text(&mut self) {
         if let Some(id) = self.history.pop() {
+            self.run_origin = RunOrigin::Recommender;
             self.load_entry(&id);
         }
     }

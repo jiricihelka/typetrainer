@@ -9,7 +9,9 @@ use typetrainer_core::corpus::SliceNode;
 use typetrainer_core::trial;
 use typetrainer_stats::series;
 
-use super::{App, ChainNav, Layer, Screen, SidebarTab, SliceMap, StatsScope, node_depth};
+use super::{
+    App, ChainNav, Layer, Overlay, RunOrigin, Screen, SidebarTab, SliceMap, StatsScope, node_depth,
+};
 use crate::ui::short::{kind_name, lang_name};
 
 /// The id of the built-in corpus — the explorer's only source row for
@@ -622,6 +624,10 @@ impl App {
                     self.goto_stats_row(&row);
                 }
             }
+            // `r` practises what the page highlights (plan
+            // `improved-ui` M3): a slice row starts that slice at once,
+            // the text row opens the range picker over the nodes.
+            KeyCode::Char('r') => self.texts_practice(),
             _ if self.texts_preview().is_some() => self.on_preview_key(key.code),
             _ => {}
         }
@@ -787,6 +793,188 @@ impl App {
         out.dedup();
         out
     }
+
+    // — pick-to-practice (plan `improved-ui` M3) —
+
+    /// The range picker's rows: the text's named nodes flattened in
+    /// document order — the page sidebar's rows minus the text row —
+    /// each one an endpoint of the picked span. A text without a tree
+    /// offers the whole text as its one row.
+    #[must_use]
+    pub(crate) fn range_pick_rows(&self, id: &str) -> Vec<RangePickRow> {
+        let Some(entry) = self.corpus.find(id) else {
+            return Vec::new();
+        };
+        let mut nodes = Vec::new();
+        walk_nodes(&entry.meta.slices, &entry.text, &mut nodes);
+        let mut rows: Vec<RangePickRow> = nodes
+            .iter()
+            .filter_map(|(row, words)| match row {
+                TextsRow::Slice(s, l) => Some(RangePickRow {
+                    label: self.range_pick_label(id, *s, *l),
+                    start: *s,
+                    len: *l,
+                    words: *words,
+                }),
+                _ => None,
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(RangePickRow {
+                label: "whole text".to_owned(),
+                start: 0,
+                len: entry.text.chars().count(),
+                words: entry.word_count,
+            });
+        }
+        rows
+    }
+
+    /// A picker row's label: the named node's name indented per level,
+    /// its raw range when the tree lost it — [`App::texts_slice_label_at`]
+    /// with an explicit id, since the picker names rows for any text.
+    fn range_pick_label(&self, id: &str, start: usize, len: usize) -> String {
+        let raw = || format!("{start}-{}", start + len);
+        let Some(tree) = self.tree_of(id) else {
+            return raw();
+        };
+        match trial::resolve_slice_label(tree, start, len) {
+            Some(name) => {
+                format!(
+                    "{}{name}",
+                    "  ".repeat(node_depth(tree, start, len).unwrap_or(0))
+                )
+            }
+            None => raw(),
+        }
+    }
+
+    /// The char span `start..=` end picker rows cover. Document order
+    /// makes it continuous; nesting is guarded by the min/max of the
+    /// covered rows (a parent runs past the child its cursor reached).
+    #[must_use]
+    fn range_pick_span(&self, id: &str, start: usize, end: usize) -> Option<(usize, usize)> {
+        let rows = self.range_pick_rows(id);
+        let end = end.min(rows.len().saturating_sub(1));
+        let (a, b) = (start.min(end), start.max(end));
+        let lo = rows.get(a..=b)?.iter().map(|r| r.start).min()?;
+        let hi = rows[a..=b].iter().map(|r| r.start + r.len).max()?;
+        Some((lo, hi))
+    }
+
+    /// `r` on the text page (plan `improved-ui` M3): a slice row starts
+    /// that slice at once, the text row opens the range picker over the
+    /// nodes. Anywhere else — the explorer, a directory — nothing can
+    /// be practised here.
+    fn texts_practice(&mut self) {
+        let Some((id, entry)) = self.texts_page().map(|(id, entry)| (id.clone(), entry)) else {
+            return;
+        };
+        match self
+            .texts_page_rows(&id)
+            .get(entry)
+            .map(|(row, _)| row.clone())
+        {
+            Some(TextsRow::Slice(s, l)) => self.start_pick_run(&id, s, s + l),
+            Some(TextsRow::Text(_)) if entry == 0 => {
+                self.overlay = Overlay::RangePick {
+                    id,
+                    start: 0,
+                    end: 0,
+                };
+            }
+            _ => {}
+        }
+    }
+
+    /// The picker's keys (plan `improved-ui` M3): `↑↓` move the start
+    /// cursor, `Shift+↑↓` the end — the span is inclusive and dragging
+    /// one endpoint across the other carries it along; `enter` starts
+    /// the run over the span, `esc` cancels back onto the page.
+    pub(crate) fn on_range_pick_key(&mut self, key: KeyEvent) {
+        let Overlay::RangePick { id, start, end } = self.overlay.clone() else {
+            return;
+        };
+        let last = self.range_pick_rows(&id).len().saturating_sub(1);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let (start, end) = match key.code {
+            KeyCode::Esc => {
+                self.overlay = Overlay::None;
+                return;
+            }
+            KeyCode::Enter => {
+                if let Some((lo, hi)) = self.range_pick_span(&id, start, end) {
+                    self.start_pick_run(&id, lo, hi);
+                }
+                return;
+            }
+            KeyCode::Up if shift => (start.min(end.saturating_sub(1)), end.saturating_sub(1)),
+            KeyCode::Down if shift => (start, (end + 1).min(last)),
+            KeyCode::Up => {
+                let s = start.saturating_sub(1);
+                (s, end.max(s))
+            }
+            KeyCode::Down => {
+                let s = (start + 1).min(last);
+                (s, end.max(s))
+            }
+            _ => return,
+        };
+        self.overlay = Overlay::RangePick { id, start, end };
+    }
+
+    /// Start practising chars `lo..hi` of the text (plan
+    /// `improved-ui` M3): the trial carries the span — labelled by the
+    /// existing resolver when it names one node — the origin remembers
+    /// the pick for the quick menu's `b`, and the keyboard returns to
+    /// practice, where the clock waits for the first keystroke.
+    pub(crate) fn start_pick_run(&mut self, id: &str, lo: usize, hi: usize) {
+        let Some(entry) = self.corpus.find(id) else {
+            return;
+        };
+        if hi <= lo {
+            return;
+        }
+        let words = entry
+            .text
+            .chars()
+            .skip(lo)
+            .take(hi - lo)
+            .fold((0_usize, false), |(n, inside), c| {
+                if c.is_whitespace() {
+                    (n, false)
+                } else {
+                    (n + usize::from(!inside), true)
+                }
+            })
+            .0;
+        let slice = trial::Slice {
+            start: lo,
+            len: hi - lo,
+            words,
+        };
+        self.trial = trial::build_slice(entry, self.mode, slice);
+        self.why = None;
+        self.run_origin = RunOrigin::Pick;
+        self.restart_trial();
+        self.overlay = Overlay::None;
+        self.goto(Screen::Practice);
+    }
+}
+
+/// One selectable row of the range picker (plan `improved-ui` M3): a
+/// named slice node (or, for a tree-less text, the whole text) wearing
+/// its sidebar label and word count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RangePickRow {
+    /// The node's indented name, its raw range when the tree lost it.
+    pub label: String,
+    /// First char of the node's range.
+    pub start: usize,
+    /// Char length of the node's range.
+    pub len: usize,
+    /// Words inside the range.
+    pub words: usize,
 }
 
 /// The scroll one preview key asks for, `None` when the code is not a

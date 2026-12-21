@@ -225,7 +225,10 @@ whitespace keystroke like space: it writes a line break while a run is live.
 `Ctrl-D` ends a *time trial* — but only a clean one. The quick menu (the
 clock pauses with it) carries the run hotkeys: `n` next text · `p` back
 through history · `m` cycle mode (whole/30/60/120s) · `r` restart — these
-keep the menu open; `esc`/`enter` close it. `f` lands on the **Recommender**
+keep the menu open; `esc`/`enter` close it. A run picked by hand
+(plan `improved-ui` M3) trades the walk pair for **`b`** — quit it and
+land on its text's page — and its end screen answers `enter` the same
+way. `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel

@@ -33,8 +33,9 @@ use typetrainer_core::trial::TrialMode;
 use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
-    App, ConfigPage, Draft, FiltersCol, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
-    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, run_wpm_series, source_label,
+    App, ConfigPage, Draft, FiltersCol, Hit, Layer, MenuTarget, Overlay, Played, Replay, RunOrigin,
+    Screen, SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, run_wpm_series,
+    source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -77,6 +78,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match &app.overlay {
         Overlay::ProfileSave { .. } => draw_profile_save(frame, app, body),
         Overlay::ProfileLoad { .. } => draw_profile_load(frame, app, body),
+        Overlay::RangePick { .. } => draw_range_pick(frame, app, body),
         _ => {}
     }
     frame.render_widget(footer(app, foot), foot);
@@ -288,17 +290,35 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
         (Overlay::ProfileSave { .. } | Overlay::ProfileLoad { .. }, _) => {
             profile_footer(&app.overlay, &mut hint);
         }
+        // A picker owns the keyboard: its two cursors, its start, its
+        // cancel (plan `improved-ui` M3).
+        (Overlay::RangePick { .. }, _) => {
+            hint("↑/↓", "start");
+            hint("shift-↑/↓", "end");
+            hint("enter", "run the span");
+            hint("esc", "cancel");
+        }
         // The quick menu owns the keyboard, so the footer names its keys.
+        // A picked run (plan `improved-ui` M3) has no recommender walk:
+        // the `n`/`p` pair steps aside for the way back.
         (Overlay::Quick, _) => {
             hint("esc", "type on");
-            hint("n", "next text");
-            hint("p", "back");
+            if matches!(app.run_origin, RunOrigin::Recommender) {
+                hint("n", "next text");
+                hint("p", "back");
+            } else {
+                hint("b", "back to the text");
+            }
             hint("m", "mode");
             hint("r", "restart");
             hint("tab", "tabs");
         }
         (_, Screen::Practice) if done => {
-            hint("enter", "next text");
+            if matches!(app.run_origin, RunOrigin::Recommender) {
+                hint("enter", "next text");
+            } else {
+                hint("enter", "back to the text");
+            }
             hint("t", "this text");
             hint("s", "its stats");
             hint("tab", "tabs");
@@ -954,15 +974,19 @@ fn quick_panel(app: &App) -> Paragraph<'static> {
         ])
     };
     let pool = gate_pool(app);
+    // A picked run (plan `improved-ui` M3) answers `b` where the
+    // recommender's walk keeps `n`/`p`.
+    let keys = if matches!(app.run_origin, RunOrigin::Recommender) {
+        " n next text · p back · m mode · r restart"
+    } else {
+        " b back to the text · m mode · r restart"
+    };
     Paragraph::new(vec![
         row("text", trial_heading(app)),
         row("pool", pool),
         row("mode", app.mode.label()),
         Line::from(""),
-        Line::from(Span::styled(
-            " n next text · p back · m mode · r restart",
-            th.muted(),
-        )),
+        Line::from(Span::styled(keys, th.muted())),
         Line::from(Span::styled(
             " tab walks tabs · esc or enter types on",
             th.muted(),
@@ -1068,6 +1092,84 @@ fn draw_profile_load(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, rect);
     frame.render_widget(
         Paragraph::new(lines).block(panel(app).title(" profiles ")),
+        rect,
+    );
+}
+
+/// The range picker `r` opens on a text page (plan `improved-ui` M3):
+/// the named nodes as one vertical list — the page sidebar's rows minus
+/// the text row — `▸` the start cursor, `▪` the end, the inclusive span
+/// between them wearing the accent ink; its foot counts what `enter`
+/// would run. A text without a tree offers the whole text as one row.
+fn draw_range_pick(frame: &mut Frame, app: &App, area: Rect) {
+    let th = &app.theme;
+    let Overlay::RangePick { id, start, end } = &app.overlay else {
+        return;
+    };
+    let rows = app.range_pick_rows(id);
+    if rows.is_empty() {
+        return;
+    }
+    let last = rows.len() - 1;
+    let (start, end) = ((*start).min(last), (*end).min(last));
+    let list_h = u16::try_from(rows.len()).unwrap_or(u16::MAX).clamp(5, 14);
+    let height = (list_h + 4).min(area.height);
+    let rect = centered_rect(58, height, area);
+    frame.render_widget(Clear, rect);
+    // What the panel's border and the summary line leave for the list.
+    let (first, shown) = list_window(
+        rows.len(),
+        height.saturating_sub(4),
+        usize::midpoint(start, end),
+    );
+    let mut lines: Vec<Line<'static>> = (0..shown)
+        .map(|i| first + i)
+        .map(|idx| {
+            let row = &rows[idx];
+            let inside = idx >= start && idx <= end;
+            let marker = if idx == start {
+                "▸"
+            } else if idx == end {
+                "▪"
+            } else if inside {
+                "·"
+            } else {
+                " "
+            };
+            Line::from(vec![
+                Span::styled(
+                    format!(" {marker} "),
+                    if idx == start || idx == end {
+                        th.accent().add_modifier(Modifier::BOLD)
+                    } else {
+                        th.faint()
+                    },
+                ),
+                Span::styled(
+                    row.label.clone(),
+                    if inside { th.value() } else { th.muted() },
+                ),
+                Span::styled(format!(" · {} w", row.words), th.faint()),
+            ])
+        })
+        .collect();
+    let span = &rows[start..=end];
+    let words: usize = span.iter().map(|r| r.words).sum();
+    let lo = span.iter().map(|r| r.start).min().unwrap_or(0);
+    let hi = span.iter().map(|r| r.start + r.len).max().unwrap_or(0);
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        format!(
+            " enter runs {} slice{} · {words} words · {} chars ",
+            span.len(),
+            if span.len() == 1 { "" } else { "s" },
+            hi.saturating_sub(lo)
+        ),
+        th.muted(),
+    )));
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(panel(app).title(format!(" pick a range · {} ", app.text_title(id)))),
         rect,
     );
 }
@@ -2323,6 +2425,11 @@ pub(crate) fn texts_hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
 /// from its page sidebar, everything else takes no clicks. The event
 /// loop calls this one entry.
 pub fn hit(app: &App, area: Rect, at: (u16, u16)) -> Hit {
+    // The picker floats over the page it belongs to (plan
+    // `improved-ui` M3): clicks never reach the lists behind it.
+    if matches!(app.overlay, Overlay::RangePick { .. }) {
+        return Hit::Nothing;
+    }
     match app.screen {
         Screen::Stats => stats_hit(app, area, at),
         Screen::Texts => texts_hit(app, area, at),
@@ -3454,6 +3561,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
         head("texts tab"),
         note("the corpus as a tree · a selected text previews · enter opens"),
         note("alt — tree · arrows scroll · v slice map · s stats of the row"),
+        note("r on the text row picks a slice range · on a slice row it runs"),
         note("stats' go to text / go to slice land here · esc goes back"),
         Line::from(""),
         head("adding texts"),

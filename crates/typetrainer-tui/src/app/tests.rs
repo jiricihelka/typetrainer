@@ -4238,3 +4238,203 @@ fn run_wpm_series_reads_the_record_log_like_the_practice_chart() {
         "misses leave the trace"
     );
 }
+
+// — improved-ui M3: pick-a-slice-range practice —
+
+fn press_shift(app: &mut App, code: KeyCode) {
+    let mut key = KeyEvent::from(code);
+    key.modifiers = KeyModifiers::SHIFT;
+    app.on_key(key);
+}
+
+/// The picker floats over the open page as `r` rides the text row, and
+/// its two cursors walk the node list independently (shift for the
+/// end), dragging each other across only by carrying the span along.
+#[test]
+fn r_opens_the_picker_over_the_page_and_both_cursors_walk() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    assert_eq!(app.screen, Screen::Texts);
+    press(&mut app, KeyCode::Char('r'));
+    let Overlay::RangePick { id, start, end } = app.overlay.clone() else {
+        panic!("r on the text row opens the picker: {:?}", app.overlay);
+    };
+    assert_eq!(id, "books/en/one");
+    assert_eq!((start, end), (0, 0), "both cursors rest on C1");
+
+    press(&mut app, KeyCode::Down); // start rides to P1, end follows
+    assert!(matches!(
+        app.overlay,
+        Overlay::RangePick {
+            start: 1,
+            end: 1,
+            ..
+        }
+    ));
+    press_shift(&mut app, KeyCode::Down); // end reaches P2
+    assert!(matches!(
+        app.overlay,
+        Overlay::RangePick {
+            start: 1,
+            end: 2,
+            ..
+        }
+    ));
+    press_shift(&mut app, KeyCode::Up); // back onto the start
+    assert!(matches!(
+        app.overlay,
+        Overlay::RangePick {
+            start: 1,
+            end: 1,
+            ..
+        }
+    ));
+    press_shift(&mut app, KeyCode::Up); // and carried with it
+    assert!(matches!(
+        app.overlay,
+        Overlay::RangePick {
+            start: 0,
+            end: 0,
+            ..
+        }
+    ));
+
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.overlay, Overlay::None, "esc cancels onto the page");
+    assert_eq!(app.screen, Screen::Texts);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Enter); // the P1–P2 span, C1's range
+    assert_eq!(app.screen, Screen::Practice, "enter starts the run");
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.trial.text, "aa bb\n\ncc dd", "the span runs end to end");
+    assert_eq!(app.trial.start, 0);
+    assert_eq!(
+        app.trial.slice_label.as_deref(),
+        Some("C1"),
+        "a span that names a node wears its name"
+    );
+    assert_eq!(app.run_origin, RunOrigin::Pick);
+    assert_eq!(
+        app.session.current(),
+        Some('a'),
+        "the fresh run awaits typing"
+    );
+}
+
+/// A single row picked runs exactly that node — and a slice row answers
+/// `r` without the detour through the picker at all.
+#[test]
+fn a_pick_runs_its_node_and_a_slice_row_starts_at_once() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Down); // start on P1
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.trial.text, "aa bb");
+    assert_eq!(app.trial.slice_label.as_deref(), Some("P1"));
+    assert_eq!(app.trial.start, 0);
+    assert_eq!(app.run_origin, RunOrigin::Pick);
+
+    // The slice row itself: `r` there skips the popup (page focused on
+    // P2, the last row of Text ▸ C1 ▸ P1 ▸ P2).
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((7, 5)));
+    assert_eq!(app.texts_page(), Some((&"books/en/one".to_owned(), 3)));
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.overlay, Overlay::None, "no popup over a slice row");
+    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.trial.text, "cc dd");
+    assert_eq!(app.trial.start, 7);
+    assert_eq!(app.trial.slice_label.as_deref(), Some("P2"));
+}
+
+/// Without a tree there is nothing to range over: the picker offers the
+/// whole text as its one row and the cursors have nowhere to walk.
+#[test]
+fn a_tree_less_text_picks_itself_whole() {
+    let mut app = named_app("aa bb\n\ncc dd", r#""tags":["fixture"]"#);
+    app.goto_texts_text("books/en/one", None);
+    press(&mut app, KeyCode::Char('r'));
+    assert!(matches!(app.overlay, Overlay::RangePick { .. }));
+    press(&mut app, KeyCode::Down); // one row: nowhere to go
+    assert!(matches!(
+        app.overlay,
+        Overlay::RangePick {
+            start: 0,
+            end: 0,
+            ..
+        }
+    ));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.screen, Screen::Practice);
+    assert_eq!(app.trial.text, "aa bb\n\ncc dd");
+    assert_eq!(app.trial.slice_label, None, "the plain text names no node");
+    assert_eq!(app.run_origin, RunOrigin::Pick);
+}
+
+/// The quick menu of a picked run trades the recommender's walk for the
+/// way back: `n`/`p` are refused, `m` still re-cuts, and `b` quits the
+/// run — progress and all — onto the text's page.
+#[test]
+fn a_picked_run_refuses_the_walk_and_walks_back() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((0, 5)));
+    press(&mut app, KeyCode::Char('r')); // P1 at once
+    assert_eq!(app.screen, Screen::Practice);
+
+    type_str(&mut app, "aa"); // progress the run will not keep
+    assert!(app.session.started());
+    press(&mut app, KeyCode::Esc); // the quick menu
+    assert_eq!(app.overlay, Overlay::Quick);
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(app.trial.text, "aa bb", "no recommender walk over a pick");
+    assert!(matches!(app.run_origin, RunOrigin::Pick));
+    press(&mut app, KeyCode::Char('p'));
+    assert_eq!(app.trial.text, "aa bb", "nor back through the history");
+    press(&mut app, KeyCode::Char('m'));
+    assert!(
+        matches!(app.mode, TrialMode::TimeTrial { .. }),
+        "m still re-cuts the same text"
+    );
+    assert!(
+        matches!(app.run_origin, RunOrigin::Pick),
+        "m keeps the origin"
+    );
+
+    press(&mut app, KeyCode::Char('b'));
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.screen, Screen::Texts, "the run quits back to its page");
+    assert_eq!(
+        app.texts_page().map(|(id, _)| id.clone()),
+        Some("books/en/one".to_owned())
+    );
+    assert!(!app.session.started(), "the quit run starts over");
+    assert!(app.attempts.is_empty(), "a quit run records nothing");
+}
+
+/// The finished pick records its attempt like any run, and its `enter`
+/// walks back to the page instead of the recommender's next text.
+#[test]
+fn a_finished_pick_enters_back_to_where_it_started() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((7, 5)));
+    press(&mut app, KeyCode::Char('r')); // P2 at once
+    type_str(&mut app, "cc dd");
+    assert!(app.session.is_finished());
+    assert!(
+        app.take_finished_attempt(2_000_000_000).is_some(),
+        "the run is stored"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.screen,
+        Screen::Texts,
+        "enter answers the pick, not the walk"
+    );
+    assert_eq!(
+        app.texts_page().map(|(id, entry)| (id.clone(), entry)),
+        Some(("books/en/one".to_owned(), 3)),
+        "focused on the practiced P2 row"
+    );
+    assert!(matches!(app.run_origin, RunOrigin::Pick));
+}

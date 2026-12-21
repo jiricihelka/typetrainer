@@ -17,7 +17,7 @@ range; and a race mode that types against a saved run.
 | --- | --- | --- |
 | M1 | Hotkey moves: `v` takes over the slice-map cycle and **persists** it (all screens, across runs); `s` on Texts jumps to Stats by-type at the deepest matching chain level; the results screen gains `t` (text's first slice on Texts) and `s` (Stats by that text) | done |
 | M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | done |
-| M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | planned |
+| M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | done |
 | M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | planned |
 
 ## Context
@@ -119,7 +119,9 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
 
 - **`run_origin`.** New `App::run_origin: RunOrigin { Recommender, Pick,
   Race }` (Race carries the ghost `Attempt`); set when a run starts, reset
-  to Recommender by `next_text`/`prev_text`.
+  to Recommender by `next_text`/`prev_text`. *Implemented as*: `RunOrigin
+  { Recommender, Pick }` so far (M4 adds Race); only the two walk keys
+  reset it — `m` and `r` keep a pick's origin.
 - **`r` on the Texts tab** (page level): on the text row `entry 0`, open
   `Overlay::RangePick` — the text's slice nodes as one vertical list (the
   same rows the text page sidebar shows, minus the text row), `↑↓` moves
@@ -127,7 +129,10 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   inclusive highlighted, `enter` starts, `esc` cancels. The recommender's
   splitting rules do not apply — any span of nodes goes. A text with no
   slice tree offers one whole-text row. On a slice row, `r` starts that
-  slice immediately (no popup). Elsewhere `r` is a no-op.
+  slice immediately (no popup). Elsewhere `r` is a no-op. *Implemented
+  as*: the overlay carries `(id, start, end)` row cursors; dragging one
+  endpoint across the other carries it along, nesting is guarded by the
+  min/max of the covered rows, and clicks are refused behind the panel.
 - **Starting a pick**: `build_slice` over `start..end` char span; a
   contiguous named join may label itself via the existing resolver. Time
   starts on the first keystroke (already the pause semantics).
@@ -136,7 +141,11 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   and lands on Texts at the run's text (focused on its slice where the run
   had one); `n`/`p` are hidden and refused (they are the recommender's
   text-walk); `m`/`r` stay. `enter` after the graph screen does the same
-  thing as `b`; Recommender runs are untouched.
+  thing as `b`; Recommender runs are untouched. *Implemented as*: `b`
+  restarts an unfinished session before leaving (a quit run starts over
+  if you walk back to it) and keeps a finished one intact;
+  `back_to_origin` rides the M1 crosslink — the run's exact `(start,
+  len)` focuses the matching node row, a join lands on the text row.
 
 ### M4 — race
 
@@ -171,7 +180,7 @@ commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
   stretch appearing with the clock; the no-keystrokes chart note); the
   empty-log guards; menu item, escape strip, footer and docs re-aimed;
   `13-replay.png` → `13-runinfo.png`, menu + page PNGs reviewed.
-- [ ] M3: `RangePick` key walk tests (start/end clamps, enter starts the
+- [x] M3: `RangePick` key walk tests (start/end clamps, enter starts the
   right span, slice row immediate start); `RunOrigin` quick-menu
   visibility (`b` in, `n`/`p` out); return-to-sender on `b` and enter;
   tests + tape for the picker.

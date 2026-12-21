@@ -82,7 +82,10 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   highlighted row, and `s` on the Recommender page opens the profile save;
   `v` cycles the slice map everywhere. `Escape` no longer opens config — it
   opens the quick
-  menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. Wait
+  menu, which holds `n`/`p`/`m`/`r` and the shell keys but not `s`. A run
+  picked with `r` on the Texts page answers that menu with `b` where `n`/`p`
+  were, and its end screen's `enter` goes back to the text instead of the
+  next pick (`improved-ui` M3, `20-pick`). Wait
   generously after the launch `Enter` before the first key — a render that
   starts while the build tools are still settling gives the app more time to
   paint than the sleep promises.
@@ -90,7 +93,12 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   but `Type "Down"` / `Type "Down 3"` reach the menu as letters and do nothing
   (verified against a live menu, M13). Where a tape must move a selection,
   prefer the keys the app binds as literals — `j` / `k` walk the run menu,
-  `h` / `l` the sidebar tabs.
+  `h` / `l` the sidebar tabs. Bare `Down` / `Up` commands do reach the app
+  (`20-pick` walks the range picker with them).
+- **`Shift+arrow` cannot be sent either**: `Shift+` expects a *character*,
+  and `Shift+Down` fails the parse with "Expected shift character, got +"
+  (`20-pick`, M3). A second cursor kept on `Shift+↑/↓` is therefore a
+  `TestBackend` story; the tape shows only what plain keys can reach.
 - **`Alt` chords cannot be sent**: there is no `Key` command, and
   `Type "{alt+down}"` types the letters `{alt+down}` literally (their `l`
   even lands the stats tab on Texts — verified against a live app, M14).

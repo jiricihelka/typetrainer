@@ -3335,3 +3335,100 @@ fn a_run_without_keystrokes_charts_nothing_but_still_summarises() {
         "the summary is the record's own numbers anyway:\n{screen}"
     );
 }
+
+// — improved-ui M3: the range picker and the picked run's menu —
+
+fn shift_key(code: KeyCode) -> KeyEvent {
+    let mut key = KeyEvent::from(code);
+    key.modifiers = KeyModifiers::SHIFT;
+    key
+}
+
+#[test]
+fn the_picker_marks_the_span_between_its_cursors() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    app.on_key(KeyCode::Char('r').into());
+    app.on_key(KeyCode::Down.into()); // start on P1
+    app.on_key(shift_key(KeyCode::Down)); // end on P2
+    let screen = render(&app);
+    assert!(
+        screen.contains(" pick a range · one "),
+        "the page names the text:\n{screen}"
+    );
+    assert!(
+        screen.contains("C1") && screen.contains("P1") && screen.contains("P2"),
+        "the node list mirrors the page sidebar:\n{screen}"
+    );
+    assert!(
+        screen.contains("▸") && screen.contains("▪"),
+        "the two cursors:\n{screen}"
+    );
+    assert!(
+        screen.contains("enter runs 2 slices · 4 words"),
+        "the foot counts the span:\n{screen}"
+    );
+    assert!(
+        screen.contains("[↑/↓] start") && screen.contains("[shift-↑/↓] end"),
+        "the footer teaches the two cursors:\n{screen}"
+    );
+}
+
+#[test]
+fn the_quick_menu_swaps_the_walk_for_the_way_back() {
+    // A picked run: the panel and the footer trade `n`/`p` for `b`.
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", None);
+    app.on_key(KeyCode::Char('r').into());
+    app.on_key(KeyCode::Enter.into()); // the C1 span starts
+    app.on_key(KeyCode::Esc.into()); // the quick menu over it
+    let screen = render(&app);
+    assert!(
+        screen.contains("b back to the text"),
+        "the way out:\n{screen}"
+    );
+    assert!(
+        !screen.contains("n next text"),
+        "no walk over a pick:\n{screen}"
+    );
+    assert!(
+        screen.contains("[b] back to the text"),
+        "the footer too:\n{screen}"
+    );
+    assert!(!screen.contains("[n] next text"), "and no [n]:\n{screen}");
+
+    // The recommender's own run keeps the walk and shows no `b`.
+    let back = app_fixture();
+    let mut recommender = back;
+    recommender.on_key(KeyCode::Esc.into());
+    let screen = render(&recommender);
+    assert!(
+        screen.contains("n next text · p back"),
+        "the walk stays:\n{screen}"
+    );
+    assert!(!screen.contains("[b]"), "nothing to go back to:\n{screen}");
+}
+
+#[test]
+fn the_finished_pick_says_enter_goes_back() {
+    let mut app = named_app("aa bb\n\ncc dd", CHAPTER);
+    app.goto_texts_text("books/en/one", Some((0, 5)));
+    app.on_key(KeyCode::Char('r').into()); // P1 at once
+    for c in "aa bb".chars() {
+        app.on_key(KeyCode::Char(c).into());
+    }
+    assert!(app.session.is_finished());
+    let screen = render(&app);
+    assert!(
+        screen.contains("[enter] back to the text"),
+        "the end screen walks home, not on:\n{screen}"
+    );
+    assert!(
+        !screen.contains("[enter] next text"),
+        "no walk promised:\n{screen}"
+    );
+    assert!(
+        screen.contains("[t] this text") && screen.contains("[s] its stats"),
+        "the crosslinks stay:\n{screen}"
+    );
+}
