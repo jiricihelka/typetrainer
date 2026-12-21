@@ -115,8 +115,8 @@ Format: `- [ ] item` — check off when done, add date when finished.
   gate); merged 2026-12-20 with named-slices (PR #5); log:
   `notes/texts-tab.md`
 - [ ] `improved-config` (branch `feat/improved-config` off main, **all
-  nine milestones done 2026-12-20 — round 1 M1–M4, round 2 M5–M9 —
-  awaiting owner review + merge**) —
+  ten milestones done 2026-12-21 — round 1 M1–M4, round 2 M5–M9, round
+  3 M10 — awaiting owner review + merge**) —
   config tab as pages (Recommender replaces the `f` overlay, Text sets =
   named corpus subsets gating the recommender) with a focused-option
   help window; Practice `Esc` quick menu for the run leftovers; escape
@@ -136,7 +136,16 @@ Format: `- [ ] item` — check off when done, add date when finished.
   Stats crosslink (`Tab` ×3 walks there), `k`/`p` and the draft panel
   gone; tapes 04/04b re-aimed, `04c-kinds`→`04c-set`, new `19-profile`,
   06/13/14/15/16 walk over with `Tab`; every PNG re-rendered + reviewed,
-  full gate incl. `nix flake check`.
+  full gate incl. `nix flake check`. Round 3 (owner scope 2026-12-21,
+  M10): the chip rows fold behind a **filters** header (`enter` toggles
+  the two rows, summary `songs · en` / `all texts`, collapsed on every
+  visit); the page sidebar is one line per page; `l` is a **profile
+  manager** — `enter` loads, `r` renames in place (empty/taken refused,
+  working name follows), `d` deletes at once (emptied store closes the
+  dialog); static body titles `Recommender options` / `Text set
+  manager`. Tapes 04b/19 re-aimed (open the fold; new `19-rename`
+  shot), manual + docs re-aimed, every PNG re-rendered + reviewed, full
+  gate.
   Follow-ups found on the tape pass:
 - [ ] Footer warning truncates away on the sets page at tape width (the
   long hint row fills the line, `pad_line`): refusal warnings never
@@ -150,8 +159,6 @@ Format: `- [ ] item` — check off when done, add date when finished.
 - [ ] `screenshots.sh` wipes the per-tape data dirs but never `$OUT`:
   PNGs of deleted tapes linger (the retired `04c-kinds` shots did) —
   prune `$OUT/*.png` whose tape is gone
-- [ ] The config sidebar clips its page descriptions mid-word at 1000 px
-  ("how the next pick i") — shorten them or widen the sidebar
 - [ ] Superseded by practice-stats (2026-12-16): `feat/run-stats`
   per-word/per-key stats store and `feat/recommender` next-text scoring
   — both are implemented there in richer form (situation model)
