@@ -248,8 +248,10 @@ timing — green hits, the pressed glyph at each miss (a `×` block where a
 wrong *space* was), the cursor marching through exactly as your hands
 did. The right three fifths hold its **speed chart**, drawn like the end
 screen's: the **whole trace filled** under
-the practice chart's own 5-second average; once a replay starts, the
-played stretch lights in the accent hue with a dot at the clock. Under
+the practice chart's own 5-second average, all of it in the one speed
+colour; the replay's mark is a single cursor **column** — the whole
+chart column the clock is playing through turns to the accent hue, like
+a cursor, and nothing else does (owner hot fix 2026-12-21). Under
 it the run is **told in five numbers** — words, chars, time, incorrect
 keystrokes and accuracy. A run
 recorded before keystrokes were kept charts no trace but still keeps

@@ -2213,50 +2213,38 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         frame.render_widget(note.block(panel(app).title(" speed ")), area);
         return;
     }
-    let now = replay.at();
-    // The played stretch: every sample at or before the clock, plus the
-    // cursor point itself — the hands' own spot on the trace.
-    let played: Vec<(f64, f64)> = points
-        .iter()
-        .take_while(|&&(t, _)| t <= now)
-        .copied()
-        .collect();
-    let mut cursor = played.clone();
-    if let (true, Some(&(_, w))) = (now > 0.0, played.last()) {
-        cursor.push((now, w));
-    }
+    let x_max = dur.max(0.1);
+    let now = replay.at().clamp(0.0, x_max);
     let y_max = (points.iter().map(|&(_, w)| w).fold(0.0, f64::max) * 1.1).max(10.0);
     let dim = th.muted();
     // The end screen's shape (practice chart's own recipe): one filled
-    // `Area` over the whole trace, so the page opens on the finished
-    // graph. The replay overlays the played stretch — the line plus a
-    // dot at the clock — only once it has begun.
-    let mut datasets = vec![
+    // `Area` over the whole trace — and it stays the one colour all the
+    // way. The replay's only mark is its cursor **column** (owner hot
+    // fix 2026-12-21): block points stacked over the plot's whole height
+    // at the clock, so the colour differs in the one column being played
+    // through and nowhere else along the trace.
+    let mut column = Vec::new();
+    let step = y_max / (f64::from(area.height.max(4)) * 2.0);
+    let mut y = 0.0;
+    while y <= y_max {
+        column.push((now, y));
+        y += step;
+    }
+    let datasets = vec![
         Dataset::default()
             .marker(Marker::Braille)
             .graph_type(GraphType::Area)
             .fill_to_y(0.0)
             .style(th.chart_speed())
             .data(&points),
+        // `Scatter` draws every point on its own: the stack lands as one
+        // unbroken block column from the axis to the top of the plot.
+        Dataset::default()
+            .marker(Marker::Block)
+            .graph_type(GraphType::Scatter)
+            .style(th.chart_avg().add_modifier(Modifier::BOLD))
+            .data(&column),
     ];
-    if now > 0.0 {
-        datasets.push(
-            Dataset::default()
-                .marker(Marker::Braille)
-                .graph_type(GraphType::Line)
-                .style(th.chart_avg())
-                .data(&played),
-        );
-        // `Scatter` draws each point on its own: one point, one dot
-        // marking where the replay stands.
-        datasets.push(
-            Dataset::default()
-                .marker(Marker::Braille)
-                .graph_type(GraphType::Scatter)
-                .style(th.chart_avg().add_modifier(Modifier::BOLD))
-                .data(&cursor),
-        );
-    }
     let chart = Chart::new(datasets)
         .block(Block::default().title(Line::from(vec![
             Span::raw(" speed "),
@@ -2265,7 +2253,7 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         .x_axis(
             Axis::default()
                 .style(dim)
-                .bounds([0.0, dur.max(0.1)])
+                .bounds([0.0, x_max])
                 .labels(vec![Span::raw("0"), Span::raw(format!("{dur:.0}s"))]),
         )
         .y_axis(Axis::default().style(dim).bounds([0.0, y_max]).labels(vec![

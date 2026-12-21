@@ -3362,36 +3362,56 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
         "the finished page greets with nothing greyed out:\n{screen}"
     );
 
-    // The whole trace stands filled from the first frame, and the replay's
-    // accent overlay rides it to the end while the clock rests at the
-    // finish. The first `space` rewinds: at zero the overlay is clean and
-    // the cursor waits at the first char; a second later the played
-    // stretch glows again (M2).
+    // The whole trace stands in the one speed colour, and the replay's
+    // mark is a single cursor **column** at the clock (owner hot fix
+    // 2026-12-21): the whole chart column turns to the accent hue while
+    // the trace itself stays quiet. The page opens at the end; `space`
+    // rewinds the column to the start; a tick later it has moved along.
     let accent = app.theme.chart_avg().fg;
-    let dots = |buf: &Buffer| {
-        (84..136u16)
+    let speed = app.theme.chart_speed().fg;
+    let trace = |buf: &Buffer| {
+        (57..140u16)
             .flat_map(|x| (3..20u16).map(move |y| (x, y)))
-            .filter(|&(x, y)| {
-                let symbol = buf[(x, y)].symbol();
-                fg(buf, x, y) == accent
-                    && symbol
-                        .chars()
-                        .next()
-                        .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
-            })
+            .filter(|&(x, y)| fg(buf, x, y) == speed)
             .count()
     };
+    // The cursor: the accent's one and only column, and how full it is.
+    // Accent anywhere else — a second column — reads as no cursor.
+    let cursor = |buf: &Buffer| -> (Option<u16>, usize) {
+        let mut at = None;
+        let mut cols = 0;
+        let mut cells = 0;
+        for x in 57..140u16 {
+            let col = (3..20u16).filter(|&y| fg(buf, x, y) == accent).count();
+            if col > 0 {
+                cols += 1;
+                at = Some(x);
+                cells += col;
+            }
+        }
+        (if cols == 1 { at } else { None }, cells)
+    };
     assert!(
-        dots(&buf) > 0,
-        "the chart stands full on the finished page:\n{screen}"
+        trace(&buf) > 0,
+        "the chart stands full in its one colour on the finished page:\n{screen}"
     );
+    let (end_col, cells) = cursor(&buf);
+    assert!(
+        cells > 8,
+        "the cursor column runs the plot's whole height:\n{screen}"
+    );
+    let end_col = end_col.expect("the clock at the end draws its column");
     app.on_key(KeyCode::Char(' ').into());
     let rewind = buffer(&app, 140, 34);
-    assert_eq!(
-        dots(&rewind),
-        0,
-        "space rewinds and the accent is clean again:\n{}",
+    let (start_col, cells) = cursor(&rewind);
+    assert!(
+        cells > 8,
+        "the rewind keeps one full column, at the run's start:\n{}",
         lines(&rewind).join("\n")
+    );
+    assert!(
+        start_col.is_some_and(|x| x < end_col),
+        "space rewinds the cursor to the start"
     );
     assert!(
         rewind[(2, 2)]
@@ -3403,9 +3423,10 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
     );
     app.on_replay_tick(1.0);
     let played = buffer(&app, 140, 34);
+    let (now_col, cells) = cursor(&played);
     assert!(
-        dots(&played) > 0,
-        "a second in, the played stretch glows:\n{}",
+        cells > 8 && now_col.is_some_and(|x| start_col.is_some_and(|s| x > s) && x < end_col),
+        "a second in, the column has moved along the trace:\n{}",
         lines(&played).join("\n")
     );
 }

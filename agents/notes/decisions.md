@@ -221,3 +221,12 @@ recommender run (`next_text` + `restart_trial`) and strips every
 `Layer::Link { from: Practice }` marker from the restored trail. A run quit
 **before** the end keeps M3's behaviour: its own trial restarts, its origin
 stays, and the `back to practice` marker stays with it.
+
+## 2026-12-21 — The replay graph colours one cursor column, not the played stretch
+
+Owner hot fix on `main`: the run-info speed chart used to light the whole
+played stretch (line + dot) in the accent hue. Ruling: the trace keeps its
+one colour everywhere; the replay's mark is the **column the clock is
+playing through** — a `Scatter` dataset of `Marker::Block` points stacked over
+the plot's whole height at `x = t`, always visible (it is the clock's place,
+paused included). The M2 played-stretch overlay and its dot are gone.
