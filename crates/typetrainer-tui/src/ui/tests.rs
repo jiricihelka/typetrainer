@@ -153,34 +153,50 @@ fn fg(buf: &Buffer, x: u16, y: u16) -> Option<ratatui::style::Color> {
     buf[(x, y)].style().fg
 }
 
-/// The replay chart's clock mark (owner hot fix 2026-12-21): the accent's
-/// one and only column, made of the graph's **own dots** — braille symbols
-/// only, never a solid block painted over empty plot. `None` when the
-/// accent spreads over a second column or fills a cell whole; with it the
-/// number of marked cells.
-fn chart_mark(buf: &Buffer, accent: Option<Color>) -> (Option<u16>, usize) {
-    let dotted = |x: u16, y: u16| {
-        fg(buf, x, y) == accent
-            && buf[(x, y)]
+/// The braille dot columns inside one cell, by the pattern bits of their
+/// `U+2800` code point: dots 1, 2, 3, 7 on the left, 4, 5, 6, 8 on the
+/// right.
+const DOTS_LEFT: u32 = 0b0100_0111;
+const DOTS_RIGHT: u32 = 0b1011_1000;
+
+/// The replay chart's clock mark (owner hot fixes 2026-12-21, 2026-12-22):
+/// the accent's one and only column, made of the graph's **own dots** —
+/// braille symbols, never a block painted over empty plot — dotted on
+/// **both** dot columns, which is what makes it the whole 2-dots-wide
+/// column rather than a shimmering half one. `None` when the accent spreads
+/// over a second column or fills a cell whole; with it the count of marked
+/// cells and of those that carry dots on both sides.
+fn chart_mark(buf: &Buffer, accent: Option<Color>) -> (Option<u16>, usize, usize) {
+    let dotted = |x: u16, y: u16| -> Option<u32> {
+        (fg(buf, x, y) == accent).then(|| {
+            buf[(x, y)]
                 .symbol()
                 .chars()
                 .next()
-                .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+                .filter(|c| ('\u{2800}'..='\u{28ff}').contains(c))
+                .map(|c| c as u32 & 0xff)
+        })?
     };
     let mut at = None;
-    let (mut cols, mut cells) = (0, 0);
+    let (mut cols, mut cells, mut full) = (0, 0, 0);
     for x in 57..140 {
-        let col = (3..20).filter(|&y| dotted(x, y)).count();
-        let solid = (3..20)
-            .filter(|&y| fg(buf, x, y) == accent && !dotted(x, y) && buf[(x, y)].symbol() != " ")
-            .count();
-        if col > 0 && solid == 0 {
+        // A cell of the column that is accent but not dots — a painted
+        // block — disqualifies the column as the mark.
+        let marked = (3..20)
+            .filter(|&y| fg(buf, x, y) == accent)
+            .map(|y| dotted(x, y))
+            .collect::<Option<Vec<u32>>>();
+        if let Some(bits) = marked.filter(|bits| !bits.is_empty()) {
             cols += 1;
             at = Some(x);
-            cells += col;
+            cells += bits.len();
+            full += bits
+                .iter()
+                .filter(|b| **b & DOTS_LEFT != 0 && **b & DOTS_RIGHT != 0)
+                .count();
         }
     }
-    (if cols == 1 { at } else { None }, cells)
+    (if cols == 1 { at } else { None }, cells, full)
 }
 
 /// Whether a cell was painted bold — since round 9 the weight alone
@@ -3352,8 +3368,9 @@ fn the_config_strip_peels_the_page_history() {
 
 // — improved-ui M2: the run-info page —
 
-#[test]
-fn the_run_info_page_lays_out_text_speed_and_summary() {
+/// A run-info page over a 40-keystroke, 2 s run of the `t` text — the
+/// fixture both of the page's tests read.
+fn run_info_app() -> App {
     use typetrainer_stats::history::KeyRecord;
 
     let mut app = stats_app();
@@ -3364,6 +3381,12 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
         .collect();
     app.on_key(KeyCode::Enter.into());
     app.on_key(KeyCode::Enter.into()); // the menu's first item — opens finished
+    app
+}
+
+#[test]
+fn the_run_info_page_lays_out_text_speed_and_summary() {
+    let app = run_info_app();
     let buf = buffer(&app, 140, 34);
     let screen = lines(&buf).join("\n");
     assert!(
@@ -3391,39 +3414,44 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
             .contains(Modifier::REVERSED),
         "the finished page greets with nothing greyed out:\n{screen}"
     );
-
-    // The whole trace stands in the one speed colour, and the replay's
-    // mark recolours only the graph's own **dots** in the column at the
-    // clock (owner hot fix 2026-12-21): braille symbols in the accent
-    // hue, nowhere else along the trace, and never a solid column over
-    // empty plot. The page opens at the end; `space` takes the mark back
-    // to the start; a tick later it has moved along.
-    let accent = app.theme.chart_avg().fg;
-    let speed = app.theme.chart_speed().fg;
-    let trace = |buf: &Buffer| {
-        (57..140u16)
-            .flat_map(|x| (3..20u16).map(move |y| (x, y)))
-            .filter(|&(x, y)| fg(buf, x, y) == speed)
-            .count()
-    };
+    let painted = (57..140u16)
+        .flat_map(|x| (3..20u16).map(move |y| (x, y)))
+        .filter(|&(x, y)| fg(&buf, x, y) == app.theme.chart_speed().fg)
+        .count();
     assert!(
-        trace(&buf) > 0,
-        "the chart stands full in its one colour on the finished page:\n{screen}"
+        painted > 100,
+        "the whole trace stands in its one colour on the finished page \
+         ({painted} cells):\n{screen}"
     );
-    let (end_col, cells) = chart_mark(&buf, accent);
+}
+
+/// The replay's mark on the speed chart (owner hot fixes 2026-12-21,
+/// 2026-12-22): it recolours only the graph's own **dots** in the column at
+/// the clock, across the braille cell's whole 2-dot width — so it holds
+/// instead of shimmering while the clock crosses it — and it travels with
+/// the clock: at the end when the page opens, back to the start on `space`,
+/// along the trace as the replay plays.
+#[test]
+fn the_run_info_graph_marks_its_clock_in_the_whole_cell() {
+    let mut app = run_info_app();
+    let accent = app.theme.chart_avg().fg;
+    let buf = buffer(&app, 140, 34);
+    let screen = lines(&buf).join("\n");
+    let (end_col, cells, full) = chart_mark(&buf, accent);
     assert!(
-        (1..17).contains(&cells),
-        "the cursor recolours the column's dots, not the whole plot \
-         ({cells} cells):\n{screen}"
+        (1..17).contains(&cells) && full + 1 >= cells,
+        "the clock marks the whole 2-dot-wide column, not a block \
+         ({cells} cells, {full} of them both-sides):\n{screen}"
     );
     let end_col = end_col.expect("the clock at the end marks its dots");
+
     app.on_key(KeyCode::Char(' ').into());
     let rewind = buffer(&app, 140, 34);
-    let (start_col, cells) = chart_mark(&rewind, accent);
+    let (start_col, cells, full) = chart_mark(&rewind, accent);
     assert!(
-        (1..17).contains(&cells),
+        (1..17).contains(&cells) && full + 1 >= cells,
         "the rewind keeps the mark at the run's start, dots only \
-         ({cells} cells):\n{}",
+         ({cells} cells, {full} of them both-sides):\n{}",
         lines(&rewind).join("\n")
     );
     assert!(
@@ -3438,13 +3466,26 @@ fn the_run_info_page_lays_out_text_speed_and_summary() {
         "the cursor waits at the first char after the rewind:\n{}",
         lines(&rewind).join("\n")
     );
+
+    app.on_replay_tick(0.001);
+    let held = buffer(&app, 140, 34);
+    let (held_col, cells, full) = chart_mark(&held, accent);
+    assert!(
+        (1..17).contains(&cells) && full + 1 >= cells && held_col == start_col,
+        "a breath later the mark holds in the same column — the cell is \
+         its own, it does not shimmer ({cells} cells, {full} both-sides):\n{}",
+        lines(&held).join("\n")
+    );
+
     app.on_replay_tick(1.0);
     let played = buffer(&app, 140, 34);
-    let (now_col, cells) = chart_mark(&played, accent);
+    let (now_col, cells, full) = chart_mark(&played, accent);
     assert!(
         (1..17).contains(&cells)
+            && full + 1 >= cells
             && now_col.is_some_and(|x| start_col.is_some_and(|s| x > s) && x < end_col),
-        "a second in, the mark has moved along the trace ({cells} cells):\n{}",
+        "a second in, the mark has moved along the trace \
+         ({cells} cells, {full} of them both-sides):\n{}",
         lines(&played).join("\n")
     );
 }

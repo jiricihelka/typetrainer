@@ -222,7 +222,7 @@ recommender run (`next_text` + `restart_trial`) and strips every
 **before** the end keeps M3's behaviour: its own trial restarts, its origin
 stays, and the `back to practice` marker stays with it.
 
-## 2026-12-21 — The replay graph marks its clock by recolouring the graph's dots
+## 2026-12-21/22 — The replay graph marks its clock by recolouring the graph's dots
 
 Owner hot fixes on `main`, in two steps. The run-info speed chart used to
 light the whole **played stretch** (line + dot) in the accent hue: that is
@@ -233,3 +233,13 @@ own dots there: a `Marker::Braille` `Line` of two points, `(t, 0)` to
 and no solid rectangle is ever painted over empty plot. Always visible —
 the clock has a place even paused, and the finished page shows it at the
 right edge.
+
+**Refined on 2026-12-22** (owner: "make the whole 2 wide column yellow, so it
+doesn't flicker"): a `Marker::Braille` grid is **2 dots per cell** and each canvas
+layer *replaces* the symbol of the cells it touches, so one stroke showed only
+half a cell, wiped the graph's dots beside it, and jumped between halves as the
+clock advanced. The mark is therefore two `GraphType::Bar` strokes, one per dot
+column of the cell the clock stands in — the whole 2-dot-wide column, stable for
+the cell's whole width. `mark_columns` (ui.rs) works out the cell from the plot's
+dot grid: the plot starts after the widest y label plus the axis, and its dot
+columns step over the axis bounds exactly.

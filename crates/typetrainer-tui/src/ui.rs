@@ -2197,9 +2197,10 @@ fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
 /// The run's speed chart: its recorded keystrokes through the practice
 /// chart's 5 s sliding average, drawn **filled** like the end screen's
 /// graph (owner review 2026-12-21) — the whole trace stands from the
-/// first frame, and while the page replays, the played stretch lights
-/// in the average hue with a dot at the clock. A run recorded before
-/// keystrokes were kept says so instead of charting nothing.
+/// first frame in the one speed colour. The replay's mark recolours the
+/// graph's own dots in the column at the clock and nowhere else. A run
+/// recorded before keystrokes were kept says so instead of charting
+/// nothing.
 fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let th = &app.theme;
     let dur = replay.duration().max(replay.attempt.dur_s);
@@ -2219,18 +2220,25 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let dim = th.muted();
     // The end screen's shape (practice chart's own recipe): one filled
     // `Area` over the whole trace, and it stays the one colour all the
-    // way. The replay's mark (owner hot fix 2026-12-21) recolours the
-    // graph's own **dots** in the column at the clock: a braille stroke
-    // from the axis up to the trace, merged into the filled dots — the
-    // current column turns to the accent hue where the graph paints,
-    // and nothing is drawn over empty plot.
+    // way. The replay's mark (owner hot fixes 2026-12-21, 2026-12-22)
+    // recolours the graph's **own dots** in the column at the clock — a
+    // stroke up the axis to the trace over *both* dot columns of the
+    // braille cell it stands in, so the whole 2-dots-wide column turns to
+    // the accent hue, holds there for the cell's whole width instead of
+    // shimmering, and never paints over empty plot.
     let w_now = points
         .iter()
         .rev()
         .find(|&&(t, _)| t <= now)
         .or_else(|| points.first())
         .map_or(0.0, |&(_, w)| w);
-    let column = [(now, 0.0), (now, w_now)];
+    let ticks = [
+        format!("{:>4.0}", 0.0),
+        format!("{:>4.0}", y_max / 2.0),
+        format!("{y_max:>4.0}"),
+    ];
+    let (left, right) = mark_columns(area, &ticks, x_max, now);
+    let column = [(left, w_now), (right, w_now)];
     let datasets = vec![
         Dataset::default()
             .marker(Marker::Braille)
@@ -2238,9 +2246,11 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
             .fill_to_y(0.0)
             .style(th.chart_speed())
             .data(&points),
+        // `Bar` stands a stroke from the axis to its own height at each
+        // point: two points, the two dot columns of the mark's cell.
         Dataset::default()
             .marker(Marker::Braille)
-            .graph_type(GraphType::Line)
+            .graph_type(GraphType::Bar)
             .style(th.chart_avg().add_modifier(Modifier::BOLD))
             .data(&column),
     ];
@@ -2255,12 +2265,50 @@ fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
                 .bounds([0.0, x_max])
                 .labels(vec![Span::raw("0"), Span::raw(format!("{dur:.0}s"))]),
         )
-        .y_axis(Axis::default().style(dim).bounds([0.0, y_max]).labels(vec![
-            Span::raw(format!("{:>4.0}", 0.0)),
-            Span::raw(format!("{:>4.0}", y_max / 2.0)),
-            Span::raw(format!("{y_max:>4.0}")),
-        ]));
+        .y_axis(
+            Axis::default().style(dim).bounds([0.0, y_max]).labels(
+                ticks
+                    .iter()
+                    .map(|t| Span::raw(t.clone()))
+                    .collect::<Vec<_>>(),
+            ),
+        );
     frame.render_widget(chart, area);
+}
+
+/// The two dot columns of the braille cell the clock stands in, as data
+/// x's for [`GraphType::Bar`] to stroke.
+///
+/// A `Marker::Braille` graph paints on a grid of **two dots per cell**, and
+/// a stroke lands in one of them — drawn that way the mark shows half a
+/// cell, wipes out the graph's own dots beside it, and jumps to the other
+/// half as the clock advances (the shimmer the owner hot fix of
+/// 2026-12-22 is about). Stroking *both* columns of the cell colours the
+/// whole 2-dots-wide column and keeps the mark where it is for the cell's
+/// whole width.
+///
+/// The grid spans the plot, which is what the axis labels leave of `area`:
+/// the plot starts after the widest y label and the axis itself, and its
+/// first and last dot column sit exactly on the axis bounds.
+fn mark_columns(area: Rect, ticks: &[String], x_max: f64, now: f64) -> (f64, f64) {
+    let labels = ticks
+        .iter()
+        .map(|tick| tick.chars().count())
+        .max()
+        .unwrap_or_default()
+        .min(area.width as usize / 3);
+    let width = f64::from(
+        area.width
+            .saturating_sub(u16::try_from(labels).unwrap_or(0) + 1),
+    )
+    .max(1.0);
+    let last = width * 2.0 - 1.0; // the grid's last dot column
+    let step = x_max / last;
+    let cell = ((now / step).round().max(0.0) / 2.0).floor();
+    (
+        (cell * 2.0 * step).clamp(0.0, x_max),
+        ((cell * 2.0 + 1.0) * step).clamp(0.0, x_max),
+    )
 }
 
 /// The summary panel (plan `improved-ui` M2): the run told in five
