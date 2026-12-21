@@ -1866,7 +1866,7 @@ fn every_row_selector_marks_its_row_with_the_arrow() {
         "the chosen menu item:\n{screen}"
     );
     assert!(
-        screen.contains("   Replay"),
+        screen.contains("   Run info"),
         "the quiet menu item:\n{screen}"
     );
 }
@@ -1878,7 +1878,7 @@ fn the_footer_names_only_the_hotkeys_that_work_now() {
     let app = stats_app();
     let screen = render(&app);
     assert!(
-        screen.contains("[w] replay")
+        screen.contains("[w] run info")
             && screen.contains("[t] to text")
             && screen.contains("[s] to slice"),
         "a run is selected, so the run keys show:\n{screen}"
@@ -1902,7 +1902,7 @@ fn the_footer_names_only_the_hotkeys_that_work_now() {
     bare.screen = Screen::Stats;
     let screen = render(&bare);
     assert!(
-        !screen.contains("[w] replay"),
+        !screen.contains("[w] run info"),
         "nothing to replay:\n{screen}"
     );
 }
@@ -1923,7 +1923,7 @@ fn the_run_menu_wears_the_runs_table_hues() {
     assert_eq!(
         fg(&buf, menu.x + 2, menu.y + 1),
         app.theme.table_tag().fg,
-        "Replay"
+        "Run info"
     );
     assert!(!bold(&buf, menu.x + 2, menu.y + 1), "not chosen");
 }
@@ -1966,7 +1966,7 @@ fn the_replay_fills_the_screen_above_the_navbar() {
         "the view owns the headline's rows too:\n{screen}"
     );
     assert!(
-        screen.contains("» Replay"),
+        screen.contains("» Run info"),
         "the navbar strip stays under it, naming the walk out:\n{screen}"
     );
     assert_eq!(
@@ -2175,7 +2175,7 @@ fn replay_viewer_paints_the_slice_with_what_the_hands_did() {
     app.on_replay_tick(1.6);
     let screen = render(&app);
     assert!(
-        screen.contains(" replay · t "),
+        screen.contains(" run info · t "),
         "the viewer names the run:\n{screen}"
     );
     assert!(screen.contains("1×"), "and the rate:\n{screen}");
@@ -2216,7 +2216,7 @@ fn replay_of_a_vanished_text_says_so() {
     app.on_key(KeyCode::Down.into());
     app.on_key(KeyCode::Enter.into()); // its menu's second item: replay
     let screen = render(&app);
-    assert!(screen.contains("replay · u"), "{screen}");
+    assert!(screen.contains("run info · u"), "{screen}");
     assert!(screen.contains("not in the corpus any more"), "{screen}");
 }
 
@@ -2365,7 +2365,10 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
         screen.contains(" ▸ Go to Text"),
         "the first item is chosen, arrow and all:\n{screen}"
     );
-    assert!(screen.contains("   Replay"), "menu item Replay:\n{screen}");
+    assert!(
+        screen.contains("   Run info"),
+        "menu item Run info:\n{screen}"
+    );
     let area = ratatui::layout::Rect::new(0, 0, 100, 26);
     let right = stats_layout(shell_rows(area)[1]).right;
     let menu = menu_rect(right, 2).inner(ratatui::layout::Margin::new(1, 1));
@@ -2385,7 +2388,7 @@ fn the_run_menu_floats_over_the_list_and_its_items_are_clickable() {
     app.on_hit(Hit::MenuItem(1));
     assert!(
         matches!(app.top_layer(), Some(Layer::Replay(_))),
-        "Replay opens above the menu, which waits below"
+        "Run info opens above the menu, which waits below"
     );
     assert!(matches!(app.nav[0], Layer::Menu { item: 1, .. }));
 }
@@ -3238,4 +3241,97 @@ fn the_config_strip_peels_the_page_history() {
     app.on_key(KeyCode::Esc.into());
     assert!(app.escape_strip().is_empty(), "esc peels it onto the home");
     assert_eq!(app.config_nav.top(), ConfigPage::Recommender);
+}
+
+// — improved-ui M2: the run-info page —
+
+#[test]
+fn the_run_info_page_lays_out_text_speed_and_summary() {
+    use typetrainer_stats::history::KeyRecord;
+
+    let mut app = stats_app();
+    app.stats_selected = 2; // the run `replay_viewer_paints…` reads: a `t`
+    let idx = app.attempts.len() - 4;
+    app.attempts[idx].keys = (0..40usize)
+        .map(|i| KeyRecord::correct(i as f64 * 0.05, i % 11))
+        .collect();
+    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Down.into());
+    app.on_key(KeyCode::Enter.into()); // the menu's second item: run info
+    let buf = buffer(&app, 140, 34);
+    let screen = lines(&buf).join("\n");
+    assert!(
+        screen.contains(" run info · t "),
+        "the page names the run:\n{screen}"
+    );
+    assert!(
+        screen.contains("speed · net"),
+        "the chart titles its net pace:\n{screen}"
+    );
+    for word in ["words", "chars", "time", "incorrect", "accuracy"] {
+        assert!(screen.contains(word), "the summary lists {word}:\n{screen}");
+    }
+    assert!(
+        screen.contains("2.0 s") && screen.contains("90.0%"),
+        "the run's time and accuracy, from the stored record:\n{screen}"
+    );
+    // The cursor leads the replay as the practice screen's bold reversed
+    // block — the first stroke already played, the hands rest on `a`.
+    assert!(
+        buf[(2, 2)]
+            .style()
+            .add_modifier
+            .contains(Modifier::REVERSED | Modifier::BOLD),
+        "the text still wears the replay cursor:\n{screen}"
+    );
+
+    // The played stretch appears with the clock: at rest at zero nothing
+    // wears the accent hue; a second in, the chart carries braille dots
+    // in it — the trace and its cursor animate as `space` plays (M2).
+    let accent = app.theme.chart_avg().fg;
+    let dots = |buf: &Buffer| {
+        (84..136u16)
+            .flat_map(|x| (3..20u16).map(move |y| (x, y)))
+            .filter(|&(x, y)| {
+                let symbol = buf[(x, y)].symbol();
+                fg(buf, x, y) == accent
+                    && symbol
+                        .chars()
+                        .next()
+                        .is_some_and(|c| ('\u{2800}'..='\u{28ff}').contains(&c))
+            })
+            .count()
+    };
+    assert_eq!(
+        dots(&buf),
+        0,
+        "the clock has not moved, the accent is clean:\n{screen}"
+    );
+    app.on_replay_tick(1.0);
+    let played = buffer(&app, 140, 34);
+    assert!(
+        dots(&played) > 0,
+        "a second in, the played stretch glows:\n{}",
+        lines(&played).join("\n")
+    );
+}
+
+#[test]
+fn a_run_without_keystrokes_charts_nothing_but_still_summarises() {
+    // A line from before keystrokes were kept: the chart says so, the
+    // summary and the text still read (plan `improved-ui` M2).
+    let mut app = stats_app();
+    app.stats_selected = 2;
+    app.on_key(KeyCode::Enter.into());
+    app.on_key(KeyCode::Down.into());
+    app.on_key(KeyCode::Enter.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("no keystrokes"),
+        "the chart bows out:\n{screen}"
+    );
+    assert!(
+        screen.contains("accuracy") && screen.contains("90.0%"),
+        "the summary is the record's own numbers anyway:\n{screen}"
+    );
 }

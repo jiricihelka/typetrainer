@@ -1,5 +1,6 @@
 # typetrainer — the stats tab (walked with `Tab` ×3) with history, its run
-# menu, a run replay and the *Go to Text* crosslink to the Texts tab.
+# menu, a run's info page (plan `improved-ui` M2) and the *Go to Text*
+# crosslink to the Texts tab.
 #
 # Two finished runs are recorded first, both of the Bixby dedication — 14
 # characters a tape can type twice. They are time trials, so a clean
@@ -43,20 +44,22 @@ Sleep 0.8s
 Screenshot "target/screenshots/13-stats.png"
 
 # The highlighted (slowest) run's menu — two actions (plan
-# improved-statistics round 10): Go to Text, Replay.
+# improved-statistics round 10): Go to Text, Run info.
 Enter
 Sleep 0.4s
 Screenshot "target/screenshots/13-menu.png"
 
-# `j` Enter picks Replay (the second item) and catches it mid-keystroke.
-# The replay is its own page now: the list does not stand behind it.
+# `j` Enter picks Run info (the second item) and catches it mid-keystroke:
+# the text colors in on the left, its speed chart and summary on the
+# right — the animated replay now shows what the run was, not just the
+# keys. It is its own page: the list does not stand behind it.
 Type "j"
 Sleep 0.2s
 Enter
 Sleep 1.4s
-Screenshot "target/screenshots/13-replay.png"
+Screenshot "target/screenshots/13-runinfo.png"
 
-# Esc pops the replay back onto its menu, Esc retires the menu. The
+# Esc pops the info page back onto its menu, Esc retires the menu. The
 # run keys `t`/`s` (round 12) cross to the Texts tab since plan
 # `texts-tab`: *Go to slice* opens the run's text as its own page —
 # the meta card above the preview, the node rows under the text row in

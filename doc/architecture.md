@@ -73,7 +73,8 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     tab but `Practice` pauses the session clock — it stays frozen until the
     first keystroke back in practice. The Stats tab owns a **layer stack**
     (`nav`): the text page, a menu (the run's, or the highlighted row's), the
-    keystroke replay and the plain text viewer each push a layer, `esc`
+    keystroke replay (the run-info page) and the plain text viewer each push
+    a layer, `esc`
     pops exactly one. Below the stack sit **two sidebar tabs** —
     by lang and by type, switched by the tabs in the panel's top border
     or plain `←/→` (the Alt chords navigate inside the list) — each
@@ -128,7 +129,7 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     whole scope, aliased short names for
     languages and kinds outgrowing their columns), the two-item run menu
     and the sidebar row menus (`Alt+Enter`) — the run menu the one
-    dialog that dims its page — and the replay /
+    dialog that dims its page — and the run-info /
     plain-text viewers, each filling the whole headline-to-navbar
     region while open
     (`doc/stats-tab.md`) — and is the only tab
@@ -251,15 +252,15 @@ moves the row, `Alt+→` descends the tab's own language ▸ kind ▸ text
 opens the view —, `Alt+Enter` menus the highlighted row (open · view
 text · view slice), `Alt+←` steps one place back and at the root steps
 *out* to the single `all runs` entry, `↑/↓` runs · `enter` menus a run
-— Go to Text · Replay —; the selection hotkeys act without a menu
-(round 12): `v` reads the selected sidebar text or slice, `w` replays
-the selected run, `t` and `s` jump to its text · its slice row; the
+— Go to Text · Run info —; the selection hotkeys act without a menu
+(round 12): `v` reads the selected sidebar text or slice, `w` opens the
+selected run's info page, `t` and `s` jump to its text · its slice row; the
 footer shows only the hotkeys the current selection answers to;
 `o`/`O` cycles the row order — runs · name · recent (round 14, run
 count first by default), the current one named on the sidebar's bottom
 border; the navigation bar carries `Statistics` and the descended
 facets only — no tab names;
-`space` play/pause, `-`/`+` speed in a replay; clicks and the wheel
+`space` play/pause, `-`/`+` speed on the run-info page; clicks and the wheel
 work here only · `esc` pops one layer, at the root steps out to
 `all runs`, then `esc` is back to typing) ·
 `?` help · `enter`/`esc` back to typing · `q` quit. The help tab is the app's

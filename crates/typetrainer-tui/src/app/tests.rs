@@ -2864,11 +2864,11 @@ fn the_location_line_names_the_place_in_the_menu_tree() {
     app.stats_type = ChainNav::default();
     press(&mut app, KeyCode::Enter); // the run menu
     assert_eq!(app.location(), ["Statistics", "English"]);
-    press(&mut app, KeyCode::Down); // to "Replay"
+    press(&mut app, KeyCode::Down); // to "Run info"
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.location(),
-        ["Statistics", "English", "Replay"],
+        ["Statistics", "English", "Run info"],
         "the replay appends its word"
     );
 }
@@ -2924,7 +2924,7 @@ fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
         matches!(app.top_layer(), Some(Layer::Menu { .. })),
         "stats reappears at the menu the jump came from"
     );
-    // Item 1: Replay, pushed above the list it came from.
+    // Item 1: Run info, pushed above the list it came from.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert!(
@@ -2933,7 +2933,7 @@ fn the_run_menu_replays_and_go_to_text_crosses_to_texts() {
     );
     assert_eq!(
         app.location().last().map(String::as_str),
-        Some("Replay"),
+        Some("Run info"),
         "the navbar's place line names the replay"
     );
     press(&mut app, KeyCode::Esc);
@@ -3983,8 +3983,8 @@ fn the_strip_stacks_what_each_tab_holds() {
         "the menu floats without a step of its own"
     );
     press(&mut stats, KeyCode::Down);
-    press(&mut stats, KeyCode::Enter); // the menu's second item: Replay
-    assert_eq!(stats.escape_strip(), ["Replay"]);
+    press(&mut stats, KeyCode::Enter); // the menu's second item: Run info
+    assert_eq!(stats.escape_strip(), ["Run info"]);
 }
 
 // — improved-ui M1: the persisted slice map, and the `s` crosslinks —
@@ -4172,4 +4172,69 @@ fn the_results_screen_s_scopes_stats_to_the_typed_text() {
     assert_eq!(app.screen, Screen::Stats);
     assert_eq!(app.sidebar_tab, SidebarTab::Type);
     assert_eq!(scope_of(&app), "t", "the typed text is the scope");
+}
+
+// — improved-ui M2: the recorded run's speed trace —
+
+#[test]
+fn run_wpm_series_reads_the_record_log_like_the_practice_chart() {
+    // An empty log or a zero duration charts nothing (a legacy line
+    // must not invent dots).
+    assert!(run_wpm_series(&[], 5.0).is_empty(), "no keys, no trace");
+    assert!(
+        run_wpm_series(&[KeyRecord::correct(1.0, 0)], 0.0).is_empty(),
+        "no clock, no trace"
+    );
+
+    // Steady typing: a keystroke every 0.1 s for 6 s. The 5 s window
+    // holds 50 correct strokes at the plateau — the practice chart's
+    // reading — so the trace runs the run's length at 120 wpm.
+    let keys: Vec<KeyRecord> = (0..60usize)
+        .map(|i| KeyRecord::correct(i as f64 * 0.1, i))
+        .collect();
+    let series = run_wpm_series(&keys, 6.0);
+    assert_eq!(
+        series.len(),
+        120,
+        "one sample per step, the practice chart's clamp"
+    );
+    assert!(
+        series
+            .first()
+            .is_some_and(|(t, _)| (*t - 0.05).abs() < 1e-9),
+        "first bucket is one step in"
+    );
+    assert!(
+        series
+            .last()
+            .is_some_and(|(t, _)| *t <= 6.0 + 1e-9 && *t > 5.9),
+        "the trace spans the run"
+    );
+    assert!(
+        series
+            .last()
+            .is_some_and(|(_, w)| (*w - 120.0).abs() < 0.01),
+        "50 correct in 5 s is 120 wpm"
+    );
+    assert!(
+        series.windows(2).all(|p| p[0].0 < p[1].0),
+        "times only walk forward"
+    );
+
+    // A miss is not a correct keystroke: half the strokes wrong halves
+    // the trace's plateau.
+    let mixed: Vec<KeyRecord> = (0..60usize)
+        .map(|i| {
+            if i % 2 == 0 {
+                KeyRecord::correct(i as f64 * 0.1, i)
+            } else {
+                KeyRecord::wrong(i as f64 * 0.1, i, 'x')
+            }
+        })
+        .collect();
+    let half = run_wpm_series(&mixed, 6.0);
+    assert!(
+        half.last().is_some_and(|(_, w)| (*w - 60.0).abs() < 1.0),
+        "misses leave the trace"
+    );
 }

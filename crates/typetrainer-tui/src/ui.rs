@@ -34,7 +34,7 @@ use typetrainer_stats::series::{self, DEFAULT_SPAN, Order};
 
 use crate::app::{
     App, ConfigPage, Draft, FiltersCol, Hit, Layer, MenuTarget, Overlay, Played, Replay, Screen,
-    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, source_label,
+    SelectorRow, SetCol, SidebarTab, SliceMap, TextsRow, YEAR_SECS, run_wpm_series, source_label,
 };
 use crate::ui::short::{kind_name, lang_name, short_kind, short_lang};
 use crate::ui::theme::Theme;
@@ -261,7 +261,7 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
                 _ => {}
             }
             if !app.stats_runs().is_empty() {
-                hint("w", "replay");
+                hint("w", "run info");
                 hint("t", "to text");
                 hint("s", "to slice");
             }
@@ -1362,7 +1362,8 @@ fn miss_panel(app: &App) -> Paragraph<'static> {
 /// The Stats tab (`Tab` to it, or `s` on a Texts row): a location bar over
 /// the drill-down — every number and list follows the scope (the deepest tree
 /// layer, or the root's language), the top stack layer decides what the
-/// body shows: the lists, the run menu, the replay or a plain text view.
+/// body shows: the lists, the run menu, a run's info page or a plain text
+/// view.
 /// Every number is computed from the stored log as it is drawn
 /// ([`App::stats_runs`]), so a finished run shows up here on the next frame
 /// with no snapshot to invalidate.
@@ -1382,7 +1383,7 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     match app.top_layer() {
         Some(Layer::Replay(replay)) => {
             frame.render_widget(Clear, view);
-            draw_replay(frame, app, replay, view);
+            draw_run_info(frame, app, replay, view);
         }
         Some(Layer::Viewer {
             text_id,
@@ -1951,10 +1952,12 @@ fn runs_panel(app: &App, height: u16, width: u16) -> Paragraph<'static> {
     )
 }
 
-/// The replay viewer: the practiced slice with the keystrokes unrolled over
-/// it, the clock and the rate in the border. A slice longer than the panel
-/// scrolls with the cursor; a run whose text left the corpus says which.
-fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
+/// The run-info page (plan `improved-ui` M2): the practiced slice on the
+/// left with the keystrokes unrolled over it, the run's own speed chart
+/// top-right and its summary bottom-right, the clock and the rate in the
+/// border. A slice longer than the panel scrolls with the cursor; a run
+/// whose text left the corpus says which.
+fn draw_run_info(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let th = &app.theme;
     let rate = if replay.speed % 1.0 == 0.0 {
         format!("{:.0}", replay.speed)
@@ -1962,7 +1965,7 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         format!("{:.1}", replay.speed)
     };
     let title = Line::from(vec![
-        Span::raw(" replay · "),
+        Span::raw(" run info · "),
         Span::styled(app.text_title(&replay.text_id), th.muted()),
         // Where the run came from, so the own-page view (round 4) says
         // more than its title once the stats page is gone behind it.
@@ -1991,9 +1994,14 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
         frame.render_widget(note.block(panel(app).title(title)), area);
         return;
     };
-    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    // Text left, chart and summary right (plan `improved-ui` M2); a
+    // terminal too narrow to hold both keeps the text whole — the side
+    // column is what steps aside, every panel guarding its own floor.
+    let [text_area, side] =
+        Layout::horizontal([Constraint::Percentage(58), Constraint::Min(30)]).areas(area);
+    let width = usize::from(text_area.width.saturating_sub(2)).max(1);
     let (lines, cursor_row) = replay_lines(text, &replay.played(), replay.cursor(), width, th);
-    let visible = usize::from(area.height.saturating_sub(2)).max(1);
+    let visible = usize::from(text_area.height.saturating_sub(2)).max(1);
     let first = cursor_row.map_or(0, |row| {
         row.saturating_sub(visible / 2)
             .min(lines.len().saturating_sub(visible))
@@ -2001,7 +2009,106 @@ fn draw_replay(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
     let body = Paragraph::new(lines)
         .scroll((u16::try_from(first).unwrap_or(0), 0))
         .block(panel(app).title(title));
-    frame.render_widget(body, area);
+    frame.render_widget(body, text_area);
+    if side.width < 20 {
+        return;
+    }
+    let [chart_area, summary_area] =
+        Layout::vertical([Constraint::Percentage(60), Constraint::Length(7)]).areas(side);
+    draw_run_chart(frame, app, replay, chart_area);
+    frame.render_widget(summary_panel(app, replay), summary_area);
+}
+
+/// The run's speed chart: its recorded keystrokes through the practice
+/// chart's 5 s sliding average, the whole trace quiet and the **played
+/// stretch in the accent hue with a dot at the cursor** — the chart
+/// animates with the replay (plan `improved-ui` M2). A run recorded
+/// before keystrokes were kept says so instead of charting nothing.
+fn draw_run_chart(frame: &mut Frame, app: &App, replay: &Replay, area: Rect) {
+    let th = &app.theme;
+    let dur = replay.duration().max(replay.attempt.dur_s);
+    let points = run_wpm_series(&replay.attempt.keys, dur);
+    if points.is_empty() {
+        let note = Paragraph::new(Line::from(Span::styled(
+            " this run left no keystrokes — there is no speed to chart",
+            th.muted(),
+        )))
+        .wrap(Wrap { trim: false });
+        frame.render_widget(note.block(panel(app).title(" speed ")), area);
+        return;
+    }
+    let now = replay.at();
+    // The played stretch: every sample at or before the clock, plus the
+    // cursor point itself — the hands' own spot on the trace.
+    let played: Vec<(f64, f64)> = points
+        .iter()
+        .take_while(|&&(t, _)| t <= now)
+        .copied()
+        .collect();
+    let mut cursor = played.clone();
+    if let (true, Some(&(_, w))) = (now > 0.0, played.last()) {
+        cursor.push((now, w));
+    }
+    let y_max = (points.iter().map(|&(_, w)| w).fold(0.0, f64::max) * 1.1).max(10.0);
+    let dim = th.muted();
+    let datasets = vec![
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(th.chart_speed())
+            .data(&points),
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(th.chart_avg())
+            .data(&played),
+        // `Scatter` draws each point on its own: one point, one dot
+        // marking where the replay stands.
+        Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Scatter)
+            .style(th.chart_avg().add_modifier(Modifier::BOLD))
+            .data(&cursor),
+    ];
+    let chart = Chart::new(datasets)
+        .block(Block::default().title(Line::from(vec![
+            Span::raw(" speed "),
+            Span::styled(format!("· net {:.0} wpm ", replay.attempt.wpm), dim),
+        ])))
+        .x_axis(
+            Axis::default()
+                .style(dim)
+                .bounds([0.0, dur.max(0.1)])
+                .labels(vec![Span::raw("0"), Span::raw(format!("{dur:.0}s"))]),
+        )
+        .y_axis(Axis::default().style(dim).bounds([0.0, y_max]).labels(vec![
+            Span::raw(format!("{:>4.0}", 0.0)),
+            Span::raw(format!("{:>4.0}", y_max / 2.0)),
+            Span::raw(format!("{y_max:>4.0}")),
+        ]));
+    frame.render_widget(chart, area);
+}
+
+/// The summary panel (plan `improved-ui` M2): the run told in five
+/// numbers — words, chars, time to finish, incorrect keystrokes and
+/// accuracy — all read off the stored attempt.
+fn summary_panel(app: &App, replay: &Replay) -> Paragraph<'static> {
+    let th = &app.theme;
+    let row = |label: &str, value: String| {
+        Line::from(vec![
+            Span::styled(format!("  {label:<10}"), th.muted()),
+            Span::styled(value, th.value()),
+        ])
+    };
+    let attempt = &replay.attempt;
+    Paragraph::new(vec![
+        row("words", replay.words().to_string()),
+        row("chars", attempt.len.to_string()),
+        row("time", format!("{:.1} s", attempt.dur_s)),
+        row("incorrect", replay.incorrect().to_string()),
+        row("accuracy", format!("{:.1}%", attempt.acc * 100.0)),
+    ])
+    .block(panel(app).title(" run "))
 }
 
 /// The replayed slice wrapped at `width`, every character wearing what the

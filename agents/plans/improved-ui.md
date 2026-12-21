@@ -16,7 +16,7 @@ range; and a race mode that types against a saved run.
 | # | Milestone | Status |
 | --- | --- | --- |
 | M1 | Hotkey moves: `v` takes over the slice-map cycle and **persists** it (all screens, across runs); `s` on Texts jumps to Stats by-type at the deepest matching chain level; the results screen gains `t` (text's first slice on Texts) and `s` (Stats by that text) | done |
-| M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | planned |
+| M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | done |
 | M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | planned |
 | M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | planned |
 
@@ -93,12 +93,24 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   summary bottom-right — words · chars · time to finish · incorrect words
   · accuracy, all computed from the `Attempt` (incorrect = failed
   keystrokes in the keylog).
+  *Implemented as*: `Replay` gained `attempt: Attempt` plus `words()`
+  (slice word count, `len/5` fallback for a vanished text) and
+  `incorrect()` (miss keystrokes); text side is `Percentage(58)`, the
+  side column `Min(30)` split `Percentage(60)` chart over `Length(7)`
+  summary; a terminal narrower than 20 columns for the side column
+  keeps the text alone (every panel guards its own floor).
 - Graph: a braille WPM chart over the attempt's own keylog — new pure
   `run_wpm_series(keys, dur_s)` (5 s sliding average, same reading as the
   practice chart). While replaying, the played stretch is drawn in the
   accent colour and a marker dot sits at `(t, wpm(t))` — the "different
   coloured dots" the owner asked for; paused/parked states read from the
   static series.
+  *Implemented as*: `run_wpm_series` returns `(t, wpm)` points (the step
+  clamp is the practice chart's: `dur/200` within 0.05–0.25 s); the chart
+  is three datasets over the one axis pair — whole trace `Line` in
+  `chart_speed`, played prefix `Line` in `chart_avg`, cursor dot
+  `GraphType::Scatter` bold `chart_avg`. An empty keylog (a legacy line)
+  says "no keystrokes — no speed to chart" and the summary still reads.
 - Replay animation: `space` play/pause (restart at end, as today) paints
   the left text via `Replay::played()`; `+`/`-` speed, `End` finished,
   `esc` pops — the current key set survives intact.
@@ -154,9 +166,11 @@ commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
   results `t`/`s` (tests: chain level per row kind, the refusal for an
   untyped row, links from the results screen); manual lines re-aimed,
   PNGs re-rendered.
-- [ ] M2: `run_wpm_series` unit tests; run-info render tests
-  (TestBackend: summary lines, graph panel, `▸`/colour states); replay
-  animation test; rename menu item, manual, `w`/menu PNGs.
+- [x] M2: `run_wpm_series` unit tests; run-info render tests (TestBackend:
+  title/summary/time/accuracy, the reversed-block cursor, the accent
+  stretch appearing with the clock; the no-keystrokes chart note); the
+  empty-log guards; menu item, escape strip, footer and docs re-aimed;
+  `13-replay.png` → `13-runinfo.png`, menu + page PNGs reviewed.
 - [ ] M3: `RangePick` key walk tests (start/end clamps, enter starts the
   right span, slice row immediate start); `RunOrigin` quick-menu
   visibility (`b` in, `n`/`p` out); return-to-sender on `b` and enter;

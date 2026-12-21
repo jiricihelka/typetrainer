@@ -5,7 +5,7 @@ use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
-use typetrainer_core::engine::Session;
+use typetrainer_core::engine::{KeyStamp, Session, sliding_wpm};
 use typetrainer_core::select::{
     Filter, Profile, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
@@ -283,7 +283,8 @@ pub enum Layer {
         /// The highlighted item into [`MenuTarget::items`].
         item: usize,
     },
-    /// The keystroke replay (a leaf view; the stack keeps what opened it).
+    /// The run-info page (a leaf view; the stack keeps what opened it) —
+    /// the replay animated over the run's text, chart and summary.
     Replay(Replay),
     /// The text shown plainly — all of it, or with the run's slice
     /// highlighted (the row menu's *View Text* / *View Slice*, or `o`
@@ -407,8 +408,9 @@ impl SliceMap {
 }
 
 /// The run menu's actions (round 10, owner: "The row interaction menu
-/// should have just options - Go to Text and Replay").
-pub const RUN_MENU_ITEMS: [&str; 2] = ["Go to Text", "Replay"];
+/// should have just options - Go to Text and Replay"); the second item
+/// opens the run-info page of plan `improved-ui` M2.
+pub const RUN_MENU_ITEMS: [&str; 2] = ["Go to Text", "Run info"];
 
 /// What a [`Layer::Menu`] popup is about, and which actions it offers
 /// (round 10, owner: the sidebar rows get an interaction menu on
@@ -483,10 +485,12 @@ pub enum Played {
 /// 1× is why the fast end exists; learning the rhythm wants the slow end.
 pub const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 
-/// A finished run, played back. The recorded keystrokes unroll against a
-/// clock the event loop feeds — `Session` is not involved, nothing is
-/// typed, and a replay is never recorded (owner: re-typing is a later,
-/// separate feature).
+/// A finished run, played back on its **run-info page** (plan
+/// `improved-ui` M2): the practiced text on the left with the keystrokes
+/// unrolling over it, the run's speed chart and summary on the right.
+/// The recorded keystrokes ride a clock the event loop feeds — `Session`
+/// is not involved, nothing is typed, and a replay is never recorded
+/// (owner: re-typing is a later, separate feature).
 #[derive(Debug, Clone)]
 pub struct Replay {
     /// The corpus id it was typed in, named on the panel even when the
@@ -495,6 +499,10 @@ pub struct Replay {
     /// The practiced slice, resolved from the corpus. `None` = that text is
     /// no longer installed, which the viewer says instead of crashing.
     pub text: Option<String>,
+    /// The stored run: the page's summary (words, chars, time, incorrect,
+    /// accuracy, net wpm) and the speed chart both read it (plan
+    /// `improved-ui` M2).
+    pub attempt: Attempt,
     /// Playback rate: 1.0 is the speed the run was typed at.
     pub speed: f64,
     /// Whether the clock advances on each frame.
@@ -515,6 +523,7 @@ impl Replay {
     pub fn new(attempt: &Attempt, text: Option<String>) -> Self {
         Self {
             text_id: attempt.text_id.clone(),
+            attempt: attempt.clone(),
             text,
             speed: 1.0,
             playing: true,
@@ -610,6 +619,57 @@ impl Replay {
             .find(|key| key.at > self.t)
             .and_then(|key| key.pos.checked_sub(self.start))
     }
+
+    /// The summary's word count: the words of the practiced slice; a text
+    /// that left the corpus falls back to the WPM reading (five chars a
+    /// word, plan `improved-ui` M2).
+    #[must_use]
+    pub fn words(&self) -> usize {
+        match &self.text {
+            Some(text) => text.split_whitespace().count(),
+            None => self.attempt.len.div_ceil(5),
+        }
+    }
+
+    /// The summary's incorrect count: the keystrokes the recording marks
+    /// as misses (plan `improved-ui` M2).
+    #[must_use]
+    pub fn incorrect(&self) -> usize {
+        self.keys.iter().filter(|key| !key.ok).count()
+    }
+}
+
+/// The recorded run's speed trace as `(t, wpm)` points — the same reading
+/// as the practice chart ([`sliding_wpm`]'s 5 s sliding average of the
+/// correct keystrokes, sampled like [`Session::speed_series`]), asked of
+/// a stored keylog instead of a live session (plan `improved-ui` M2).
+/// `dur_s` is the run's length; an empty log or a zero duration — a line
+/// from before keystrokes were kept — has no trace and no points.
+#[must_use]
+pub fn run_wpm_series(keys: &[KeyRecord], dur_s: f64) -> Vec<(f64, f64)> {
+    if keys.is_empty() || dur_s <= 0.0 {
+        return Vec::new();
+    }
+    // The practice chart's own sampling: about 200 buckets, never finer
+    // than 0.05 s nor coarser than 0.25 s.
+    let step = (dur_s / 200.0).clamp(0.05, 0.25);
+    let stamps: Vec<KeyStamp> = keys
+        .iter()
+        .map(|key| KeyStamp {
+            at_secs: key.at,
+            pos: key.pos,
+            correct: key.ok,
+            typed: key.typed,
+        })
+        .collect();
+    let mut t = 0.0;
+    sliding_wpm(&stamps, 5.0, step, dur_s)
+        .into_iter()
+        .map(|wpm| {
+            t += step;
+            (t.min(dur_s), wpm)
+        })
+        .collect()
 }
 
 /// The chip universe of the Recommender page's filter rows, as
@@ -1680,7 +1740,7 @@ impl App {
                 // The leaf views float above the page; the run menu is
                 // not a place, so it never enters the strip.
                 match self.nav.last() {
-                    Some(Layer::Replay(_)) => out.push("Replay".to_owned()),
+                    Some(Layer::Replay(_)) => out.push("Run info".to_owned()),
                     Some(Layer::Viewer { .. }) => out.push("Text".to_owned()),
                     _ => {}
                 }
@@ -1760,7 +1820,7 @@ impl App {
             parts.extend(named);
         }
         match self.nav.last() {
-            Some(Layer::Replay(_)) => parts.push("Replay".to_owned()),
+            Some(Layer::Replay(_)) => parts.push("Run info".to_owned()),
             Some(Layer::Viewer { .. }) => parts.push("Text".to_owned()),
             _ => {}
         }
@@ -1930,7 +1990,7 @@ impl App {
     }
 
     /// `Enter` on a highlighted run, or a click on its row: open its
-    /// actions popup — *Go to Text* and *Replay* (round 10, owner).
+    /// actions popup — *Go to Text* and *Run info* (round 10, owner).
     fn open_run_menu(&mut self) {
         let runs = self.stats_runs();
         let Some(attempt) = runs
@@ -2297,7 +2357,7 @@ impl App {
         }
     }
 
-    /// `w`: replay the selected run, the menu's *Replay* without the
+    /// `w`: the selected run's info page, the menu's *Run info* without the
     /// menu.
     fn replay_selected_run(&mut self) {
         let Some(attempt) = self.selected_run() else {

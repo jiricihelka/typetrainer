@@ -1,4 +1,4 @@
-# The stats tab — EWPM, the year, the sidebar tabs, and run replays
+# The stats tab — EWPM, the year, the sidebar tabs, and the run-info page
 
 `Tab` walks to it; `s` jumps here scoped to a row — the highlighted row
 on the Texts tab, the practiced text on a finished run's end screen
@@ -177,7 +177,7 @@ the popup itself stays at full brightness against it:
 - **Go to Text** — no view: the sidebar of the tab in view fills its
   chain from the run's text id and highlights that text's own row, so
   the chart, the list and the location all land on it.
-- **Replay** — see below; `esc` from the replay returns to the menu.
+- **Run info** — see below; `esc` from the page returns to the menu.
 
 `Alt+Enter` opens the *menu of the highlighted sidebar row* instead:
 **Open** for a kind or language row; **View Text** and **Open** for a
@@ -206,7 +206,7 @@ optional:
 - `v` — the plain reader for the **selected sidebar row**: the whole
   text or the slice, whatever the row is; a facet row or `all runs`
   answers with nothing.
-- `w` — replay the **selected run**.
+- `w` — the **selected run**'s info page.
 - `t` — jump to the selected run's text (the menu's *Go to Text*).
 - `s` — jump to the selected run's slice: its page opens with the run's
   slice row selected; `v` reads it.
@@ -218,23 +218,31 @@ line: `enter — menu · alt — sidebar`. The old `o` (open row) is gone —
 `Alt+→` and these hotkeys carry its jobs; round 14 gave `o` a new one,
 cycling the row order ([Row order](#row-order)).
 
-## Replaying a run
+## The run-info page
 
-The practiced slice appears with the keystrokes unrolling over it in the
-recorded timing — green hits, the pressed glyph at each miss (a `×`
-block where a wrong *space* was), the cursor marching through exactly as
-your hands did.
+The run opens as a page of its own (plan `improved-ui` M2): the practiced
+slice on the left with the keystrokes unrolling over it in the recorded
+timing — green hits, the pressed glyph at each miss (a `×` block where a
+wrong *space* was), the cursor marching through exactly as your hands
+did. On the right, its **speed chart** — the recorded keystrokes through
+the practice chart's own 5-second average, the whole trace quiet, the
+**played stretch lit in the accent hue with a dot at the clock** so the
+graph animates with the text — and under it the run **told in five
+numbers**: words, chars, time, incorrect keystrokes and accuracy. A run
+recorded before keystrokes were kept charts no trace but still keeps
+its summary; a text that left the corpus says which.
 
 - `space` plays or pauses; at the end it restarts.
 - `-` / `+` step the rate: `0.5× · 1× · 2× · 4× · 8×`.
 - `end` jumps to the finished run; `esc` closes back onto the menu.
 
-A replay is *playback of what was recorded* — nothing is typed and
+Watching a run is *playback of what was recorded* — nothing is typed and
 nothing is recorded while you watch. Re-typing a stored run (typing
 along, with `Shift` marking the slice to practice) is a later, separate
 feature and deliberately not part of this one.
 
-Replay and text views are **their own pages**: they fill the whole
+The run-info page and the text views are **their own pages**: they fill
+the whole
 empty part of the screen, headline included, the stats page is not
 drawn behind them, and only the navigation bar at the bottom stays lit
 and clickable the whole time.
