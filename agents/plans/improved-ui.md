@@ -18,7 +18,7 @@ range; and a race mode that types against a saved run.
 | M1 | Hotkey moves: `v` takes over the slice-map cycle and **persists** it (all screens, across runs); `s` on Texts jumps to Stats by-type at the deepest matching chain level; the results screen gains `t` (text's first slice on Texts) and `s` (Stats by that text) | done |
 | M2 | Run-info page replaces the replay view: text left, WPM graph top-right, run summary (words, chars, time, incorrect, accuracy) bottom-right; `space` animates the replay — text colours in, graph marks the current position; `+`/`-`/End/esc survive | done |
 | M3 | Pick-to-practice: `r` on a text opens the continuous range picker (vertical node list, `↑↓` start · `Shift+↑↓` end, enter starts); `r` on a slice starts it at once; quick menu gains `b` (back to Texts) and loses `n`/`p` for pick/race runs; enter-after-graph ≡ `b` for those runs | done |
-| M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | planned |
+| M4 | Race mode: `r` on a Stats run races it — untyped-but-recorded text yellow, typed-ahead text bold darker green, recorded cursor (yellow) when >3 chars away; the finish saves a standard run | done |
 
 ## Context
 
@@ -163,6 +163,17 @@ None. Everything hand-rolls on the existing engine/chart/theme machinery.
   race trial's heading reads `Race · <title>` and the finish saves a
   standard attempt (no schema change). `b`/enter-after-graph returns to
   Stats, where the new run heads the list.
+- *Implemented as*: `ghost_pos(keys, at_s) -> Option<usize>` walks the
+  log for the first stroke recorded **after** `at_s` — the replay
+  cursor's rule, misses included; `None` once the log has played out,
+  and then the TUI pins the ghost to the slice end. The origin is
+  `RunOrigin::Race(Attempt)` (`PartialEq` only — attempts hold floats).
+  `race_selected_run` clamps the stored `(start, len)` to the text as it
+  stands, forces `TrialMode::Whole`, and refuses a text no longer in the
+  corpus with a footer note. The renderer's `race_style` ranks: live
+  cursor > far recorded cursor (yellow block) > lead (bold darker green)
+  > gap (yellow) > plain typed styles; a nearby recorded cursor merges
+  with the hands. The inks are theme tokens `race_ahead`/`race_ghost`.
 
 ## Steps
 
@@ -184,7 +195,7 @@ commit, with the tapes/PNG pass and doc + help-manual re-aiming in it.
   right span, slice row immediate start); `RunOrigin` quick-menu
   visibility (`b` in, `n`/`p` out); return-to-sender on `b` and enter;
   tests + tape for the picker.
-- [ ] M4: `ghost_pos` unit tests; race render tests with a fixture
+- [x] M4: `ghost_pos` unit tests; race render tests with a fixture
   attempt (ahead/behind/cursor); race start from Stats, finish saves an
   ordinary attempt; race PNGs.
 - [ ] Backlog + index updates; leave the branch for owner review.

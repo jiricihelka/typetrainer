@@ -935,23 +935,10 @@ impl App {
         if hi <= lo {
             return;
         }
-        let words = entry
-            .text
-            .chars()
-            .skip(lo)
-            .take(hi - lo)
-            .fold((0_usize, false), |(n, inside), c| {
-                if c.is_whitespace() {
-                    (n, false)
-                } else {
-                    (n + usize::from(!inside), true)
-                }
-            })
-            .0;
         let slice = trial::Slice {
             start: lo,
             len: hi - lo,
-            words,
+            words: span_words(&entry.text, lo, hi),
         };
         self.trial = trial::build_slice(entry, self.mode, slice);
         self.why = None;
@@ -1001,6 +988,24 @@ fn walk_nodes(list: &[SliceNode], text: &str, rows: &mut Vec<(TextsRow, usize)>)
         ));
         walk_nodes(&node.subs, text, rows);
     }
+}
+
+/// Words inside chars `lo..hi` of `text` — a whitespace-transition scan
+/// shared by the range picker's runs and the race's (`improved-ui`
+/// M3/M4), so a hand-picked span and a raced slice count alike.
+#[must_use]
+pub(crate) fn span_words(text: &str, lo: usize, hi: usize) -> usize {
+    text.chars()
+        .skip(lo)
+        .take(hi - lo)
+        .fold((0_usize, false), |(n, inside), c| {
+            if c.is_whitespace() {
+                (n, false)
+            } else {
+                (n + usize::from(!inside), true)
+            }
+        })
+        .0
 }
 
 /// The words inside one node's char range — a whitespace-transition

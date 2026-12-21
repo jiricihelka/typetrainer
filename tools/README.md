@@ -50,6 +50,12 @@ the screenshots display, so `TypingSpeed` is not overhead to trim.
   (the quick menu over the run) and then `q` (plan `improved-config`).
 - Relative paths (`./target/debug/typetrainer`, `target/screenshots/x.png`)
   because the VHS PTY inherits the script's cwd.
+- **A race needs two tempos**: `21-race` records the ghost itself at
+  `Set TypingSpeed 320ms`, then races it at the tape's own 60 ms, so the
+  lead (bold green ahead, the yellow recording trailing) is visible in
+  one frame. `r` on the stats list starts the race at once; `b` from its
+  quick menu lands back on that list, which is where the closing `q`
+  waits.
 - **Judge the fallback too**: `09-ansi-fallback.tape` re-runs the session of
   `02-typing.tape` with `Env COLORTERM ""`, so the same frame exists at both
   colour depths. Read the pair together — a palette change is only reviewed

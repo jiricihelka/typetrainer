@@ -4438,3 +4438,130 @@ fn a_finished_pick_enters_back_to_where_it_started() {
     );
     assert!(matches!(app.run_origin, RunOrigin::Pick));
 }
+
+// — improved-ui M4: race a stored run —
+
+use typetrainer_stats::history::KeyRecord;
+
+/// One stored run of the fixture's `one` ("hello world", 11 chars) with
+/// `keys` as its log, on the Stats list at the default `all runs` scope.
+fn race_app(keys: Vec<KeyRecord>) -> App {
+    let mut app = app();
+    app.attempts
+        .push(stored_attempt("books/en/one", 2_000_000_000, 60.0, keys));
+    app.screen = Screen::Stats;
+    assert_eq!(app.stats_runs().len(), 1, "the list holds the run");
+    app
+}
+
+/// `r` on a run races it: the trial is the recorded slice cut whole,
+/// the origin carries the ghost, and its cursor walks the keylog — the
+/// session's clock holds at zero before the first stroke, so the ghost
+/// stands where the recording faces at t=0.
+#[test]
+fn r_on_a_run_races_it_whole_and_the_ghost_walks_its_log() {
+    let mut app = race_app(vec![
+        KeyRecord::correct(0.0, 0),
+        KeyRecord::correct(0.5, 3),
+        KeyRecord::correct(1.0, 7),
+    ]);
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.screen, Screen::Practice, "the race starts at once");
+    assert!(
+        matches!(app.run_origin, RunOrigin::Race(_)),
+        "the run remembers what it chases"
+    );
+    assert!(
+        matches!(app.mode, TrialMode::Whole),
+        "a race is a whole run, whoever typed a time trial"
+    );
+    assert_eq!(app.trial.text, "hello world");
+    assert_eq!(app.trial.start, 0);
+    assert_eq!(
+        app.race_ghost(),
+        Some(3),
+        "at rest the ghost faces the recording's second stroke"
+    );
+    press(&mut app, KeyCode::Char('x')); // starts the clock, misses
+    assert!(app.session.started(), "the race starts on the first stroke");
+}
+
+/// A played-out log leaves the ghost standing past the end — every
+/// char still pending reads as behind the recording.
+#[test]
+fn a_finished_recording_leaves_the_ghost_at_the_end() {
+    let mut app = race_app(vec![KeyRecord::correct(0.0, 0)]);
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(
+        app.race_ghost(),
+        Some(11),
+        "the log is over before the hands began"
+    );
+    let plain = crate::app::tests::app();
+    assert_eq!(plain.race_ghost(), None, "only a race has a ghost");
+}
+
+/// A run whose text left the corpus has nothing to race — the footer
+/// says so and the Stats tab keeps the floor.
+#[test]
+fn a_race_refuses_a_run_whose_text_left_the_corpus() {
+    let mut app = app();
+    app.attempts.push(stored_attempt(
+        "songs/en/gone",
+        2_000_000_000,
+        60.0,
+        Vec::new(),
+    ));
+    app.screen = Screen::Stats;
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.screen, Screen::Stats, "no run to type, no race");
+    assert!(
+        app.warning
+            .as_deref()
+            .is_some_and(|w| w.contains("not in the corpus")),
+        "the footer names the refusal: {:?}",
+        app.warning
+    );
+    assert!(matches!(app.run_origin, RunOrigin::Recommender));
+}
+
+/// A race quit mid-way records nothing and lands back on Stats; the
+/// walk keys stay refused there too.
+#[test]
+fn a_quitted_race_returns_to_stats_and_records_nothing() {
+    let mut app = race_app(vec![KeyRecord::correct(0.0, 0)]);
+    press(&mut app, KeyCode::Char('r'));
+    type_str(&mut app, "hel");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(app.trial.text, "hello world", "no walk over a race");
+    assert!(matches!(app.run_origin, RunOrigin::Race(_)));
+    press(&mut app, KeyCode::Char('b'));
+    assert_eq!(app.screen, Screen::Stats, "b returns to where it began");
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(app.attempts.len(), 1, "a quit race records nothing");
+    assert!(
+        !app.session.started(),
+        "the quit race starts over if revisited"
+    );
+}
+
+/// A raced run that finishes records an ordinary whole attempt, and
+/// its end-screen `enter` walks back to the stats list the race came
+/// from — where the new run now sits.
+#[test]
+fn a_finished_race_records_itself_and_enters_back_to_stats() {
+    use typetrainer_stats::history::ModeTag;
+    let mut app = race_app(vec![KeyRecord::correct(0.0, 0)]);
+    press(&mut app, KeyCode::Char('r'));
+    type_str(&mut app, "hello world");
+    assert!(app.session.is_finished(), "the raced slice types out whole");
+    let recorded = app.take_finished_attempt(3_000_000_000);
+    assert!(recorded.is_some(), "the race records an ordinary attempt");
+    let last = app.attempts.last().expect("the race recorded itself");
+    assert!(matches!(last.mode, ModeTag::Whole));
+    assert_eq!(last.text_id, "books/en/one");
+    assert_eq!(app.attempts.len(), 2, "the ghost run and its chase");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.screen, Screen::Stats, "enter walks back to the list");
+}

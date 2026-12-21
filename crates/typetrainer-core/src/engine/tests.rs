@@ -369,6 +369,23 @@ fn sliding_wpm_counts_only_correct_keys() {
     );
 }
 
+/// The race ghost (plan `improved-ui` M4) walks the log exactly as a
+/// replay's cursor does: it stands on the first stroke not yet played,
+/// misses included, and steps off the end once the log has played out.
+#[test]
+fn ghost_pos_stands_on_the_next_unplayed_stroke() {
+    let keys = [(0.0, 4), (0.5, 5), (1.5, 6)];
+    assert_eq!(ghost_pos(keys, -0.1), Some(4), "before the first");
+    assert_eq!(ghost_pos(keys, 0.0), Some(5), "a stroke at 0.0 is in");
+    assert_eq!(ghost_pos(keys, 1.49), Some(6), "the miss at 0.5 moved on");
+    assert_eq!(ghost_pos(keys, 1.5), None, "the log has played out");
+    assert_eq!(
+        ghost_pos(std::iter::empty::<(f64, usize)>(), 9.9),
+        None,
+        "no log, no ghost"
+    );
+}
+
 #[test]
 fn keylog_records_positions_and_mistakes_across_backspaces() {
     let mut s = Session::new("ab  cd"); // two-space gap: one seal keystroke

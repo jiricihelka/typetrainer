@@ -663,5 +663,31 @@ pub fn wpm_at(correct_chars: usize, secs: f64) -> f64 {
     }
 }
 
+/// Where a recording's cursor stands at `at_s` (plan `improved-ui` M4):
+/// the whole-text position of the **first keystroke logged after
+/// `at_s`** — the char the recording faces at that moment, exactly how
+/// a replay's cursor walks its keylog. Keystrokes are `(at_secs, pos)`
+/// pairs in logged order (the stats crate's `KeyRecord` and the
+/// engine's own `KeyStamp` both map into them). `None` once every
+/// logged keystroke has played: the recording sits past the end of its
+/// slice, a bound only the caller knows.
+///
+/// ```
+/// # use typetrainer_core::engine::ghost_pos;
+/// let keys = [(0.0, 0), (0.5, 1), (1.5, 2)];
+/// assert_eq!(ghost_pos(&keys, 0.2), Some(1)); // first stroke played
+/// assert_eq!(ghost_pos(&keys, -0.1), Some(0)); // before the first
+/// assert_eq!(ghost_pos(&keys, 9.9), None); // the log has played out
+/// ```
+#[must_use]
+pub fn ghost_pos(
+    keys: impl IntoIterator<Item = impl std::borrow::Borrow<(f64, usize)>>,
+    at_s: f64,
+) -> Option<usize> {
+    keys.into_iter()
+        .find(|k| k.borrow().0 > at_s)
+        .map(|k| k.borrow().1)
+}
+
 #[cfg(test)]
 mod tests;

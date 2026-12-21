@@ -624,10 +624,10 @@ fn help_tab_is_the_manual_and_opens_from_config() {
     app.on_key(KeyCode::Esc.into());
     app.on_key(KeyCode::Char('?').into());
     assert_eq!(app.screen, Screen::Help);
-    // 46 rows: the whole manual panel (42 content lines since the text
-    // sets page joined it, plan `improved-config`) plus the tab bar and
+    // 57 rows: the whole manual panel (53 content lines since the race
+    // colour note joined it, plan `improved-ui` M4) plus the tab bar and
     // footer must fit for the bottom lines to be on screen.
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 57)).join("\n");
     assert!(
         screen.contains("reversed block = cursor"),
         "legend explains the cursor:\n{screen}"
@@ -831,10 +831,10 @@ fn the_manual_reports_the_history_store() {
     // footer of every tab. (Height grew with the escape-strip section.)
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 57)).join("\n");
     assert!(screen.contains("history: 0 attempts"), "{screen}");
     app.warning = Some("history: 2 lines skipped".to_owned());
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 57)).join("\n");
     assert!(screen.contains("history: 2 lines skipped"), "{screen}");
 }
 
@@ -845,13 +845,13 @@ fn a_non_default_profile_names_itself_in_the_manual() {
     // store line left the config tab with plan `improved-config`.
     let mut app = app_fixture();
     app.screen = Screen::Help;
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 57)).join("\n");
     assert!(
         !screen.contains("attempts · profile"),
         "the default profile must not change the line: {screen}"
     );
     app.profile = "rust-drill".to_owned();
-    let screen = lines(&buffer(&app, 100, 56)).join("\n");
+    let screen = lines(&buffer(&app, 100, 57)).join("\n");
     assert!(
         screen.contains("history: 0 attempts · profile rust-drill ·"),
         "the manual must say which dataset the run touches: {screen}"
@@ -3430,5 +3430,101 @@ fn the_finished_pick_says_enter_goes_back() {
     assert!(
         screen.contains("[t] this text") && screen.contains("[s] its stats"),
         "the crosslinks stay:\n{screen}"
+    );
+}
+
+// — improved-ui M4: the race reading and its labels —
+
+/// The three race inks, asserted straight off the style rule (the
+/// screen's ghost comes off a real clock, so the renderer is tested at
+/// the seam the clock feeds).
+#[test]
+fn the_race_paints_the_lead_and_the_gap_and_the_ghost_cursor() {
+    // Ahead of the recording: text typed past the ghost darkens.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "abcde"); // hands at 5, all correct
+    let th = &app.theme;
+    assert_eq!(
+        race_style(&app.session, 4, 2, th).fg,
+        app.theme.race_ahead().fg,
+        "a char typed ahead of the recording wears the lead ink"
+    );
+    assert!(
+        race_style(&app.session, 4, 2, th)
+            .add_modifier
+            .contains(Modifier::BOLD),
+        "the lead is heavier than plain correct text"
+    );
+    assert_eq!(
+        race_style(&app.session, 0, 2, th).fg,
+        app.theme.ok().fg,
+        "text the recording also reached stays plain correct"
+    );
+
+    // Behind the recording: a gap it crossed but the hands did not.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "a"); // hands at 1, ghost at 5
+    assert_eq!(
+        race_style(&app.session, 3, 5, th).fg,
+        app.theme.race_ghost().fg,
+        "the recording reached this pending char — it reads as the gap"
+    );
+    assert_eq!(
+        race_style(&app.session, 7, 5, th).fg,
+        app.theme.faint().fg,
+        "ahead of the recording, untyped text is still just faint"
+    );
+
+    // The recorded cursor: a yellow block once it sits far from the live one.
+    let st = race_style(&app.session, 6, 6, th);
+    assert_eq!(
+        st.bg,
+        app.theme.race_cursor().bg,
+        "the far recorded cursor shows as a block of its own"
+    );
+    // Nearer than the threshold it merges with the hands — no block.
+    let mut app = app_on("abcdefghij");
+    type_all(&mut app, "abcd"); // hands at 4, ghost at 6 (2 away)
+    assert_ne!(
+        race_style(&app.session, 6, 6, &app.theme).bg,
+        app.theme.race_cursor().bg,
+        "a nearby recorded cursor is not drawn as a block"
+    );
+}
+
+/// A race says so in its headline, and its quick menu names the way
+/// back as the stats list, not the text.
+#[test]
+fn a_race_is_labelled_as_a_race_back_to_the_stats() {
+    use typetrainer_stats::history::KeyRecord;
+    let mut app = app_on("hello world");
+    app.attempts.push(crate::app::tests::stored_attempt(
+        "books/en/t",
+        2_000_000_000,
+        60.0,
+        vec![KeyRecord::correct(0.0, 0)],
+    ));
+    app.screen = Screen::Stats;
+    app.on_key(KeyCode::Char('r').into());
+    assert_eq!(app.screen, Screen::Practice);
+    let screen = render(&app);
+    assert!(
+        screen.contains("Race · t"),
+        "the headline wears the race: {screen}"
+    );
+
+    app.on_key(KeyCode::Esc.into());
+    let screen = render(&app);
+    assert!(
+        screen.contains("b back to the stats"),
+        "the menu names the list it returns to:\n{screen}"
+    );
+    assert!(
+        !screen.contains("n next text"),
+        "no walk over a race:\n{screen}"
+    );
+    assert!(
+        screen.contains("[b] back to the stats"),
+        "the footer agrees:\n{screen}"
     );
 }

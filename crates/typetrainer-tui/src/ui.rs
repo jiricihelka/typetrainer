@@ -266,8 +266,21 @@ fn stats_hints(app: &App, hint: &mut impl FnMut(&str, &str)) {
                 hint("w", "run info");
                 hint("t", "to text");
                 hint("s", "to slice");
+                hint("r", "race it");
             }
         }
+    }
+}
+
+/// Where `b` (and the enter-after-graph) leads off a run the user
+/// started by hand: back to the text's page for a pick, back to the
+/// Stats list for a race (plan `improved-ui` M3, M4) — the footer hint
+/// and the quick menu name the same destination.
+fn back_hint(app: &App) -> &'static str {
+    if matches!(app.run_origin, RunOrigin::Race(_)) {
+        "back to the stats"
+    } else {
+        "back to the text"
     }
 }
 
@@ -307,7 +320,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
                 hint("n", "next text");
                 hint("p", "back");
             } else {
-                hint("b", "back to the text");
+                hint("b", back_hint(app));
             }
             hint("m", "mode");
             hint("r", "restart");
@@ -317,7 +330,7 @@ fn footer(app: &App, area: Rect) -> Paragraph<'static> {
             if matches!(app.run_origin, RunOrigin::Recommender) {
                 hint("enter", "next text");
             } else {
-                hint("enter", "back to the text");
+                hint("enter", back_hint(app));
             }
             hint("t", "this text");
             hint("s", "its stats");
@@ -390,7 +403,10 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
     // (M1 finding 2 — a 30-row border around four lines is a void, not a
     // panel), and the word bar stays pinned to the bottom.
     let inner_w = usize::from(area.width.saturating_sub(2));
-    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme);
+    // The recording's cursor for a race (plan `improved-ui` M4), held
+    // still by the very pausing that holds the session clock.
+    let ghost = app.race_ghost();
+    let (lines, cursor_line) = wrapped_lines(&app.session, inner_w, &app.theme, ghost);
     // Heights decided arithmetically, never left to a shrinking `Layout`:
     // stats 3 + gauge 1 + word bar 3 are fixed and the panel takes what the
     // text needs. The gap below it is a flexible slot — it absorbs all slack
@@ -435,9 +451,16 @@ fn draw_practice(frame: &mut Frame, app: &App, area: Rect) {
 /// title otherwise — hand-made ranges stay nameless there and the
 /// practice header shows their raw span.
 fn trial_heading(app: &App) -> String {
-    match app.trial.slice_label.as_deref() {
+    let base = match app.trial.slice_label.as_deref() {
         Some(label) => format!("{} · {label}", app.trial.title),
         None => app.trial.title.clone(),
+    };
+    // A race says so (plan `improved-ui` M4): the headline, the quick
+    // menu and the results panel all wear it.
+    if matches!(app.run_origin, RunOrigin::Race(_)) {
+        format!("Race · {base}")
+    } else {
+        base
     }
 }
 
@@ -949,10 +972,10 @@ fn sets_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
 
 /// The help tab: the app's one manual (`?` from config, or `Tab` to it).
 fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // 54 rows: 52 content lines since the profile manager and the
-    // filters dropdown joined the manual (plan `improved-config` M10),
-    // plus the border. Smaller terminals get what fits.
-    frame.render_widget(help_panel(app), centered_rect(72, 54, area));
+    // 55 rows: 53 content lines since the race colour note joined the
+    // manual (plan `improved-ui` M4), plus the border. Smaller terminals
+    // get what fits.
+    frame.render_widget(help_panel(app), centered_rect(72, 55, area));
 }
 
 /// The Practice tab's `Esc` menu (plan `improved-config` M3): what the
@@ -975,9 +998,12 @@ fn quick_panel(app: &App) -> Paragraph<'static> {
     };
     let pool = gate_pool(app);
     // A picked run (plan `improved-ui` M3) answers `b` where the
-    // recommender's walk keeps `n`/`p`.
+    // recommender's walk keeps `n`/`p`; a raced one (M4) names the
+    // stats list it came from.
     let keys = if matches!(app.run_origin, RunOrigin::Recommender) {
         " n next text · p back · m mode · r restart"
+    } else if matches!(app.run_origin, RunOrigin::Race(_)) {
+        " b back to the stats · m mode · r restart"
     } else {
         " b back to the text · m mode · r restart"
     };
@@ -1243,9 +1269,32 @@ fn progress_bar(app: &App) -> Gauge<'static> {
 /// Style of one character: the cursor is the bold reversed block on the
 /// first untyped character; behind it [`typed_style`] per keystroke outcome,
 /// ahead of it the ink for text that is still ahead.
-fn char_style(session: &Session, abs: usize, th: &Theme) -> Style {
+fn char_style(session: &Session, abs: usize, th: &Theme, ghost: Option<usize>) -> Style {
     if abs == session.pos() && !session.is_finished() {
         Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    } else if let Some(g) = ghost {
+        race_style(session, abs, g, th)
+    } else {
+        typed_style(session, abs, th)
+    }
+}
+
+/// The race's per-char reading (plan `improved-ui` M4), where `g` is
+/// the char the recording faces right now (trial-relative): text the
+/// recording **reached but the hands have not** (`abs < g`, still
+/// pending) wears the ghost yellow — the gap to close; text **typed
+/// ahead of the recording** (`abs >= g`, hit) darkens and bolds — the
+/// lead. The recorded cursor itself shows as a yellow block at `g`
+/// whenever it sits more than three chars from the live one; nearer,
+/// it merges with the hands and the block would only be noise. The
+/// live cursor outranks all of it.
+fn race_style(session: &Session, abs: usize, g: usize, th: &Theme) -> Style {
+    if abs == g && session.pos().abs_diff(g) > 3 {
+        th.race_cursor()
+    } else if session.typed_at(abs) == Some(Typed::Correct) && abs >= g {
+        th.race_ahead()
+    } else if session.typed_at(abs).is_none() && abs < g {
+        th.race_ghost()
     } else {
         typed_style(session, abs, th)
     }
@@ -1283,7 +1332,12 @@ fn typed_style(session: &Session, abs: usize, th: &Theme) -> Style {
 /// wrapped line holds the cursor. A line that overflows breaks after its
 /// last space (the tail moves whole to the next line, the space stays at
 /// the old line's end); a word longer than the line breaks mid-word.
-fn wrapped_lines(session: &Session, width: usize, th: &Theme) -> (Vec<Line<'static>>, usize) {
+fn wrapped_lines(
+    session: &Session,
+    width: usize,
+    th: &Theme,
+    ghost: Option<usize>,
+) -> (Vec<Line<'static>>, usize) {
     let width = width.max(1);
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
     let mut cursor_line = 0usize;
@@ -1319,7 +1373,7 @@ fn wrapped_lines(session: &Session, width: usize, th: &Theme) -> (Vec<Line<'stat
         let span = if wrong_gap && abs != pos {
             Span::styled(WRONG_GAP_MARK, th.wrong_block())
         } else {
-            Span::styled(c.to_string(), char_style(session, abs, th))
+            Span::styled(c.to_string(), char_style(session, abs, th, ghost))
         };
         rows.last_mut().expect("one open row").push(span);
     }
@@ -3518,6 +3572,7 @@ fn help_panel(app: &App) -> Paragraph<'static> {
     let mut lines = vec![
         head("reading the screen"),
         note("green correct · red wrong · reversed block = cursor"),
+        note("race (stats `r`): yellow where the recording leads, bold green where you do"),
         note("a wrong space shows as a solid block — it is a mistake too"),
         note("free editing: wrong keys stay until you delete them"),
         note("finish: a run ends only when nothing is wrong"),

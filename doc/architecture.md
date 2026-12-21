@@ -97,7 +97,10 @@ is ever served uncut. See `text-corpus` and `recommendation-config`.
     word-wraps the text with the correct / mistake ink per character (a wrong
     key shows the expected char, a wrong *space* a filled `×` block — a
     coloured space would be invisible); the cursor is a bold reversed block on
-    the first untyped character; a bottom word bar echoes the current word
+    the first untyped character; a race against a stored run reads its own
+    inks — yellow where the recording leads, bold darker green where the
+    hands do, a yellow block for the recorded cursor (plan `improved-ui` M4);
+    a bottom word bar echoes the current word
     being typed, a wrong keystroke staying in the mistake ink (or the block)
     until it is deleted; the end screen is a results view inside the tab body
     — headline stats, a dim provenance line (id · author · license · source
@@ -228,7 +231,9 @@ through history · `m` cycle mode (whole/30/60/120s) · `r` restart — these
 keep the menu open; `esc`/`enter` close it. A run picked by hand
 (plan `improved-ui` M3) trades the walk pair for **`b`** — quit it and
 land on its text's page — and its end screen answers `enter` the same
-way. `f` lands on the **Recommender**
+way; a **race** against a stored run, started with `r` on a stats row
+(plan `improved-ui` M4), trades it the same way but lands back on the
+stats list. `f` lands on the **Recommender**
 page from every tab that owns shell keys, and the config tab (where the
 session clock pauses) hosts it as its home page; `PageUp`/`PageDown` (or
 the `Alt+↑/↓` chord) walk its two pages. The **Recommender** is one panel
@@ -257,7 +262,8 @@ text · view slice), `Alt+←` steps one place back and at the root steps
 *out* to the single `all runs` entry, `↑/↓` runs · `enter` menus a run
 — Go to Text · Run info —; the selection hotkeys act without a menu
 (round 12): `v` reads the selected sidebar text or slice, `w` opens the
-selected run's info page, `t` and `s` jump to its text · its slice row; the
+selected run's info page, `r` races it (plan `improved-ui` M4), `t` and
+`s` jump to its text · its slice row; the
 footer shows only the hotkeys the current selection answers to;
 `o`/`O` cycles the row order — runs · name · recent (round 14, run
 count first by default), the current one named on the sidebar's bottom

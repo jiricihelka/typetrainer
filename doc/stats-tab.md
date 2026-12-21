@@ -207,6 +207,7 @@ optional:
   text or the slice, whatever the row is; a facet row or `all runs`
   answers with nothing.
 - `w` — the **selected run**'s info page.
+- `r` — **race the selected run** (plan `improved-ui` M4); see below.
 - `t` — jump to the selected run's text (the menu's *Go to Text*).
 - `s` — jump to the selected run's slice: its page opens with the run's
   slice row selected; `v` reads it.
@@ -237,9 +238,8 @@ its summary; a text that left the corpus says which.
 - `end` jumps to the finished run; `esc` closes back onto the menu.
 
 Watching a run is *playback of what was recorded* — nothing is typed and
-nothing is recorded while you watch. Re-typing a stored run (typing
-along, with `Shift` marking the slice to practice) is a later, separate
-feature and deliberately not part of this one.
+nothing is recorded while you watch. Re-typing a stored run is its own
+mode next door: `r` races it ([Racing a run](#racing-a-run)).
 
 The run-info page and the text views are **their own pages**: they fill
 the whole
@@ -253,3 +253,27 @@ opens its menu), the menu's items answer clicks too; the wheel follows
 the pointer — over the sidebar it scrolls that list, otherwise the run
 list, the viewer or the menu; everywhere else clicks pass through to the
 terminal as usual.
+
+## Racing a run
+
+`r` on a run row races it (plan `improved-ui` M4): the practice tab
+reopens the run's own slice — always typed **whole**, whoever recorded
+a time trial — against the stored keystrokes as a ghost. The clock
+starts on your first stroke and the recording plays from there, so a
+pause in the quick menu or a tab switch holds both clocks together.
+
+The text reads the race off its own colours:
+
+- **yellow** — a pending char the recording has reached but your hands
+  have not: the gap to close.
+- **bold darker green** — a char typed correctly *ahead* of the
+  recording: the lead.
+- a **yellow block** marks the recorded cursor itself, whenever it sits
+  more than three chars from yours; nearer, it merges with the hands.
+
+The headline says `Race · <title>`, and the quick menu swaps the
+recommender's `n`/`p` walk for `b` — back to the stats list the race
+came from, which the enter-after-graph also takes you to. A finished
+race records an ordinary attempt, so it heads that list like any other
+run; a quit one records nothing. A run whose text left the corpus
+refuses with a footer note.

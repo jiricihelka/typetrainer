@@ -5,7 +5,7 @@ use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use typetrainer_core::corpus::{Corpus, Kind, SliceNode};
-use typetrainer_core::engine::{KeyStamp, Session, sliding_wpm};
+use typetrainer_core::engine::{KeyStamp, Session, ghost_pos, sliding_wpm};
 use typetrainer_core::select::{
     Filter, Profile, RowSet, Settings, Sources, TextSets, select, weighted_sample,
 };
@@ -80,7 +80,7 @@ pub enum Overlay {
 /// Where the live run came from (plan `improved-ui` M3). The quick
 /// menu answers a non-Recommender run differently: `n`/`p` (the
 /// recommender's text-walk) are refused and `b` returns to the pick.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub enum RunOrigin {
     /// The recommender's pick — the walk (`n`/`p`, `enter` on the end
     /// screen) is in force.
@@ -89,6 +89,11 @@ pub enum RunOrigin {
     /// A slice span picked by hand on the Texts tab (plan
     /// `improved-ui` M3).
     Pick,
+    /// A race against a stored run (plan `improved-ui` M4): the
+    /// `Attempt` is the ghost — its keylog drives the recording cursor
+    /// the practice renderer chases. Always a whole run of the stored
+    /// slice; finishing records an ordinary attempt.
+    Race(Attempt),
 }
 
 /// The tab shell: what the tab bar shows and what the keyboard means while it
@@ -1123,12 +1128,15 @@ impl App {
     }
 
     /// `b` in the quick menu and `enter` on the end screen of a picked
-    /// run (plan `improved-ui` M3): the run is **quit** — nothing is
-    /// recorded, attempts land only when a run finishes — and the app
-    /// lands back where the pick began: the Texts tab page of the run's
-    /// text, its slice focused when the run's range names a node. The
-    /// Recommender's own runs have nowhere to be returned to; the key
-    /// does nothing for them (the end screen's `enter` walks on).
+    /// or raced run (plan `improved-ui` M3, M4): the run is **quit** —
+    /// nothing is recorded, attempts land only when a run finishes — and
+    /// the app lands back where the run began: a pick returns to the
+    /// Texts page of its text (its slice focused when the run's range
+    /// names a node), a race to the Stats tab, whose list heads with
+    /// the run it was chasing (and now, if it was finished, with its
+    /// own record too). The Recommender's own runs have nowhere to be
+    /// returned to; the key does nothing for them (the end screen's
+    /// `enter` walks on).
     pub(crate) fn back_to_origin(&mut self) {
         if matches!(self.run_origin, RunOrigin::Recommender) {
             return;
@@ -1137,9 +1145,34 @@ impl App {
         if !self.session.is_finished() {
             self.restart_trial();
         }
+        if matches!(self.run_origin, RunOrigin::Race(_)) {
+            self.goto(Screen::Stats);
+            return;
+        }
         let id = self.trial.text_id.clone();
         let slice = (self.trial.start, self.trial.text.chars().count());
         self.goto_texts_text(&id, Some(slice));
+    }
+
+    /// Where the recording of a race stands (plan `improved-ui` M4), as
+    /// an index into the **trial's** text — the ghost's whole-text
+    /// position offset by the slice's start, pinned to the end once the
+    /// log has played out. `None` unless the live run is a race; the
+    /// clock is the session's own, so pausing (a tab, the quick menu)
+    /// holds the recording beside you.
+    #[must_use]
+    pub fn race_ghost(&self) -> Option<usize> {
+        let RunOrigin::Race(attempt) = &self.run_origin else {
+            return None;
+        };
+        let at_s = self.session.elapsed_secs();
+        let whole = ghost_pos(attempt.keys.iter().map(|k| (k.at, k.pos)), at_s)
+            .unwrap_or(attempt.start + attempt.len);
+        Some(
+            whole
+                .saturating_sub(self.trial.start)
+                .min(self.trial.text.chars().count()),
+        )
     }
 
     /// Return to typing. The clock stays paused until the **first
@@ -2326,6 +2359,8 @@ impl App {
         match c {
             'v' => self.view_selected_row(),
             'w' => self.replay_selected_run(),
+            // `r` races the run (plan `improved-ui` M4).
+            'r' => self.race_selected_run(),
             't' | 's' => {
                 let Some(attempt) = self.selected_run() else {
                     return true;
@@ -2436,6 +2471,45 @@ impl App {
         };
         let replay = Replay::new(&attempt, self.slice_text(&attempt));
         self.nav.push(Layer::Replay(replay));
+    }
+
+    /// `r` on a run row (plan `improved-ui` M4): race it. The trial is
+    /// the recorded slice — always a **whole** run of it, whoever typed
+    /// it in a time trial — and the attempt becomes the ghost the
+    /// practice screen colours against. Finishing records an ordinary
+    /// attempt; `b` (or `enter` after the graph) returns to Stats. A
+    /// text that left the corpus has nothing to type — the footer says
+    /// so; a text that grew or shrank since is clamped to what it holds.
+    fn race_selected_run(&mut self) {
+        let Some(attempt) = self.selected_run() else {
+            return;
+        };
+        let Some(entry) = self.corpus.find(&attempt.text_id) else {
+            self.warning = Some("that run's text is not in the corpus".to_owned());
+            return;
+        };
+        let chars = entry.text.chars().count();
+        let start = attempt.start.min(chars);
+        let len = attempt.len.min(chars - start);
+        if len == 0 {
+            self.warning = Some("that run's slice is empty in this text".to_owned());
+            return;
+        }
+        self.mode = TrialMode::Whole;
+        self.trial = trial::build_slice(
+            entry,
+            TrialMode::Whole,
+            trial::Slice {
+                start,
+                len,
+                words: texts::span_words(&entry.text, start, start + len),
+            },
+        );
+        self.why = None;
+        self.run_origin = RunOrigin::Race(attempt);
+        self.restart_trial();
+        self.overlay = Overlay::None;
+        self.goto(Screen::Practice);
     }
 
     /// Pop the text page and anything floating above it.
@@ -2703,7 +2777,7 @@ impl App {
                     self.open_run_menu();
                 }
             }
-            KeyCode::Char(c @ ('v' | 'w' | 't' | 's')) => {
+            KeyCode::Char(c @ ('v' | 'w' | 't' | 's' | 'r')) => {
                 self.on_selection_hotkey(c);
             }
             KeyCode::Char('o') => self.cycle_sort(false),
